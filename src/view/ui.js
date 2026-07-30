@@ -1,0 +1,344 @@
+/**
+ * UI — sidebar, top tabs, chrome, context menus, HEAD settings
+ */
+
+/** Initialize the UI chrome. Returns helpers for name updates etc. */
+export function initUI(handlers) {
+  const {
+    onToggleCodeView,
+    onNewProject,
+    onLoadProject,
+    onSaveProject,
+    onNewNodeAtCenter,
+    onSetHead,
+    onDuplicate,
+    onDelete,
+    onCreateNodeAt,
+    onCodeSpacing
+  } = handlers;
+
+  // ── Top bar ──
+  const topBar = document.createElement('div');
+  topBar.className = 'top-bar';
+  topBar.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40px;
+    background: var(--bg-storm);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 56px;
+    gap: 8px;
+    user-select: none;
+    z-index: 20;
+  `;
+
+  const tab = document.createElement('div');
+  tab.className = 'file-tab';
+  tab.id = 'file-tab-name';
+  tab.textContent = 'untitled';
+  tab.title = 'Double-click to rename';
+
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.className = 'file-name-input';
+  nameInput.style.cssText = `
+    background: var(--bg-night);
+    border: 1px solid var(--blue);
+    border-radius: 4px;
+    color: var(--fg);
+    font-size: 13px;
+    outline: none;
+    width: 140px;
+    padding: 2px 8px;
+    display: none;
+    font-family: inherit;
+  `;
+  nameInput.value = 'untitled';
+
+  tab.addEventListener('dblclick', () => {
+    nameInput.value = tab.textContent || 'untitled';
+    tab.style.display = 'none';
+    nameInput.style.display = 'block';
+    nameInput.focus();
+    nameInput.select();
+  });
+
+  function commitName() {
+    tab.style.display = '';
+    nameInput.style.display = 'none';
+    const name = nameInput.value.trim() || 'untitled';
+    tab.textContent = name;
+    if (handlers.onSaveName) handlers.onSaveName(name);
+  }
+
+  nameInput.addEventListener('blur', commitName);
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') nameInput.blur();
+    if (e.key === 'Escape') {
+      nameInput.value = tab.textContent;
+      nameInput.blur();
+    }
+  });
+
+  topBar.appendChild(tab);
+  topBar.appendChild(nameInput);
+
+  const mkBtn = (label, action, id) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ui-btn';
+    if (id) button.id = id;
+    button.textContent = label;
+    button.addEventListener('click', action);
+    return button;
+  };
+
+  topBar.appendChild(mkBtn('New', onNewProject));
+  topBar.appendChild(mkBtn('Open', onLoadProject));
+  topBar.appendChild(mkBtn('Save', onSaveProject));
+
+  const toggleBtn = mkBtn('Code View', onToggleCodeView, 'toggle-code-view');
+  toggleBtn.style.marginLeft = 'auto';
+  topBar.appendChild(toggleBtn);
+
+  document.body.appendChild(topBar);
+
+  // ── Left sidebar ──
+  const sidebar = document.createElement('aside');
+  sidebar.className = 'sidebar';
+  sidebar.style.cssText = `
+    position: fixed;
+    left: 0;
+    top: 40px;
+    width: 48px;
+    height: calc(100vh - 40px);
+    background: var(--bg-storm);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0;
+    gap: 8px;
+    z-index: 20;
+  `;
+
+  const tools = [
+    { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },
+    { icon: '◈', title: 'Set HEAD — right-click a node', action: null },
+    { icon: '⇔', title: 'Connect — drag between handles', action: null },
+    { icon: '{}', title: 'Toggle Code View', action: onToggleCodeView }
+  ];
+
+  for (const tool of tools) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sidebar-btn';
+    btn.textContent = tool.icon;
+    btn.title = tool.title;
+    if (tool.action) btn.addEventListener('click', tool.action);
+    else btn.disabled = true;
+    sidebar.appendChild(btn);
+  }
+
+  document.body.appendChild(sidebar);
+
+  // ── Node context menu ──
+  const ctxMenu = document.createElement('div');
+  ctxMenu.className = 'context-menu';
+  ctxMenu.id = 'node-context-menu';
+
+  const nodeItems = [
+    { label: 'Set as HEAD', action: () => onSetHead && onSetHead(window._contextNodeId), id: 'ctx-set-head' },
+    { label: 'Duplicate', action: () => onDuplicate && onDuplicate(window._contextNodeId) },
+    { label: 'Delete', action: () => onDelete && onDelete(window._contextNodeId), danger: true }
+  ];
+
+  for (const item of nodeItems) {
+    const li = document.createElement('div');
+    li.className = 'context-menu-item' + (item.danger ? ' danger' : '');
+    if (item.id) li.id = item.id;
+    li.textContent = item.label;
+    li.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideMenus();
+      if (item.action) item.action();
+    });
+    ctxMenu.appendChild(li);
+  }
+
+  // HEAD-only spacing section (shown when isHead)
+  const spacingSep = document.createElement('div');
+  spacingSep.className = 'context-menu-sep';
+  spacingSep.id = 'ctx-spacing-sep';
+  spacingSep.style.display = 'none';
+  ctxMenu.appendChild(spacingSep);
+
+  const spacingLabel = document.createElement('div');
+  spacingLabel.className = 'context-menu-label';
+  spacingLabel.id = 'ctx-spacing-label';
+  spacingLabel.textContent = 'Code spacing';
+  spacingLabel.style.display = 'none';
+  ctxMenu.appendChild(spacingLabel);
+
+  const singleItem = document.createElement('div');
+  singleItem.className = 'context-menu-item';
+  singleItem.id = 'ctx-spacing-single';
+  singleItem.textContent = 'Single spaced';
+  singleItem.style.display = 'none';
+  singleItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCodeSpacing) onCodeSpacing('single');
+  });
+  ctxMenu.appendChild(singleItem);
+
+  const doubleItem = document.createElement('div');
+  doubleItem.className = 'context-menu-item';
+  doubleItem.id = 'ctx-spacing-double';
+  doubleItem.textContent = 'Double spaced';
+  doubleItem.style.display = 'none';
+  doubleItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCodeSpacing) onCodeSpacing('double');
+  });
+  ctxMenu.appendChild(doubleItem);
+
+  document.body.appendChild(ctxMenu);
+
+  // ── HEAD settings popover (gear) ──
+  const headMenu = document.createElement('div');
+  headMenu.className = 'context-menu node-settings-menu';
+  headMenu.id = 'head-settings-menu';
+
+  const headTitle = document.createElement('div');
+  headTitle.className = 'context-menu-label';
+  headTitle.textContent = 'Code View spacing';
+  headMenu.appendChild(headTitle);
+
+  const headSingle = document.createElement('div');
+  headSingle.className = 'context-menu-item';
+  headSingle.id = 'head-spacing-single';
+  headSingle.textContent = 'Single spaced';
+  headSingle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCodeSpacing) onCodeSpacing('single');
+  });
+  headMenu.appendChild(headSingle);
+
+  const headDouble = document.createElement('div');
+  headDouble.className = 'context-menu-item';
+  headDouble.id = 'head-spacing-double';
+  headDouble.textContent = 'Double spaced';
+  headDouble.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCodeSpacing) onCodeSpacing('double');
+  });
+  headMenu.appendChild(headDouble);
+
+  document.body.appendChild(headMenu);
+
+  // ── Canvas context menu ──
+  const canvasMenu = document.createElement('div');
+  canvasMenu.className = 'context-menu';
+  canvasMenu.id = 'canvas-context-menu';
+
+  let canvasMenuPos = { x: 0, y: 0 };
+  const newNodeItem = document.createElement('div');
+  newNodeItem.className = 'context-menu-item';
+  newNodeItem.textContent = 'New Node';
+  newNodeItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCreateNodeAt) onCreateNodeAt(canvasMenuPos.x, canvasMenuPos.y);
+  });
+  canvasMenu.appendChild(newNodeItem);
+  document.body.appendChild(canvasMenu);
+
+  function hideMenus() {
+    ctxMenu.style.display = 'none';
+    canvasMenu.style.display = 'none';
+    headMenu.style.display = 'none';
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.context-menu, .node-settings-btn')) return;
+    hideMenus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideMenus();
+  });
+
+  function placeMenu(menu, x, y) {
+    menu.style.display = 'block';
+    menu.style.left = Math.min(x, window.innerWidth - 220) + 'px';
+    menu.style.top = Math.min(y, window.innerHeight - 180) + 'px';
+  }
+
+  function markSpacingActive(spacing) {
+    const isSingle = spacing === 'single';
+    singleItem.classList.toggle('checked', isSingle);
+    doubleItem.classList.toggle('checked', !isSingle);
+    headSingle.classList.toggle('checked', isSingle);
+    headDouble.classList.toggle('checked', !isSingle);
+    singleItem.textContent = isSingle ? '✓ Single spaced' : 'Single spaced';
+    doubleItem.textContent = !isSingle ? '✓ Double spaced' : 'Double spaced';
+    headSingle.textContent = isSingle ? '✓ Single spaced' : 'Single spaced';
+    headDouble.textContent = !isSingle ? '✓ Double spaced' : 'Double spaced';
+  }
+
+  window._showContextMenu = (x, y, nodeId, options = {}) => {
+    canvasMenu.style.display = 'none';
+    headMenu.style.display = 'none';
+    window._contextNodeId = nodeId;
+
+    const setHeadItem = ctxMenu.querySelector('#ctx-set-head');
+    if (setHeadItem) {
+      const eligible = options.canSetHead !== false;
+      setHeadItem.style.opacity = eligible ? '1' : '0.4';
+      setHeadItem.style.pointerEvents = eligible ? '' : 'none';
+      setHeadItem.title = eligible
+        ? 'Make this the assembly root'
+        : 'Node has an incoming connection — disconnect first';
+    }
+
+    const showSpacing = !!options.isHead;
+    spacingSep.style.display = showSpacing ? 'block' : 'none';
+    spacingLabel.style.display = showSpacing ? 'block' : 'none';
+    singleItem.style.display = showSpacing ? 'block' : 'none';
+    doubleItem.style.display = showSpacing ? 'block' : 'none';
+    if (showSpacing) markSpacingActive(options.codeSpacing || 'double');
+
+    placeMenu(ctxMenu, x, y);
+  };
+
+  window._showHeadSettings = (clientX, clientY, spacing = 'double') => {
+    ctxMenu.style.display = 'none';
+    canvasMenu.style.display = 'none';
+    markSpacingActive(spacing);
+    placeMenu(headMenu, clientX, clientY);
+  };
+
+  window._showCanvasContextMenu = (clientX, clientY, canvasX, canvasY) => {
+    ctxMenu.style.display = 'none';
+    headMenu.style.display = 'none';
+    canvasMenuPos = { x: canvasX, y: canvasY };
+    placeMenu(canvasMenu, clientX, clientY);
+  };
+
+  window._hideContextMenus = hideMenus;
+
+  return {
+    setFileName(name) {
+      tab.textContent = name || 'untitled';
+      nameInput.value = name || 'untitled';
+    },
+    hideMenus
+  };
+}

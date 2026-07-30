@@ -1,0 +1,375 @@
+/**
+ * Node View — renders nodes as DOM elements
+ *
+ * Select vs edit:
+ * - Single click / drag = select (content not editable)
+ * - Double-click title or body = enter edit mode
+ */
+
+import { getReachableNodes } from '../model/assembler.js';
+import { COLLAPSED_HEIGHT, HEAD_COLLAPSED_HEIGHT, getCollapsedHeight } from '../utils.js';
+
+let wrapperEl = null;
+let callbacks = {};
+
+/** Bind the canvas wrapper and interaction callbacks once */
+export function initNodeView(wrapper, cbs = {}) {
+  wrapperEl = wrapper;
+  callbacks = cbs;
+}
+
+function cb(name, ...args) {
+  if (typeof callbacks[name] === 'function') callbacks[name](...args);
+}
+
+/** Build DOM for a single node */
+export function createNodeElement(project, node, selectedId, reachable, editingId) {
+  const isHead = project.headId === node.id;
+  const isActive = reachable.has(node.id);
+  const isSelected = selectedId === node.id;
+  const isEditing = editingId === node.id;
+  const isCollapsed = node.collapsed;
+
+  const container = document.createElement('div');
+  container.className = 'node-wrapper';
+  container.dataset.nodeId = node.id;
+
+  const nodeEl = document.createElement('div');
+  nodeEl.className = 'node';
+  if (isHead) nodeEl.classList.add('head', 'active');
+  else if (isActive) nodeEl.classList.add('active');
+  else nodeEl.classList.add('inactive');
+  if (isSelected) nodeEl.classList.add('selected');
+  if (isEditing) nodeEl.classList.add('editing');
+
+  nodeEl.style.left = node.position.x + 'px';
+  nodeEl.style.top = node.position.y + 'px';
+  nodeEl.style.width = node.width + 'px';
+  if (isCollapsed) {
+    const ch = getCollapsedHeight(isHead);
+    nodeEl.style.height = ch + 'px';
+    nodeEl.style.overflow = 'hidden';
+    if (isHead) nodeEl.classList.add('head-collapsed');
+  }
+
+  // ── Header ──
+  const header = document.createElement('div');
+  header.className = 'node-header';
+  if (isHead) header.classList.add('head-header');
+
+  if (isHead) {
+    const badge = document.createElement('span');
+    badge.className = 'head-badge';
+    badge.textContent = 'HEAD';
+    header.appendChild(badge);
+
+    // Settings gear for code spacing
+    const gear = document.createElement('button');
+    gear.type = 'button';
+    gear.className = 'node-settings-btn';
+    gear.title = 'HEAD settings (code spacing)';
+    gear.textContent = '⚙';
+    gear.addEventListener('mousedown', (e) => e.stopPropagation());
+    gear.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cb('onHeadSettings', node.id, e);
+    });
+    header.appendChild(gear);
+  } else {
+    const titleEl = document.createElement('div');
+    titleEl.className = 'node-title';
+    titleEl.spellcheck = false;
+    titleEl.textContent = node.title || '';
+    titleEl.dataset.placeholder = 'title';
+    applyEditable(titleEl, isEditing, () => {
+      cb('onTitleChange', node.id, titleEl.textContent);
+    });
+    titleEl.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      cb('onStartEdit', node.id, 'title');
+    });
+    header.appendChild(titleEl);
+  }
+
+  const collapseBtn = document.createElement('button');
+  collapseBtn.type = 'button';
+  collapseBtn.className = 'collapse-btn';
+  collapseBtn.textContent = isCollapsed ? '▶' : '▼';
+  collapseBtn.title = isCollapsed ? 'Expand' : 'Collapse';
+  collapseBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+  collapseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cb('onToggleCollapse', node.id);
+  });
+  header.appendChild(collapseBtn);
+
+  header.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('.collapse-btn, .node-settings-btn')) return;
+    cb('onNodeMouseDown', node.id, e);
+  });
+
+  nodeEl.appendChild(header);
+
+  // ── Title under header for HEAD (always visible, including collapsed) ──
+  if (isHead) {
+    const titleBody = document.createElement('div');
+    titleBody.className = 'node-body-title head-title-edit';
+    if (isCollapsed) titleBody.classList.add('head-title-collapsed');
+    titleBody.spellcheck = false;
+    titleBody.textContent = node.title || '';
+    titleBody.dataset.placeholder = 'title / note';
+    // Editable only when expanded + editing (collapsed stays readable)
+    applyEditable(titleBody, isEditing && !isCollapsed, () => {
+      cb('onTitleChange', node.id, titleBody.textContent);
+    });
+    if (!isCollapsed) {
+      titleBody.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        cb('onStartEdit', node.id, 'title');
+      });
+    }
+    nodeEl.appendChild(titleBody);
+  }
+
+  // ── Body ──
+  if (!isCollapsed) {
+    const body = document.createElement('pre');
+    body.className = 'node-body';
+    body.spellcheck = false;
+    body.textContent = node.content || '';
+    applyEditable(body, isEditing, () => {
+      cb('onContentChange', node.id, body.textContent);
+    });
+    body.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      cb('onStartEdit', node.id, 'body');
+    });
+    if (!isEditing) {
+      body.title = 'Double-click to edit';
+    }
+    nodeEl.appendChild(body);
+  }
+
+  // ── Handles ──
+  if (!isHead) {
+    const topHandle = document.createElement('div');
+    topHandle.className = 'handle top-handle';
+    topHandle.dataset.nodeId = node.id;
+    topHandle.dataset.handleType = 'top';
+    topHandle.title = 'Connect here (target)';
+    nodeEl.appendChild(topHandle);
+  }
+
+  const bottomHandle = document.createElement('div');
+  bottomHandle.className = 'handle bottom-handle';
+  bottomHandle.dataset.nodeId = node.id;
+  bottomHandle.dataset.handleType = 'bottom';
+  bottomHandle.title = 'Drag to connect (source)';
+  nodeEl.appendChild(bottomHandle);
+
+  nodeEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cb('onNodeContext', node.id, e);
+  });
+
+  container.appendChild(nodeEl);
+  return container;
+}
+
+function placeCaretAtEnd(el) {
+  el.focus();
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function applyEditable(el, isEditing, onInput) {
+  if (isEditing) {
+    el.contentEditable = 'true';
+    el.classList.add('editable');
+    el.addEventListener('input', onInput);
+    el.addEventListener('mousedown', (e) => e.stopPropagation());
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cb('onStopEdit');
+        return;
+      }
+
+      // Tab: title/note → body content; Shift+Tab: body → title/note
+      if (e.key === 'Tab') {
+        const nodeEl = el.closest('.node');
+        if (!nodeEl) return;
+
+        const isTitle =
+          el.classList.contains('node-title') ||
+          el.classList.contains('head-title-edit');
+        const isBody = el.classList.contains('node-body');
+
+        if (!e.shiftKey && isTitle) {
+          e.preventDefault();
+          const body = nodeEl.querySelector('.node-body.editable');
+          if (body) placeCaretAtEnd(body);
+          return;
+        }
+
+        if (e.shiftKey && isBody) {
+          e.preventDefault();
+          const title =
+            nodeEl.querySelector('.node-title.editable') ||
+            nodeEl.querySelector('.head-title-edit.editable');
+          if (title) placeCaretAtEnd(title);
+          return;
+        }
+
+        // Tab in body (no shift): stay in body / allow default blocked so focus doesn't leave node
+        if (!e.shiftKey && isBody) {
+          e.preventDefault();
+        }
+      }
+    });
+  } else {
+    el.contentEditable = 'false';
+    el.classList.remove('editable');
+    // Select/drag friendly cursor
+    el.style.cursor = 'default';
+    el.style.userSelect = 'none';
+  }
+}
+
+/** Full re-render of all nodes. editingField: 'title' | 'body' */
+export function renderAllNodes(project, selectedId, editingId = null, editingField = 'body') {
+  if (!wrapperEl) wrapperEl = document.querySelector('.canvas-wrapper');
+  if (!wrapperEl) return;
+
+  const active = document.activeElement;
+  const activeNodeId = active?.closest?.('[data-node-id]')?.dataset?.nodeId;
+  const editingClass = active?.classList?.contains('node-body')
+    ? 'node-body'
+    : active?.classList?.contains('node-title')
+      ? 'node-title'
+      : active?.classList?.contains('head-title-edit')
+        ? 'head-title-edit'
+        : null;
+  let sel = null;
+  if (editingId && activeNodeId === editingId && editingClass && active) {
+    sel = {
+      nodeId: activeNodeId,
+      cls: editingClass,
+      start: active.isContentEditable ? getCaretOffset(active) : null
+    };
+  }
+
+  wrapperEl.querySelectorAll('.node-wrapper').forEach(el => el.remove());
+
+  const reachable = getReachableNodes(project);
+
+  let hint = wrapperEl.parentElement?.querySelector('.canvas-empty-hint');
+  if (project.nodes.length === 0) {
+    if (!hint && wrapperEl.parentElement) {
+      hint = document.createElement('div');
+      hint.className = 'canvas-empty-hint';
+      hint.innerHTML =
+        '<h2>NodeCode</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Click empty canvas to deselect · Drag to pan · Double-click a node to edit</span></p>';
+      wrapperEl.parentElement.appendChild(hint);
+    }
+    if (hint) hint.style.display = '';
+  } else if (hint) {
+    hint.style.display = 'none';
+  }
+
+  for (const node of project.nodes) {
+    const el = createNodeElement(project, node, selectedId, reachable, editingId);
+    if (el) wrapperEl.appendChild(el);
+  }
+
+  for (const node of project.nodes) {
+    const isHead = project.headId === node.id;
+    if (node.collapsed) {
+      node.height = getCollapsedHeight(isHead);
+      continue;
+    }
+    const nodeEl = wrapperEl.querySelector(`[data-node-id="${node.id}"] > .node`);
+    if (nodeEl) {
+      node.height = nodeEl.offsetHeight || node.height;
+    }
+  }
+
+  if (sel) {
+    const el = wrapperEl.querySelector(`[data-node-id="${sel.nodeId}"] .${sel.cls}`);
+    if (el) {
+      el.focus();
+      if (sel.start != null) setCaretOffset(el, sel.start);
+    }
+  } else if (editingId) {
+    // Fresh enter-edit: focus the field that was double-clicked
+    const body = wrapperEl.querySelector(`[data-node-id="${editingId}"] .node-body`);
+    const title =
+      wrapperEl.querySelector(`[data-node-id="${editingId}"] .node-title`) ||
+      wrapperEl.querySelector(`[data-node-id="${editingId}"] .head-title-edit`);
+    const focusEl = editingField === 'title' ? (title || body) : (body || title);
+    if (focusEl) {
+      placeCaretAtEnd(focusEl);
+    }
+  }
+}
+
+/** Lightweight position update without full re-render */
+export function updateNodePosition(nodeId, x, y) {
+  if (!wrapperEl) return;
+  const nodeEl = wrapperEl.querySelector(`[data-node-id="${nodeId}"] > .node`);
+  if (nodeEl) {
+    nodeEl.style.left = x + 'px';
+    nodeEl.style.top = y + 'px';
+  }
+}
+
+/** Update only the selected outline without rebuilding the DOM */
+export function updateSelectionStyles(selectedId) {
+  if (!wrapperEl) return;
+  wrapperEl.querySelectorAll('.node').forEach((nodeEl) => {
+    const id = nodeEl.parentElement?.dataset?.nodeId;
+    nodeEl.classList.toggle('selected', id === selectedId);
+  });
+}
+
+function getCaretOffset(el) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return 0;
+  const range = sel.getRangeAt(0);
+  const pre = range.cloneRange();
+  pre.selectNodeContents(el);
+  pre.setEnd(range.endContainer, range.endOffset);
+  return pre.toString().length;
+}
+
+function setCaretOffset(el, offset) {
+  const sel = window.getSelection();
+  if (!sel) return;
+  let remaining = offset;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node.length >= remaining) {
+      const range = document.createRange();
+      range.setStart(node, remaining);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    }
+    remaining -= node.length;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
