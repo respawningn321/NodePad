@@ -109,4 +109,4 @@ export function measureNodeHeightFromDom(nodeId) {
   return nodeEl.offsetHeight || null;
 }
 
-export { COLLAPSED_HEIGHT, GAP };
+export { GAP };

@@ -75,8 +75,12 @@ function handleToggleCollapse(nodeId) {
 
 // ── Init ───────────────────────────────────────────────
 function init() {
-  // Restore autosaved work before building UI
-  tryRestoreAutosave();
+  // Restore autosaved work before building UI (never block boot on bad save)
+  try {
+    tryRestoreAutosave();
+  } catch (err) {
+    console.warn('Autosave restore failed, starting empty:', err);
+  }
 
   const shell = document.createElement('div');
   shell.id = 'app-shell';
