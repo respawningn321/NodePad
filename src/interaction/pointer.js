@@ -52,6 +52,14 @@ let dragMoved = false;
 let gestureStarted = false;
 let marqueeStart = null; // canvas coords
 let marqueeEl = null;
+/**
+ * When multi-selected and user presses on one of the selected nodes, keep the
+ * group for a possible group-drag. If mouseup happens without a real drag,
+ * collapse selection to this single node (Figma-style click vs drag).
+ */
+let pendingSingleSelectId = null;
+let dragStartClient = null;
+const DRAG_THRESHOLD_PX = 4;
 
 let onRender = null;
 let onRenderEdges = null;
@@ -259,43 +267,40 @@ function onMouseDown(e) {
     e.stopPropagation();
     e.preventDefault();
 
+    pendingSingleSelectId = null;
+
     if (additive) {
       selectNode(nodeId, { additive: true });
+      window._selectedNode = getSelected();
+      updateSelectionStyles(getSelectedIds());
+      if (leftEdit) onRender();
+      // Ctrl/Cmd+click only toggles selection — no drag
+      return;
+    }
+
+    const current = getSelectedIds();
+    const clickedInMulti = current.length > 1 && current.includes(nodeId);
+
+    if (clickedInMulti) {
+      // Keep full multi-selection for a possible group drag.
+      // If this turns out to be a click (no drag), mouseup selects only this node.
+      pendingSingleSelectId = nodeId;
+      window._selectedNode = nodeId;
     } else {
-      // Clicking an already-selected node in a multi-selection keeps the group for drag
-      const current = getSelectedIds();
-      if (current.length > 1 && current.includes(nodeId)) {
-        setSelection([...current.filter(id => id !== nodeId), nodeId]);
-      } else {
-        selectNode(nodeId);
-      }
+      // Fresh single selection (unselected node, or only one already selected)
+      selectNode(nodeId);
+      window._selectedNode = nodeId;
     }
 
-    window._selectedNode = getSelected();
-
-    // Start group drag for all selected (or single)
     const ids = getSelectedIds();
-    // If Ctrl+click toggled the node off, don't start a drag
-    if (additive && !ids.includes(nodeId)) {
-      updateSelectionStyles(ids);
-      if (leftEdit) onRender();
-      return;
-    }
-
-    // Ctrl+click to add: select only, no drag (avoids accidental group moves)
-    // Plain click / click on already-selected: allow drag
-    if (additive) {
-      updateSelectionStyles(ids);
-      if (leftEdit) onRender();
-      return;
-    }
-
     isDragging = true;
     dragAnchorId = nodeId;
-    currentDragIds = ids.includes(nodeId) ? ids.slice() : [nodeId];
+    // Group drag if multi and clicked node is in the set; otherwise just this node
+    currentDragIds = clickedInMulti ? current.slice() : [nodeId];
     dragMoved = false;
     gestureStarted = false;
     dragOrigins = new Map();
+    dragStartClient = { x: e.clientX, y: e.clientY };
 
     const project = getState();
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
@@ -326,9 +331,22 @@ function onMouseMove(e) {
   }
 
   if (isDragging && currentDragIds.length > 0 && dragAnchorId) {
+    // Ignore tiny jitter so a click can still collapse multi-select
+    if (dragStartClient && !dragMoved) {
+      const dist = Math.hypot(
+        e.clientX - dragStartClient.x,
+        e.clientY - dragStartClient.y
+      );
+      if (dist < DRAG_THRESHOLD_PX) return;
+    }
+
     if (!gestureStarted) {
       beginGesture();
       gestureStarted = true;
+    }
+    // Real drag started — keep multi-selection for group move
+    if (dragMoved === false && pendingSingleSelectId) {
+      pendingSingleSelectId = null;
     }
     dragMoved = true;
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
@@ -386,6 +404,7 @@ function onMouseUp(e) {
     const didMove = dragMoved;
     const hadGesture = gestureStarted;
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
+    const collapseTo = pendingSingleSelectId;
 
     if (dragIds.length > 0 && didMove) {
       const project = getState();
@@ -401,7 +420,6 @@ function onMouseUp(e) {
       }
 
       // Drop single free node onto a connection → insert into chain
-      let inserted = false;
       if (dragIds.length === 1) {
         const nodeId = dragIds[0];
         const edgeId = findEdgeNearPoint(getState(), canvasPos.x, canvasPos.y, 22);
@@ -410,7 +428,6 @@ function onMouseUp(e) {
           if (!hadGesture) beginGesture();
           const result = doInsertNodeOnEdge(nodeId, edgeId, { withUndo: false });
           if (result.ok) {
-            inserted = true;
             showToast('Inserted into connection');
           } else if (result.reason) {
             showToast(result.reason);
@@ -420,9 +437,12 @@ function onMouseUp(e) {
 
       clearInsertTargetHighlight();
       onRender();
-      if (!inserted) {
-        // onRender already ran
-      }
+    } else if (collapseTo) {
+      // Click (no drag) on a node inside a multi-selection → select only that node
+      selectNode(collapseTo);
+      window._selectedNode = collapseTo;
+      updateSelectionStyles([collapseTo]);
+      clearInsertTargetHighlight();
     } else {
       clearInsertTargetHighlight();
     }
@@ -433,6 +453,8 @@ function onMouseUp(e) {
     dragAnchorId = null;
     dragMoved = false;
     gestureStarted = false;
+    pendingSingleSelectId = null;
+    dragStartClient = null;
     return;
   }
 
