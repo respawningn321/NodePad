@@ -4,15 +4,20 @@
  * Pure HTML/CSS/JS — Zero Dependencies
  */
 
+import { snapToGrid } from './model/project.js';
 import {
-  saveProject,
-  loadProjectFromFile,
-  snapToGrid
-} from './model/project.js';
+  initFileStore,
+  saveProjectToDisk,
+  loadProjectFromDisk,
+  clearFileBinding,
+  getBoundFileName,
+  supportsInPlaceSave
+} from './model/fileStore.js';
 import { isEligibleAsHead } from './model/edge.js';
 import {
   getState,
   getSelected,
+  getSelectedIds,
   getEditing,
   getEditingField,
   selectNode,
@@ -21,8 +26,14 @@ import {
   finishExpandLayout,
   doDeleteNode,
   doDuplicateNode,
+  doDuplicateSelected,
+  doDeleteSelected,
+  doDisconnectSelection,
   doSetHead,
   doDeleteEdge,
+  tryConnect,
+  tryConnectChain,
+  sortIdsSpatially,
   toggleCodeView,
   toggleShowTitles,
   updateNodeField,
@@ -37,6 +48,7 @@ import {
   stopEditing,
   markDirty
 } from './state.js';
+import { showToast } from './view/toast.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
 import { initNodeView, renderAllNodes } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
@@ -51,10 +63,33 @@ function renderAll() {
   const vp = getViewport();
   project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
 
-  renderAllNodes(project, getSelected(), getEditing(), getEditingField());
+  renderAllNodes(project, getSelectedIds(), getEditing(), getEditingField());
   renderEdges(project);
   updateCodeView(project);
   window._selectedNode = getSelected();
+}
+
+function reportChainResult(result) {
+  if (!result) return;
+  if (result.created > 0 && result.skipped.length === 0) {
+    showToast(
+      result.created === 1
+        ? 'Connected 1 link'
+        : `Connected ${result.created} links`
+    );
+    return;
+  }
+  if (result.created > 0) {
+    const first = result.skipped[0];
+    showToast(
+      `Connected ${result.created}; skipped ${result.skipped.length}` +
+        (first?.reason ? ` (${first.reason})` : '')
+    );
+    return;
+  }
+  if (result.skipped.length) {
+    showToast(result.skipped[0].reason || 'Could not connect');
+  }
 }
 
 function renderLight() {
@@ -74,12 +109,19 @@ function handleToggleCollapse(nodeId) {
 }
 
 // ── Init ───────────────────────────────────────────────
-function init() {
+async function init() {
   // Restore autosaved work before building UI (never block boot on bad save)
   try {
     tryRestoreAutosave();
   } catch (err) {
     console.warn('Autosave restore failed, starting empty:', err);
+  }
+
+  // Restore remembered projects folder (File System Access)
+  try {
+    await initFileStore();
+  } catch (err) {
+    console.warn('File store init failed:', err);
   }
 
   const shell = document.createElement('div');
@@ -106,7 +148,7 @@ function init() {
     overflow: hidden;
     background: #1A1B26;
     min-width: 0;
-    cursor: grab;
+    cursor: default;
   `;
 
   const wrapperEl = document.createElement('div');
@@ -176,19 +218,24 @@ function init() {
       }
       renderLight();
     },
-    onNodeMouseDown(nodeId) {
-      selectNode(nodeId);
-      window._selectedNode = nodeId;
-    },
+    // Selection / multi-select is owned by pointer.js (Ctrl+click, marquee, etc.)
+    onNodeMouseDown() {},
     onNodeContext(nodeId, e) {
-      selectNode(nodeId);
-      window._selectedNode = nodeId;
+      // Keep multi-select if right-clicking an already-selected node
+      const current = getSelectedIds();
+      if (!current.includes(nodeId)) {
+        selectNode(nodeId);
+      }
+      window._selectedNode = getSelected();
       if (window._showContextMenu) {
         const project = getState();
+        const ids = getSelectedIds();
         window._showContextMenu(e.clientX, e.clientY, nodeId, {
           canSetHead: isEligibleAsHead(project, nodeId),
           isHead: project.headId === nodeId,
-          codeSpacing: project.codeSpacing || 'double'
+          codeSpacing: project.codeSpacing || 'double',
+          selectionCount: ids.length,
+          selectedIds: ids
         });
       }
       renderAll();
@@ -234,19 +281,22 @@ function init() {
         if (!ok) return;
       }
       newProject();
+      clearFileBinding();
       setViewport({ x: 0, y: 0, zoom: 1 });
       showCodeView(false);
       ui.setFileName('untitled');
+      ui.setSaveStatus('');
       renderAll();
     },
     async onLoadProject() {
       try {
-        const project = await loadProjectFromFile();
+        const project = await loadProjectFromDisk();
         loadIntoState(project);
         setViewport(project.viewport);
         showCodeView(!!project.codeViewOpen);
         setCodeViewOpen(!!project.codeViewOpen);
         ui.setFileName(project.name);
+        ui.setSaveStatus(getBoundFileName() ? `Opened ${getBoundFileName()}` : '');
         renderAll();
       } catch (err) {
         if (err && err.message === 'No file selected') return;
@@ -254,12 +304,28 @@ function init() {
         alert('Could not load project: ' + (err.message || err));
       }
     },
-    onSaveProject() {
+    async onSaveProject() {
       const project = getState();
       const vp = getViewport();
       project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
-      saveProject(project);
-      flushAutosave();
+      try {
+        const result = await saveProjectToDisk(project);
+        flushAutosave();
+        if (result.method === 'download') {
+          ui.setSaveStatus(
+            supportsInPlaceSave()
+              ? 'Downloaded (pick projects folder on next Save for in-place saves)'
+              : `Downloaded ${result.fileName}`
+          );
+        } else if (result.method === 'overwrite') {
+          ui.setSaveStatus(`Saved ${result.fileName}`);
+        } else {
+          ui.setSaveStatus(`Saved ${result.fileName}`);
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        alert('Could not save project: ' + (err.message || err));
+      }
     },
     onSaveName(name) {
       saveName(name);
@@ -284,14 +350,26 @@ function init() {
       renderAll();
     },
     onDuplicate(nodeId) {
-      if (nodeId) {
+      const ids = getSelectedIds();
+      if (ids.length > 1) {
+        doDuplicateSelected();
+      } else if (nodeId) {
         selectNode(nodeId);
         doDuplicateNode(nodeId);
+      } else {
+        doDuplicateSelected();
       }
       renderAll();
     },
     onDelete(nodeId) {
-      if (nodeId) doDeleteNode(nodeId);
+      const ids = getSelectedIds();
+      if (ids.length > 1) {
+        doDeleteSelected();
+      } else if (nodeId) {
+        doDeleteNode(nodeId);
+      } else {
+        doDeleteSelected();
+      }
       renderAll();
     },
     onCreateNodeAt(x, y) {
@@ -301,6 +379,54 @@ function init() {
     onCodeSpacing(mode) {
       setCodeSpacing(mode);
       updateCodeView(getState());
+    },
+    onConnectSelection() {
+      const ids = window._contextSelectedIds || getSelectedIds();
+      if (ids.length < 2) {
+        showToast('Select two nodes to connect');
+        return;
+      }
+      // Two-node quick-connect: first selected → second selected
+      const a = ids[0];
+      const b = ids[1];
+      const result = tryConnect(a, b);
+      if (result.ok) {
+        showToast('Connected');
+        renderAll();
+      } else {
+        showToast(result.reason || 'Could not connect');
+      }
+    },
+    onConnectSelectionOrder() {
+      const ids = window._contextSelectedIds || getSelectedIds();
+      if (ids.length < 2) {
+        showToast('Select at least two nodes');
+        return;
+      }
+      const result = tryConnectChain(ids);
+      reportChainResult(result);
+      if (result.created > 0) renderAll();
+    },
+    onConnectSpatial() {
+      const ids = window._contextSelectedIds || getSelectedIds();
+      if (ids.length < 2) {
+        showToast('Select at least two nodes');
+        return;
+      }
+      const ordered = sortIdsSpatially(ids);
+      const result = tryConnectChain(ordered);
+      reportChainResult(result);
+      if (result.created > 0) renderAll();
+    },
+    onDisconnectSelection() {
+      // Use the selection captured when the menu opened (not live state)
+      const ids = window._contextSelectedIds || getSelectedIds();
+      if (doDisconnectSelection(ids)) {
+        showToast('Removed edges leaving the selection');
+        renderAll();
+      } else {
+        showToast('No external edges on this selection');
+      }
     }
   });
 
@@ -341,7 +467,21 @@ function init() {
   setViewport(project.viewport);
   showCodeView(project.codeViewOpen);
   ui.setFileName(project.name);
+  // Autosave restore is not bound to a disk file — first Save will place it in projects/
+  if (!getBoundFileName()) {
+    ui.setSaveStatus(
+      supportsInPlaceSave()
+        ? 'Save writes into your projects folder (pick once)'
+        : ''
+    );
+  }
   renderAll();
 }
 
-init();
+init().catch((err) => {
+  console.error('NodeCode failed to start', err);
+  document.body.innerHTML =
+    '<pre style="color:#F7768E;padding:24px;font-family:monospace">Failed to start NodeCode:\n' +
+    (err && err.message ? err.message : String(err)) +
+    '</pre>';
+});

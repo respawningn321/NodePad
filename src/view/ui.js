@@ -14,7 +14,11 @@ export function initUI(handlers) {
     onDuplicate,
     onDelete,
     onCreateNodeAt,
-    onCodeSpacing
+    onCodeSpacing,
+    onConnectSelection,
+    onConnectSelectionOrder,
+    onConnectSpatial,
+    onDisconnectSelection
   } = handlers;
 
   // ── Top bar ──
@@ -101,6 +105,19 @@ export function initUI(handlers) {
   topBar.appendChild(mkBtn('Open', onLoadProject));
   topBar.appendChild(mkBtn('Save', onSaveProject));
 
+  const saveStatus = document.createElement('span');
+  saveStatus.id = 'save-status';
+  saveStatus.style.cssText = `
+    font-size: 11px;
+    color: var(--comment);
+    margin-left: 4px;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `;
+  topBar.appendChild(saveStatus);
+
   const toggleBtn = mkBtn('Code View', onToggleCodeView, 'toggle-code-view');
   toggleBtn.style.marginLeft = 'auto';
   topBar.appendChild(toggleBtn);
@@ -129,7 +146,11 @@ export function initUI(handlers) {
   const tools = [
     { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },
     { icon: '◈', title: 'Set HEAD — right-click a node', action: null },
-    { icon: '⇔', title: 'Connect — drag between handles', action: null },
+    {
+      icon: '⇔',
+      title: 'Connect — drag handles, or select nodes → right-click Connect',
+      action: null
+    },
     { icon: '{}', title: 'Toggle Code View', action: onToggleCodeView }
   ];
 
@@ -152,9 +173,42 @@ export function initUI(handlers) {
   ctxMenu.id = 'node-context-menu';
 
   const nodeItems = [
-    { label: 'Set as HEAD', action: () => onSetHead && onSetHead(window._contextNodeId), id: 'ctx-set-head' },
-    { label: 'Duplicate', action: () => onDuplicate && onDuplicate(window._contextNodeId) },
-    { label: 'Delete', action: () => onDelete && onDelete(window._contextNodeId), danger: true }
+    {
+      label: 'Set as HEAD',
+      action: () => onSetHead && onSetHead(window._contextNodeId),
+      id: 'ctx-set-head'
+    },
+    {
+      label: 'Connect',
+      action: () => onConnectSelection && onConnectSelection(),
+      id: 'ctx-connect'
+    },
+    {
+      label: 'Connect in selection order',
+      action: () => onConnectSelectionOrder && onConnectSelectionOrder(),
+      id: 'ctx-connect-order'
+    },
+    {
+      label: 'Connect by position',
+      action: () => onConnectSpatial && onConnectSpatial(),
+      id: 'ctx-connect-spatial'
+    },
+    {
+      label: 'Disconnect external edges',
+      action: () => onDisconnectSelection && onDisconnectSelection(),
+      id: 'ctx-disconnect'
+    },
+    {
+      label: 'Duplicate',
+      action: () => onDuplicate && onDuplicate(window._contextNodeId),
+      id: 'ctx-duplicate'
+    },
+    {
+      label: 'Delete',
+      action: () => onDelete && onDelete(window._contextNodeId),
+      id: 'ctx-delete',
+      danger: true
+    }
   ];
 
   for (const item of nodeItems) {
@@ -297,18 +351,69 @@ export function initUI(handlers) {
     canvasMenu.style.display = 'none';
     headMenu.style.display = 'none';
     window._contextNodeId = nodeId;
+    window._contextSelectedIds = options.selectedIds || [nodeId];
+
+    const count = options.selectionCount || 1;
 
     const setHeadItem = ctxMenu.querySelector('#ctx-set-head');
     if (setHeadItem) {
-      const eligible = options.canSetHead !== false;
-      setHeadItem.style.opacity = eligible ? '1' : '0.4';
-      setHeadItem.style.pointerEvents = eligible ? '' : 'none';
-      setHeadItem.title = eligible
-        ? 'Make this the assembly root'
-        : 'Node has an incoming connection — disconnect first';
+      // Set HEAD only makes sense for single selection
+      const showSetHead = count === 1;
+      setHeadItem.style.display = showSetHead ? 'block' : 'none';
+      if (showSetHead) {
+        const eligible = options.canSetHead !== false;
+        setHeadItem.style.opacity = eligible ? '1' : '0.4';
+        setHeadItem.style.pointerEvents = eligible ? '' : 'none';
+        setHeadItem.title = eligible
+          ? 'Make this the assembly root'
+          : 'Node has an incoming connection — disconnect first';
+      }
     }
 
-    const showSpacing = !!options.isHead;
+    const connectItem = ctxMenu.querySelector('#ctx-connect');
+    const connectOrderItem = ctxMenu.querySelector('#ctx-connect-order');
+    const connectSpatialItem = ctxMenu.querySelector('#ctx-connect-spatial');
+    const disconnectItem = ctxMenu.querySelector('#ctx-disconnect');
+
+    // Quick-connect: 2+ selected (for exactly 2: first → second)
+    if (connectItem) {
+      connectItem.style.display = count === 2 ? 'block' : 'none';
+      connectItem.textContent = 'Connect';
+      connectItem.title = 'Connect first selected → second selected';
+    }
+    // Chain by selection order
+    if (connectOrderItem) {
+      connectOrderItem.style.display = count >= 2 ? 'block' : 'none';
+      connectOrderItem.textContent =
+        count === 2 ? 'Connect in selection order' : `Connect in selection order (${count})`;
+    }
+    // Spatial chain
+    if (connectSpatialItem) {
+      connectSpatialItem.style.display = count >= 2 ? 'block' : 'none';
+      connectSpatialItem.textContent =
+        count === 2 ? 'Connect by position' : `Connect by position (${count})`;
+    }
+    // Only edges that leave the selection (not internal links)
+    if (disconnectItem) {
+      disconnectItem.style.display = count >= 1 ? 'block' : 'none';
+      disconnectItem.textContent =
+        count > 1
+          ? 'Disconnect external edges'
+          : 'Disconnect external edges';
+      disconnectItem.title =
+        'Remove only edges between selected and unselected nodes; keep links inside the selection';
+    }
+
+    const dupItem = ctxMenu.querySelector('#ctx-duplicate');
+    if (dupItem) {
+      dupItem.textContent = count > 1 ? `Duplicate (${count})` : 'Duplicate';
+    }
+    const delItem = ctxMenu.querySelector('#ctx-delete');
+    if (delItem) {
+      delItem.textContent = count > 1 ? `Delete (${count})` : 'Delete';
+    }
+
+    const showSpacing = !!options.isHead && count === 1;
     spacingSep.style.display = showSpacing ? 'block' : 'none';
     spacingLabel.style.display = showSpacing ? 'block' : 'none';
     singleItem.style.display = showSpacing ? 'block' : 'none';
@@ -338,6 +443,10 @@ export function initUI(handlers) {
     setFileName(name) {
       tab.textContent = name || 'untitled';
       nameInput.value = name || 'untitled';
+    },
+    setSaveStatus(text) {
+      saveStatus.textContent = text || '';
+      saveStatus.title = text || '';
     },
     hideMenus
   };

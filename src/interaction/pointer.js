@@ -1,17 +1,21 @@
 /**
- * Pointer interactions — drag, select, connect, create
- * Single-click selects; double-click edits; empty canvas left-drag pans (canvas.js)
+ * Pointer interactions — drag, multi-select, marquee, connect, create
+ * Single-click selects; Ctrl/Cmd+click toggles; double-click edits
+ * Left-drag empty = pan; Shift+left-drag empty = marquee
  */
 
 import {
   getState,
   getSelected,
+  getSelectedIds,
   selectNode,
+  setSelection,
   deselectAll,
-  doMoveNode,
-  commitMoveNode,
+  doMoveNodes,
+  commitMoveNodes,
   beginGesture,
   tryConnect,
+  doInsertNodeOnEdge,
   startEditing,
   stopEditing,
   getEditing
@@ -19,25 +23,43 @@ import {
 import { isEligibleAsHead } from '../model/edge.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
-import { createTempLine, removeTempLine, renderEdges } from '../view/connectionLayer.js';
-import { clientToCanvas, isCanvasPanning } from '../view/canvas.js';
+import {
+  createTempLine,
+  removeTempLine,
+  renderEdges,
+  findEdgeNearPoint,
+  setInsertTargetEdge,
+  clearInsertTargetHighlight
+} from '../view/connectionLayer.js';
+import {
+  clientToCanvas,
+  isCanvasPanning,
+  beginMarqueeSuppressPan
+} from '../view/canvas.js';
 import { snapToGrid } from '../model/project.js';
+import { showToast } from '../view/toast.js';
 
 let isDragging = false;
 let isConnecting = false;
-let currentDragId = null;
+let isMarquee = false;
+let currentDragIds = [];
+let dragOrigins = new Map(); // id → { x, y }
 let currentConnectId = null;
 let connectHandleType = null;
+let dragAnchorId = null;
 let dragOffset = { x: 0, y: 0 };
 let dragMoved = false;
 let gestureStarted = false;
+let marqueeStart = null; // canvas coords
+let marqueeEl = null;
 
 let onRender = null;
 let onRenderEdges = null;
+let canvasElRef = null;
 
 function isOnNodeChrome(target) {
   return !!target?.closest?.(
-    '[data-node-id], .handle, .edge, .node, .context-menu, .node-settings-menu'
+    '[data-node-id], .handle, .edge, .edge-hit, .edge-disconnect, .node, .context-menu, .node-settings-menu'
   );
 }
 
@@ -46,19 +68,22 @@ function clearSelectionOnEmpty(e) {
   if (e.button !== 0) return false;
   if (isOnNodeChrome(e.target)) return false;
   if (e.target.closest?.('.code-view-panel, .top-bar, .sidebar')) return false;
+  // Shift-marquee / Ctrl empty: don't wipe selection
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return false;
 
   const wasEditing = !!getEditing();
-  const wasSelected = !!getSelected();
+  const wasSelected = getSelectedIds().length > 0;
   deselectAll();
   window._selectedNode = null;
   if (window._hideContextMenus) window._hideContextMenus();
 
   if (wasEditing) onRender();
-  else if (wasSelected) updateSelectionStyles(null);
+  else if (wasSelected) updateSelectionStyles([]);
   return true;
 }
 
 export function initPointerInteractions(canvasEl, wrapperEl, callbacks = {}) {
+  canvasElRef = canvasEl;
   onRender = callbacks.onRender || (() => window._onRender && window._onRender());
   onRenderEdges = callbacks.onRenderEdges || (() => renderEdges(getState()));
 
@@ -72,13 +97,129 @@ export function initPointerInteractions(canvasEl, wrapperEl, callbacks = {}) {
 }
 
 function onMouseDownCapture(e) {
-  // Always deselect on empty-canvas click (before pan steals the event flow)
+  // Shift + left-drag on empty canvas = marquee selection
+  if (
+    e.button === 0 &&
+    e.shiftKey &&
+    !isOnNodeChrome(e.target) &&
+    !e.target.closest?.('.code-view-panel, .top-bar, .sidebar')
+  ) {
+    beginMarqueeSuppressPan();
+    startMarquee(e);
+    // Fresh marquee replaces selection unless Ctrl also held
+    if (!(e.ctrlKey || e.metaKey)) {
+      const wasEditing = !!getEditing();
+      const wasSelected = getSelectedIds().length > 0;
+      deselectAll();
+      window._selectedNode = null;
+      if (window._hideContextMenus) window._hideContextMenus();
+      if (wasEditing) onRender();
+      else if (wasSelected) updateSelectionStyles([]);
+    }
+    e.preventDefault();
+    return;
+  }
+
+  // Plain left-click empty: deselect (pan handled by canvas.js)
   clearSelectionOnEmpty(e);
+}
+
+function startMarquee(e) {
+  isMarquee = true;
+  const canvasPos = clientToCanvas(e.clientX, e.clientY);
+  marqueeStart = { x: canvasPos.x, y: canvasPos.y, clientX: e.clientX, clientY: e.clientY };
+  ensureMarqueeEl();
+  updateMarqueeEl(e.clientX, e.clientY);
+}
+
+function ensureMarqueeEl() {
+  if (marqueeEl) return;
+  marqueeEl = document.createElement('div');
+  marqueeEl.className = 'marquee-select';
+  marqueeEl.style.cssText = `
+    position: fixed;
+    border: 1px solid var(--cyan, #7DCFFF);
+    background: rgba(125, 207, 255, 0.12);
+    pointer-events: none;
+    z-index: 50;
+    display: none;
+  `;
+  document.body.appendChild(marqueeEl);
+}
+
+function updateMarqueeEl(clientX, clientY) {
+  if (!marqueeEl || !marqueeStart) return;
+  const x1 = marqueeStart.clientX;
+  const y1 = marqueeStart.clientY;
+  const left = Math.min(x1, clientX);
+  const top = Math.min(y1, clientY);
+  const width = Math.abs(clientX - x1);
+  const height = Math.abs(clientY - y1);
+  marqueeEl.style.display = width > 2 || height > 2 ? 'block' : 'none';
+  marqueeEl.style.left = left + 'px';
+  marqueeEl.style.top = top + 'px';
+  marqueeEl.style.width = width + 'px';
+  marqueeEl.style.height = height + 'px';
+}
+
+function finishMarquee(e) {
+  if (!marqueeStart) {
+    isMarquee = false;
+    return;
+  }
+
+  const end = clientToCanvas(e.clientX, e.clientY);
+  const minX = Math.min(marqueeStart.x, end.x);
+  const maxX = Math.max(marqueeStart.x, end.x);
+  const minY = Math.min(marqueeStart.y, end.y);
+  const maxY = Math.max(marqueeStart.y, end.y);
+
+  const project = getState();
+  const hit = [];
+  for (const node of project.nodes) {
+    const x = node.position.x;
+    const y = node.position.y;
+    const w = node.width || 320;
+    const h = node.height || 100;
+    // Intersect node rect with marquee
+    if (x + w >= minX && x <= maxX && y + h >= minY && y <= maxY) {
+      hit.push(node.id);
+    }
+  }
+
+  // Stable Y-then-X order for spatial predictability; selection-order chain still
+  // uses click order via Ctrl multi-select. Marquee uses spatial order.
+  hit.sort((aId, bId) => {
+    const a = project.nodes.find(n => n.id === aId);
+    const b = project.nodes.find(n => n.id === bId);
+    if (a.position.y !== b.position.y) return a.position.y - b.position.y;
+    return a.position.x - b.position.x;
+  });
+
+  const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+  if (additive) {
+    const existing = getSelectedIds();
+    const set = new Set(existing);
+    for (const id of hit) set.add(id);
+    setSelection([...existing.filter(id => set.has(id)), ...hit.filter(id => !existing.includes(id))]);
+  } else {
+    setSelection(hit);
+  }
+
+  window._selectedNode = getSelected();
+  updateSelectionStyles(getSelectedIds());
+
+  if (marqueeEl) {
+    marqueeEl.style.display = 'none';
+  }
+  marqueeStart = null;
+  isMarquee = false;
 }
 
 function onMouseDown(e) {
   if (e.button === 1) return;
-  // Empty canvas is handled in capture (deselect + pan). Don't treat as node op.
+  if (isMarquee) return;
+  // Empty canvas is handled in capture (deselect + marquee/pan). Don't treat as node op.
   if (!isOnNodeChrome(e.target) && e.button === 0) return;
   if (isCanvasPanning()) return;
 
@@ -100,6 +241,8 @@ function onMouseDown(e) {
   if (nodeWrapper && e.button === 0) {
     const nodeId = nodeWrapper.dataset.nodeId;
     const isEditingThis = getEditing() === nodeId;
+    // Ctrl (Windows/Linux) or Cmd (Mac) toggles multi-select
+    const additive = !!(e.ctrlKey || e.metaKey);
 
     // While editing this node, clicks inside editable fields stay in the field
     if (
@@ -114,44 +257,107 @@ function onMouseDown(e) {
     if (leftEdit) stopEditing();
 
     e.stopPropagation();
-    selectNode(nodeId);
-    window._selectedNode = nodeId;
+    e.preventDefault();
 
-    // Start drag from anywhere on the node (select-friendly)
+    if (additive) {
+      selectNode(nodeId, { additive: true });
+    } else {
+      // Clicking an already-selected node in a multi-selection keeps the group for drag
+      const current = getSelectedIds();
+      if (current.length > 1 && current.includes(nodeId)) {
+        setSelection([...current.filter(id => id !== nodeId), nodeId]);
+      } else {
+        selectNode(nodeId);
+      }
+    }
+
+    window._selectedNode = getSelected();
+
+    // Start group drag for all selected (or single)
+    const ids = getSelectedIds();
+    // If Ctrl+click toggled the node off, don't start a drag
+    if (additive && !ids.includes(nodeId)) {
+      updateSelectionStyles(ids);
+      if (leftEdit) onRender();
+      return;
+    }
+
+    // Ctrl+click to add: select only, no drag (avoids accidental group moves)
+    // Plain click / click on already-selected: allow drag
+    if (additive) {
+      updateSelectionStyles(ids);
+      if (leftEdit) onRender();
+      return;
+    }
+
     isDragging = true;
-    currentDragId = nodeId;
+    dragAnchorId = nodeId;
+    currentDragIds = ids.includes(nodeId) ? ids.slice() : [nodeId];
     dragMoved = false;
     gestureStarted = false;
+    dragOrigins = new Map();
 
     const project = getState();
-    const node = project.nodes.find(n => n.id === nodeId);
-    if (node) {
-      const canvasPos = clientToCanvas(e.clientX, e.clientY);
+    const canvasPos = clientToCanvas(e.clientX, e.clientY);
+    for (const id of currentDragIds) {
+      const node = project.nodes.find(n => n.id === id);
+      if (node) {
+        dragOrigins.set(id, { x: node.position.x, y: node.position.y });
+      }
+    }
+    const anchor = project.nodes.find(n => n.id === nodeId);
+    if (anchor) {
       dragOffset = {
-        x: canvasPos.x - node.position.x,
-        y: canvasPos.y - node.position.y
+        x: canvasPos.x - anchor.position.x,
+        y: canvasPos.y - anchor.position.y
       };
     }
 
     if (leftEdit) onRender();
-    else updateSelectionStyles(nodeId);
+    else updateSelectionStyles(getSelectedIds());
     return;
   }
 }
 
 function onMouseMove(e) {
-  if (isDragging && currentDragId) {
+  if (isMarquee && marqueeStart) {
+    updateMarqueeEl(e.clientX, e.clientY);
+    return;
+  }
+
+  if (isDragging && currentDragIds.length > 0 && dragAnchorId) {
     if (!gestureStarted) {
       beginGesture();
       gestureStarted = true;
     }
     dragMoved = true;
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
-    const x = canvasPos.x - dragOffset.x;
-    const y = canvasPos.y - dragOffset.y;
-    doMoveNode(currentDragId, x, y);
-    updateNodePosition(currentDragId, x, y);
+    const anchorOrigin = dragOrigins.get(dragAnchorId);
+    if (!anchorOrigin) return;
+
+    const newAnchorX = canvasPos.x - dragOffset.x;
+    const newAnchorY = canvasPos.y - dragOffset.y;
+    const dx = newAnchorX - anchorOrigin.x;
+    const dy = newAnchorY - anchorOrigin.y;
+
+    const positions = [];
+    for (const id of currentDragIds) {
+      const origin = dragOrigins.get(id);
+      if (!origin) continue;
+      const x = origin.x + dx;
+      const y = origin.y + dy;
+      positions.push({ id, x, y });
+      updateNodePosition(id, x, y);
+    }
+    doMoveNodes(positions);
     onRenderEdges();
+
+    // Single-node drag: highlight connection line under cursor for insert
+    if (currentDragIds.length === 1) {
+      updateInsertHover(canvasPos.x, canvasPos.y, currentDragIds[0]);
+    } else {
+      clearInsertTargetHighlight();
+    }
     return;
   }
 
@@ -170,21 +376,61 @@ function onMouseMove(e) {
 }
 
 function onMouseUp(e) {
+  if (isMarquee) {
+    finishMarquee(e);
+    return;
+  }
+
   if (isDragging) {
-    if (currentDragId && dragMoved) {
-      const node = getState().nodes.find(n => n.id === currentDragId);
-      if (node) {
-        commitMoveNode(currentDragId, node.position.x, node.position.y);
-        updateNodePosition(
-          currentDragId,
-          snapToGrid(node.position.x),
-          snapToGrid(node.position.y)
-        );
+    const dragIds = currentDragIds.slice();
+    const didMove = dragMoved;
+    const hadGesture = gestureStarted;
+    const canvasPos = clientToCanvas(e.clientX, e.clientY);
+
+    if (dragIds.length > 0 && didMove) {
+      const project = getState();
+      const positions = dragIds.map(id => {
+        const node = project.nodes.find(n => n.id === id);
+        return node
+          ? { id, x: node.position.x, y: node.position.y }
+          : null;
+      }).filter(Boolean);
+      commitMoveNodes(positions);
+      for (const p of positions) {
+        updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
       }
+
+      // Drop single free node onto a connection → insert into chain
+      let inserted = false;
+      if (dragIds.length === 1) {
+        const nodeId = dragIds[0];
+        const edgeId = findEdgeNearPoint(getState(), canvasPos.x, canvasPos.y, 22);
+        if (edgeId) {
+          // Undo already captured at drag start; don't double-push
+          if (!hadGesture) beginGesture();
+          const result = doInsertNodeOnEdge(nodeId, edgeId, { withUndo: false });
+          if (result.ok) {
+            inserted = true;
+            showToast('Inserted into connection');
+          } else if (result.reason) {
+            showToast(result.reason);
+          }
+        }
+      }
+
+      clearInsertTargetHighlight();
       onRender();
+      if (!inserted) {
+        // onRender already ran
+      }
+    } else {
+      clearInsertTargetHighlight();
     }
+
     isDragging = false;
-    currentDragId = null;
+    currentDragIds = [];
+    dragOrigins = new Map();
+    dragAnchorId = null;
     dragMoved = false;
     gestureStarted = false;
     return;
@@ -197,6 +443,39 @@ function onMouseUp(e) {
     currentConnectId = null;
     connectHandleType = null;
   }
+}
+
+/**
+ * Highlight an edge under the pointer if the dragged node can be inserted on it.
+ */
+function updateInsertHover(canvasX, canvasY, nodeId) {
+  const project = getState();
+  const edgeId = findEdgeNearPoint(project, canvasX, canvasY, 22);
+  if (!edgeId) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  const edge = project.edges.find(e => e.id === edgeId);
+  if (!edge) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  // Don't highlight if node is already an endpoint or not insertable
+  if (edge.source === nodeId || edge.target === nodeId) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  if (project.headId === nodeId) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  const hasIn = project.edges.some(e => e.target === nodeId);
+  const hasOut = project.edges.some(e => e.source === nodeId);
+  if (hasIn || hasOut) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  setInsertTargetEdge(edgeId);
 }
 
 function finishConnection(e) {
@@ -221,8 +500,11 @@ function finishConnection(e) {
     return;
   }
 
-  if (tryConnect(sourceId, targetId)) {
+  const result = tryConnect(sourceId, targetId);
+  if (result.ok) {
     onRender();
+  } else if (result.reason) {
+    showToast(result.reason);
   }
 }
 
@@ -258,7 +540,6 @@ function onDblClick(e) {
   }
 
   // Double-click empty canvas → new node
-  // (single-click already deselects — avoid accidental creates when just clicking off)
   if (e.target.closest('.code-view-panel, .top-bar, .sidebar, .context-menu')) {
     return;
   }
@@ -273,15 +554,24 @@ function onContextClick(e) {
   if (nodeWrapper) {
     e.preventDefault();
     const nodeId = nodeWrapper.dataset.nodeId;
-    selectNode(nodeId);
-    window._selectedNode = nodeId;
-    updateSelectionStyles(nodeId);
+    const current = getSelectedIds();
+    // Right-click on unselected node → single select; on selected → keep multi
+    if (!current.includes(nodeId)) {
+      selectNode(nodeId);
+    } else {
+      setSelection([...current.filter(id => id !== nodeId), nodeId]);
+    }
+    window._selectedNode = getSelected();
+    updateSelectionStyles(getSelectedIds());
     if (window._showContextMenu) {
       const project = getState();
+      const ids = getSelectedIds();
       window._showContextMenu(e.clientX, e.clientY, nodeId, {
         canSetHead: isEligibleAsHead(project, nodeId),
         isHead: project.headId === nodeId,
-        codeSpacing: project.codeSpacing || 'double'
+        codeSpacing: project.codeSpacing || 'double',
+        selectionCount: ids.length,
+        selectedIds: ids
       });
     }
     return;

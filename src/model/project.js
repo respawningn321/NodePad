@@ -119,7 +119,9 @@ export function serializeProject(project) {
   );
 }
 
-/** Save project as a downloadable JSON file */
+/**
+ * Legacy download-only save (fallback). Prefer saveProjectToDisk from fileStore.js.
+ */
 export function saveProject(project) {
   const blob = new Blob([serializeProject(project)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -157,39 +159,6 @@ export function clearAutosave() {
   } catch {
     /* ignore */
   }
-}
-
-/** Open a file picker and load a project */
-export async function loadProjectFromFile() {
-  if (window.showOpenFilePicker) {
-    const [handle] = await window.showOpenFilePicker({
-      types: [{ description: 'NodeCode Project', accept: { 'application/json': ['.json'] } }],
-      multiple: false
-    });
-    const file = await handle.getFile();
-    const text = await file.text();
-    return loadProject(text);
-  }
-
-  return new Promise((resolve, reject) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json,application/json';
-    input.addEventListener('change', async () => {
-      const file = input.files?.[0];
-      if (!file) {
-        reject(new Error('No file selected'));
-        return;
-      }
-      try {
-        const text = await file.text();
-        resolve(loadProject(text));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    input.click();
-  });
 }
 
 /** Snap position to grid */

@@ -22,11 +22,11 @@ function cb(name, ...args) {
   if (typeof callbacks[name] === 'function') callbacks[name](...args);
 }
 
-/** Build DOM for a single node */
-export function createNodeElement(project, node, selectedId, reachable, editingId) {
+/** Build DOM for a single node. selectedIds: string | string[] | Set | null */
+export function createNodeElement(project, node, selectedIds, reachable, editingId) {
   const isHead = project.headId === node.id;
   const isActive = reachable.has(node.id);
-  const isSelected = selectedId === node.id;
+  const isSelected = isIdSelected(selectedIds, node.id);
   const isEditing = editingId === node.id;
   const isCollapsed = node.collapsed;
 
@@ -103,11 +103,8 @@ export function createNodeElement(project, node, selectedId, reachable, editingI
   });
   header.appendChild(collapseBtn);
 
-  header.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    if (e.target.closest('.collapse-btn, .node-settings-btn')) return;
-    cb('onNodeMouseDown', node.id, e);
-  });
+  // Selection / drag handled by pointer.js on the canvas (supports Ctrl multi-select).
+  // Do not select here — a header-level select would race and break additive selection.
 
   nodeEl.appendChild(header);
 
@@ -245,7 +242,7 @@ function applyEditable(el, isEditing, onInput) {
 }
 
 /** Full re-render of all nodes. editingField: 'title' | 'body' */
-export function renderAllNodes(project, selectedId, editingId = null, editingField = 'body') {
+export function renderAllNodes(project, selectedIds, editingId = null, editingField = 'body') {
   if (!wrapperEl) wrapperEl = document.querySelector('.canvas-wrapper');
   if (!wrapperEl) return;
 
@@ -277,7 +274,7 @@ export function renderAllNodes(project, selectedId, editingId = null, editingFie
       hint = document.createElement('div');
       hint.className = 'canvas-empty-hint';
       hint.innerHTML =
-        '<h2>NodeCode</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Click empty canvas to deselect · Drag to pan · Double-click a node to edit</span></p>';
+        '<h2>NodeCode</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Drag empty = pan · Shift+drag = marquee · Ctrl+click = multi-select · Double-click a node to edit</span></p>';
       wrapperEl.parentElement.appendChild(hint);
     }
     if (hint) hint.style.display = '';
@@ -286,7 +283,7 @@ export function renderAllNodes(project, selectedId, editingId = null, editingFie
   }
 
   for (const node of project.nodes) {
-    const el = createNodeElement(project, node, selectedId, reachable, editingId);
+    const el = createNodeElement(project, node, selectedIds, reachable, editingId);
     if (el) wrapperEl.appendChild(el);
   }
 
@@ -332,12 +329,20 @@ export function updateNodePosition(nodeId, x, y) {
 }
 
 /** Update only the selected outline without rebuilding the DOM */
-export function updateSelectionStyles(selectedId) {
+export function updateSelectionStyles(selectedIds) {
   if (!wrapperEl) return;
   wrapperEl.querySelectorAll('.node').forEach((nodeEl) => {
     const id = nodeEl.parentElement?.dataset?.nodeId;
-    nodeEl.classList.toggle('selected', id === selectedId);
+    nodeEl.classList.toggle('selected', isIdSelected(selectedIds, id));
   });
+}
+
+function isIdSelected(selectedIds, id) {
+  if (!id || selectedIds == null) return false;
+  if (typeof selectedIds === 'string') return selectedIds === id;
+  if (selectedIds instanceof Set) return selectedIds.has(id);
+  if (Array.isArray(selectedIds)) return selectedIds.includes(id);
+  return false;
 }
 
 function getCaretOffset(el) {

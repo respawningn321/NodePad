@@ -1,6 +1,7 @@
 /**
  * Canvas — pan, zoom, grid
  * Left-drag on empty canvas pans; middle-drag always pans.
+ * Shift+left-drag marquee is handled by pointer.js (suppresses pan).
  */
 
 let viewport = { x: 0, y: 0, zoom: 1 };
@@ -8,6 +9,8 @@ let isPanning = false;
 let panStart = { x: 0, y: 0 };
 let canvasEl, wrapperEl, gridEl;
 let onViewportChange = null;
+/** When true, Shift+drag marquee owns the gesture — do not pan. */
+let suppressNextEmptyPan = false;
 
 /** Initialize the canvas */
 export function initCanvas(canvasElement, wrapperElement, gridElement, viewportChangeCb) {
@@ -27,8 +30,21 @@ export function initCanvas(canvasElement, wrapperElement, gridElement, viewportC
 
 function isInteractiveTarget(target) {
   return !!target?.closest?.(
-    '[data-node-id], .handle, .edge, .node, .context-menu, .node-settings-menu, .code-view-panel, .top-bar, .sidebar'
+    '[data-node-id], .handle, .edge, .edge-hit, .edge-disconnect, .node, .context-menu, .node-settings-menu, .code-view-panel, .top-bar, .sidebar, .marquee-select'
   );
+}
+
+/**
+ * Pointer layer calls this before starting marquee so canvas left-drag
+ * does not also pan. Cleared on mouseup.
+ */
+export function beginMarqueeSuppressPan() {
+  suppressNextEmptyPan = true;
+}
+
+/** @deprecated Space-pan removed; kept so old imports don't break. */
+export function isSpaceHeld() {
+  return false;
 }
 
 function onMouseDown(e) {
@@ -39,8 +55,9 @@ function onMouseDown(e) {
     return;
   }
 
-  // Left-click drag on empty canvas = pan
+  // Left-drag empty canvas pans (unless Shift-marquee suppressed it)
   if (e.button === 0 && !isInteractiveTarget(e.target)) {
+    if (suppressNextEmptyPan) return;
     beginPan(e);
     e.preventDefault();
   }
@@ -49,7 +66,8 @@ function onMouseDown(e) {
 function beginPan(e) {
   isPanning = true;
   panStart = { x: e.clientX - viewport.x, y: e.clientY - viewport.y };
-  if (canvasEl) canvasEl.style.cursor = 'grabbing';
+  // Keep default arrow cursor (no grab hand)
+  if (canvasEl) canvasEl.style.cursor = 'default';
 }
 
 function onMouseMove(e) {
@@ -61,9 +79,10 @@ function onMouseMove(e) {
 }
 
 function onMouseUp() {
+  suppressNextEmptyPan = false;
   if (isPanning) {
     isPanning = false;
-    if (canvasEl) canvasEl.style.cursor = '';
+    if (canvasEl) canvasEl.style.cursor = 'default';
     notifyViewport();
   }
 }

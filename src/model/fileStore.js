@@ -1,0 +1,385 @@
+/**
+ * Project file storage — in-place save via File System Access API
+ *
+ * - Remembers a projects directory (user picks once, e.g. ./projects)
+ * - Remembers the open file handle so Save overwrites (no second copy)
+ * - If the project is renamed, writes a new file under the new name
+ * - Open starts in the remembered projects directory
+ * - Falls back to download / <input type=file> when the API is unavailable
+ */
+
+import { serializeProject, loadProject } from './project.js';
+
+const IDB_NAME = 'nodecode_fs_v1';
+const IDB_STORE = 'handles';
+const IDB_KEY_DIR = 'projectsDir';
+
+/** @type {FileSystemDirectoryHandle | null} */
+let projectsDirHandle = null;
+/** @type {FileSystemFileHandle | null} */
+let currentFileHandle = null;
+/** Base name without .json bound to the current file (sanitized) */
+let boundBaseName = null;
+/** Display file name including .json */
+let currentFileName = null;
+
+// ── IndexedDB for durable directory handles ─────────────────
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet(key) {
+  try {
+    const db = await idbOpen();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbSet(key, value) {
+  try {
+    const db = await idbOpen();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('fileStore idbSet failed', err);
+  }
+}
+
+async function idbDelete(key) {
+  try {
+    const db = await idbOpen();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function ensurePermission(handle, mode = 'readwrite') {
+  if (!handle) return false;
+  const opts = { mode };
+  try {
+    if ((await handle.queryPermission(opts)) === 'granted') return true;
+    if ((await handle.requestPermission(opts)) === 'granted') return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+// ── Public state ────────────────────────────────────────────
+
+export function supportsInPlaceSave() {
+  return typeof window.showDirectoryPicker === 'function' &&
+    typeof window.showOpenFilePicker === 'function';
+}
+
+export function getBoundFileName() {
+  return currentFileName;
+}
+
+export function getBoundBaseName() {
+  return boundBaseName;
+}
+
+export function hasBoundFile() {
+  return !!currentFileHandle;
+}
+
+/** Clear binding (New project, or after explicit disconnect) */
+export function clearFileBinding() {
+  currentFileHandle = null;
+  currentFileName = null;
+  boundBaseName = null;
+}
+
+/** Sanitize project name → file base name */
+export function sanitizeFileBase(name) {
+  const base = (name || 'untitled').trim() || 'untitled';
+  return base.replace(/[^a-z0-9._-]/gi, '_').replace(/_+/g, '_');
+}
+
+function fileNameFor(project) {
+  return sanitizeFileBase(project.name) + '.json';
+}
+
+// ── Init / projects directory ───────────────────────────────
+
+/** Load remembered projects directory (call once at app start) */
+export async function initFileStore() {
+  const dir = await idbGet(IDB_KEY_DIR);
+  if (dir) {
+    const ok = await ensurePermission(dir, 'readwrite');
+    if (ok) projectsDirHandle = dir;
+    else {
+      projectsDirHandle = null;
+      await idbDelete(IDB_KEY_DIR);
+    }
+  }
+}
+
+/**
+ * Ensure we have a projects folder handle.
+ * First time: prompts the user to pick a folder (choose the repo's `projects/`).
+ */
+export async function ensureProjectsDir({ promptIfMissing = true } = {}) {
+  if (projectsDirHandle && (await ensurePermission(projectsDirHandle, 'readwrite'))) {
+    return projectsDirHandle;
+  }
+
+  if (!promptIfMissing || typeof window.showDirectoryPicker !== 'function') {
+    return null;
+  }
+
+  // First-time: guide the user
+  if (!projectsDirHandle) {
+    alert(
+      'Choose a folder for NodeCode project files.\n\n' +
+        'Tip: pick the "projects" folder inside your NodeCode directory.\n' +
+        'NodeCode will remember this folder and save there (no Downloads).'
+    );
+  }
+
+  try {
+    const handle = await window.showDirectoryPicker({
+      id: 'nodecode-projects',
+      mode: 'readwrite',
+      startIn: projectsDirHandle || 'documents'
+    });
+    projectsDirHandle = handle;
+    await idbSet(IDB_KEY_DIR, handle);
+    return handle;
+  } catch (err) {
+    if (err && err.name === 'AbortError') return null;
+    throw err;
+  }
+}
+
+/** Optional: let user re-pick projects folder from UI later */
+export async function chooseProjectsDir() {
+  projectsDirHandle = null;
+  await idbDelete(IDB_KEY_DIR);
+  return ensureProjectsDir({ promptIfMissing: true });
+}
+
+// ── Write helpers ───────────────────────────────────────────
+
+async function writeToFileHandle(fileHandle, text) {
+  const writable = await fileHandle.createWritable();
+  await writable.write(text);
+  await writable.close();
+}
+
+function downloadFallback(project) {
+  const blob = new Blob([serializeProject(project)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileNameFor(project);
+  a.click();
+  URL.revokeObjectURL(url);
+  return { method: 'download', fileName: fileNameFor(project) };
+}
+
+/**
+ * Save project to disk.
+ *
+ * Rules:
+ * - Same bound name → overwrite existing file (no second copy)
+ * - Renamed project → write a new file under the new name
+ * - No folder yet → ask once for projects directory, then save there
+ */
+export async function saveProjectToDisk(project) {
+  const text = serializeProject(project);
+  const nextBase = sanitizeFileBase(project.name);
+  const nextFileName = nextBase + '.json';
+
+  // ── 1. Overwrite existing bound file when name unchanged ──
+  if (
+    currentFileHandle &&
+    boundBaseName === nextBase &&
+    (await ensurePermission(currentFileHandle, 'readwrite'))
+  ) {
+    await writeToFileHandle(currentFileHandle, text);
+    currentFileName = nextFileName;
+    return { method: 'overwrite', fileName: currentFileName };
+  }
+
+  // ── 2. Prefer projects directory (create or overwrite by name) ──
+  if (typeof window.showDirectoryPicker === 'function') {
+    const dir = await ensureProjectsDir({ promptIfMissing: true });
+    if (dir) {
+      // Same name may already exist in the folder — getFileHandle overwrites that file
+      const fileHandle = await dir.getFileHandle(nextFileName, { create: true });
+      await writeToFileHandle(fileHandle, text);
+      const wasRename =
+        boundBaseName != null && boundBaseName !== nextBase;
+      currentFileHandle = fileHandle;
+      currentFileName = nextFileName;
+      boundBaseName = nextBase;
+      return {
+        method: wasRename ? 'rename-save' : 'projects-dir',
+        fileName: nextFileName,
+        renamed: wasRename
+      };
+    }
+  }
+
+  // ── 3. showSaveFilePicker (still can remember handle for next overwrite) ──
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const opts = {
+        suggestedName: nextFileName,
+        types: [
+          {
+            description: 'NodeCode Project',
+            accept: { 'application/json': ['.json'] }
+          }
+        ]
+      };
+      if (projectsDirHandle) opts.startIn = projectsDirHandle;
+      else opts.startIn = 'documents';
+
+      const handle = await window.showSaveFilePicker(opts);
+      await writeToFileHandle(handle, text);
+      currentFileHandle = handle;
+      currentFileName = handle.name || nextFileName;
+      boundBaseName = sanitizeFileBase(currentFileName.replace(/\.json$/i, ''));
+      // Keep project.name in sync with file if user picked a different name
+      return { method: 'save-picker', fileName: currentFileName };
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      console.warn('save picker failed, falling back to download', err);
+    }
+  }
+
+  // ── 4. Last resort: browser download ──
+  return downloadFallback(project);
+}
+
+/**
+ * Open a project file. Starts in the remembered projects directory when possible.
+ * Binds the chosen file so later Save overwrites it.
+ */
+export async function loadProjectFromDisk() {
+  // Prefer File System Access open (with startIn)
+  if (typeof window.showOpenFilePicker === 'function') {
+    // Refresh permission on remembered dir so startIn works
+    if (projectsDirHandle) {
+      await ensurePermission(projectsDirHandle, 'readwrite');
+    } else {
+      // Soft prompt: try to restore/pick dir without blocking open
+      try {
+        const stored = await idbGet(IDB_KEY_DIR);
+        if (stored && (await ensurePermission(stored, 'readwrite'))) {
+          projectsDirHandle = stored;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const opts = {
+      types: [
+        {
+          description: 'NodeCode Project',
+          accept: { 'application/json': ['.json'] }
+        }
+      ],
+      multiple: false,
+      excludeAcceptAllOption: false
+    };
+    if (projectsDirHandle) opts.startIn = projectsDirHandle;
+    else opts.startIn = 'documents';
+
+    try {
+      const [handle] = await window.showOpenFilePicker(opts);
+      if (!(await ensurePermission(handle, 'readwrite'))) {
+        // Still try to read; write may prompt later
+      }
+      const file = await handle.getFile();
+      const text = await file.text();
+      const project = loadProject(text);
+
+      currentFileHandle = handle;
+      currentFileName = handle.name || file.name;
+      boundBaseName = sanitizeFileBase(
+        (currentFileName || 'untitled').replace(/\.json$/i, '')
+      );
+
+      // Align project display name with file if still default
+      if (!project.name || project.name === 'untitled') {
+        project.name = boundBaseName;
+      }
+
+      return project;
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      throw err;
+    }
+  }
+
+  // Fallback: classic file input (cannot start in projects/)
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file) {
+        reject(new Error('No file selected'));
+        return;
+      }
+      try {
+        const text = await file.text();
+        const project = loadProject(text);
+        clearFileBinding(); // cannot bind without a handle
+        currentFileName = file.name;
+        boundBaseName = sanitizeFileBase(file.name.replace(/\.json$/i, ''));
+        if (!project.name || project.name === 'untitled') {
+          project.name = boundBaseName;
+        }
+        resolve(project);
+      } catch (err) {
+        reject(err);
+      }
+    });
+    input.click();
+  });
+}
+
+/**
+ * Call when the user renames the project in the tab.
+ * Does not write disk until Save; only tracks whether next save is rename vs overwrite.
+ * (boundBaseName stays until save so we can detect rename.)
+ */
+export function noteProjectRenamed(newName) {
+  // No-op for binding; saveProjectToDisk compares sanitize(name) to boundBaseName
+  return sanitizeFileBase(newName);
+}

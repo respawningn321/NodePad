@@ -22,6 +22,8 @@ import {
 import {
   createEdge,
   deleteEdge,
+  getConnectError,
+  insertNodeOnEdge,
   isEligibleAsHead,
   syncEdgeIdCounterFromProject
 } from './model/edge.js';
@@ -35,13 +37,21 @@ import {
 const MAX_UNDO = 50;
 
 let project = createProject();
-let selectedNodeId = null;
+/** Ordered selection (selection order matters for chain-connect). */
+let selectedIds = [];
 /** Node currently in content-edit mode (double-click). Null = select-only. */
 let editingNodeId = null;
 /** Preferred focus target when entering edit: 'title' | 'body' | null */
 let editingField = null;
 let undoStack = [];
 let autosaveTimer = null;
+
+function clearEditIfOutsideSelection() {
+  if (editingNodeId && !selectedIds.includes(editingNodeId)) {
+    editingNodeId = null;
+    editingField = null;
+  }
+}
 
 function scheduleAutosave() {
   if (autosaveTimer) clearTimeout(autosaveTimer);
@@ -72,36 +82,78 @@ export function getState() {
 /** Replace project state (for load / new) */
 export function setState(p) {
   project = p;
-  selectedNodeId = null;
+  selectedIds = [];
   undoStack = [];
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
 }
 
-/** Get selected node id */
+/**
+ * Primary selected node id (last in selection order), or null.
+ * Kept for single-node APIs / context focus.
+ */
 export function getSelected() {
-  return selectedNodeId;
+  return selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
 }
 
-/** Select a node (does not enter edit mode) */
-export function selectNode(nodeId) {
-  selectedNodeId = nodeId;
-  if (editingNodeId && editingNodeId !== nodeId) {
-    editingNodeId = null;
-    editingField = null;
+/** Full ordered selection (copy) */
+export function getSelectedIds() {
+  return selectedIds.slice();
+}
+
+/**
+ * Select a node (does not enter edit mode).
+ * @param {string|null} nodeId
+ * @param {{ additive?: boolean }} [opts] additive=true → Ctrl+click toggle
+ */
+export function selectNode(nodeId, opts = {}) {
+  if (!nodeId) {
+    selectedIds = [];
+    clearEditIfOutsideSelection();
+    return;
   }
+
+  if (opts.additive) {
+    const idx = selectedIds.indexOf(nodeId);
+    if (idx >= 0) {
+      selectedIds = selectedIds.filter(id => id !== nodeId);
+    } else {
+      selectedIds = [...selectedIds, nodeId];
+    }
+  } else {
+    selectedIds = [nodeId];
+  }
+
+  clearEditIfOutsideSelection();
+}
+
+/** Replace selection with the given ordered ids (e.g. marquee) */
+export function setSelection(ids) {
+  const seen = new Set();
+  selectedIds = [];
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    if (!project.nodes.some(n => n.id === id)) continue;
+    seen.add(id);
+    selectedIds.push(id);
+  }
+  clearEditIfOutsideSelection();
 }
 
 /** Deselect */
 export function deselectAll() {
-  selectedNodeId = null;
+  selectedIds = [];
   editingNodeId = null;
   editingField = null;
 }
 
 /** Enter inline edit mode for a node (double-click). field: 'title' | 'body' */
 export function startEditing(nodeId, field = 'body') {
-  selectedNodeId = nodeId;
+  if (!selectedIds.includes(nodeId)) selectedIds = [nodeId];
+  else {
+    // Move edited node to end (primary)
+    selectedIds = [...selectedIds.filter(id => id !== nodeId), nodeId];
+  }
   editingNodeId = nodeId;
   editingField = field === 'title' ? 'title' : 'body';
 }
@@ -126,7 +178,7 @@ export function getEditingField() {
 export function addNode(x, y, title = '', content = '') {
   pushUndo();
   const node = createNode(project, snapToGrid(x), snapToGrid(y), title, content);
-  selectedNodeId = node.id;
+  selectedIds = [node.id];
   editingNodeId = null;
   scheduleAutosave();
   return node;
@@ -140,6 +192,21 @@ export function doMoveNode(nodeId, x, y) {
 /** Commit drag with snap + undo snapshot taken at drag start via beginGesture */
 export function commitMoveNode(nodeId, x, y) {
   moveNode(project, nodeId, snapToGrid(x), snapToGrid(y));
+  scheduleAutosave();
+}
+
+/** Move several nodes by the same delta (group drag frame) */
+export function doMoveNodes(positions) {
+  for (const { id, x, y } of positions) {
+    moveNode(project, id, x, y);
+  }
+}
+
+/** Commit group drag with snap */
+export function commitMoveNodes(positions) {
+  for (const { id, x, y } of positions) {
+    moveNode(project, id, snapToGrid(x), snapToGrid(y));
+  }
   scheduleAutosave();
 }
 
@@ -190,12 +257,13 @@ export function finishExpandLayout(nodeId) {
   scheduleAutosave();
 }
 
-/** Delete selected node */
+/** Delete all selected nodes */
 export function doDeleteSelected() {
-  if (!selectedNodeId) return false;
+  if (selectedIds.length === 0) return false;
   pushUndo();
-  deleteNode(project, selectedNodeId);
-  selectedNodeId = null;
+  const ids = selectedIds.slice();
+  for (const id of ids) deleteNode(project, id);
+  selectedIds = [];
   editingNodeId = null;
   editingField = null;
   scheduleAutosave();
@@ -207,7 +275,7 @@ export function doDeleteNode(nodeId) {
   if (!nodeId) return false;
   pushUndo();
   deleteNode(project, nodeId);
-  if (selectedNodeId === nodeId) selectedNodeId = null;
+  selectedIds = selectedIds.filter(id => id !== nodeId);
   if (editingNodeId === nodeId) {
     editingNodeId = null;
     editingField = null;
@@ -216,18 +284,24 @@ export function doDeleteNode(nodeId) {
   return true;
 }
 
-/** Duplicate selected node; selects the new node */
+/** Duplicate all selected nodes; selects the copies (same relative layout) */
 export function doDuplicateSelected() {
-  if (!selectedNodeId) return null;
+  if (selectedIds.length === 0) return null;
   pushUndo();
-  const copy = duplicateNode(project, selectedNodeId);
-  if (copy) {
-    selectedNodeId = copy.id;
-    editingNodeId = null;
-    editingField = null;
+  const copies = [];
+  for (const id of selectedIds) {
+    const copy = duplicateNode(project, id);
+    if (copy) copies.push(copy);
   }
+  if (copies.length === 0) {
+    undoStack.pop();
+    return null;
+  }
+  selectedIds = copies.map(c => c.id);
+  editingNodeId = null;
+  editingField = null;
   scheduleAutosave();
-  return copy;
+  return copies.length === 1 ? copies[0] : copies;
 }
 
 /** Duplicate a specific node */
@@ -236,11 +310,34 @@ export function doDuplicateNode(nodeId) {
   pushUndo();
   const copy = duplicateNode(project, nodeId);
   if (copy) {
-    selectedNodeId = copy.id;
+    selectedIds = [copy.id];
     editingNodeId = null;
   }
   scheduleAutosave();
   return copy;
+}
+
+/**
+ * Remove only edges that leave the selection (one end inside, one outside).
+ * Edges entirely inside the selection are kept. Optional `ids` overrides
+ * the live selection (use the set captured when the context menu opened).
+ */
+export function doDisconnectSelection(ids) {
+  const list = ids && ids.length ? ids : selectedIds;
+  if (!list || list.length === 0) return false;
+  const set = new Set(list);
+  // Boundary edges only: exactly one endpoint in the selection
+  const toRemove = project.edges.filter(e => {
+    const sourceIn = set.has(e.source);
+    const targetIn = set.has(e.target);
+    return (sourceIn && !targetIn) || (!sourceIn && targetIn);
+  });
+  if (toRemove.length === 0) return false;
+  pushUndo();
+  const removeIds = new Set(toRemove.map(e => e.id));
+  project.edges = project.edges.filter(e => !removeIds.has(e.id));
+  scheduleAutosave();
+  return true;
 }
 
 /** Set head node (must have zero incoming edges) */
@@ -255,16 +352,69 @@ export function doSetHead(nodeId) {
   return true;
 }
 
-/** Try to connect two nodes (source bottom → target top) with undo */
+/**
+ * Try to connect two nodes (source bottom → target top) with undo.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
 export function tryConnect(sourceId, targetId) {
+  const reason = getConnectError(project, sourceId, targetId);
+  if (reason) return { ok: false, reason };
+
   pushUndo();
   const success = createEdge(project, sourceId, targetId);
   if (!success) {
     undoStack.pop();
+    return { ok: false, reason: 'Could not create connection' };
+  }
+  scheduleAutosave();
+  return { ok: true };
+}
+
+/**
+ * Wire nodes in order: ids[0]→ids[1]→… Invalid links skipped with reasons.
+ * @returns {{ created: number, skipped: { from: string, to: string, reason: string }[] }}
+ */
+export function tryConnectChain(ids) {
+  const list = (ids || []).filter(Boolean);
+  if (list.length < 2) {
+    return { created: 0, skipped: [{ from: null, to: null, reason: 'Need at least two nodes' }] };
+  }
+
+  pushUndo();
+  let created = 0;
+  const skipped = [];
+
+  for (let i = 0; i < list.length - 1; i++) {
+    const from = list[i];
+    const to = list[i + 1];
+    const reason = getConnectError(project, from, to);
+    if (reason) {
+      skipped.push({ from, to, reason });
+      continue;
+    }
+    if (createEdge(project, from, to)) created += 1;
+    else skipped.push({ from, to, reason: 'Could not create connection' });
+  }
+
+  if (created === 0) {
+    undoStack.pop();
   } else {
     scheduleAutosave();
   }
-  return success;
+
+  return { created, skipped };
+}
+
+/** Sort node ids by canvas position (Y then X) for spatial chain connect */
+export function sortIdsSpatially(ids) {
+  return (ids || [])
+    .map(id => project.nodes.find(n => n.id === id))
+    .filter(Boolean)
+    .sort((a, b) => {
+      if (a.position.y !== b.position.y) return a.position.y - b.position.y;
+      return a.position.x - b.position.x;
+    })
+    .map(n => n.id);
 }
 
 /** Delete edge by id */
@@ -274,6 +424,25 @@ export function doDeleteEdge(edgeId) {
   deleteEdge(project, edgeId);
   scheduleAutosave();
   return true;
+}
+
+/**
+ * Insert node onto an edge (A→B becomes A→node→B).
+ * @param {string} nodeId
+ * @param {string} edgeId
+ * @param {{ withUndo?: boolean }} [opts] withUndo=false when already inside a drag gesture
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+export function doInsertNodeOnEdge(nodeId, edgeId, opts = {}) {
+  const withUndo = opts.withUndo !== false;
+  if (withUndo) pushUndo();
+  const result = insertNodeOnEdge(project, nodeId, edgeId);
+  if (!result.ok) {
+    if (withUndo) undoStack.pop();
+    return result;
+  }
+  scheduleAutosave();
+  return result;
 }
 
 /** Update node title/content from editors */
@@ -337,7 +506,7 @@ export function toggleShowTitles() {
 export function undo() {
   if (undoStack.length === 0) return false;
   project = JSON.parse(undoStack.pop());
-  selectedNodeId = null;
+  selectedIds = [];
   editingNodeId = null;
   editingField = null;
   scheduleAutosave();
@@ -354,7 +523,7 @@ export function saveName(name) {
 export function newProject() {
   pushUndo();
   project = createProject();
-  selectedNodeId = null;
+  selectedIds = [];
   editingNodeId = null;
   editingField = null;
   clearAutosave();
@@ -364,7 +533,7 @@ export function newProject() {
 /** Load project from parsed object/string */
 export function loadIntoState(data) {
   project = loadProject(data);
-  selectedNodeId = null;
+  selectedIds = [];
   editingNodeId = null;
   editingField = null;
   undoStack = [];
@@ -377,7 +546,7 @@ export function tryRestoreAutosave() {
   const saved = loadAutosave();
   if (!saved) return false;
   project = saved;
-  selectedNodeId = null;
+  selectedIds = [];
   editingNodeId = null;
   editingField = null;
   undoStack = [];

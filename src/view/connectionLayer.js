@@ -1,5 +1,5 @@
 /**
- * Connection Layer — SVG connections + routing
+ * Connection Layer — SVG connections + routing + disconnect affordance
  */
 
 import { getReachableNodes } from '../model/assembler.js';
@@ -7,12 +7,17 @@ import { getBottomHandle, getTopHandle } from '../utils.js';
 
 const COLORS = {
   cyan: '#7DCFFF',
-  white: '#C0CAF5'
+  white: '#C0CAF5',
+  panel: '#24283B',
+  danger: '#F7768E'
 };
 
 let svgEl;
 let tempLineEl = null;
 let onEdgeClick = null;
+let hoverEdgeId = null;
+let disconnectIconEl = null;
+let hoverPathEl = null;
 
 /** Initialize the connection layer */
 export function initConnectionLayer(wrapperEl, edgeClickCb) {
@@ -29,6 +34,8 @@ export function initConnectionLayer(wrapperEl, edgeClickCb) {
 /** Render all edges */
 export function renderEdges(project) {
   if (!svgEl) return;
+  const prevHover = hoverEdgeId;
+  clearHoverState();
   svgEl.innerHTML = '';
 
   const reachable = getReachableNodes(project);
@@ -43,6 +50,11 @@ export function renderEdges(project) {
     const to = getTopHandle(targetNode);
     const isActive = reachable.has(edge.source) && reachable.has(edge.target);
     const d = createConnectionPath(from, to);
+    const mid = cubicBezierPoint(from, to, 0.5);
+
+    const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    group.classList.add('edge-group');
+    group.dataset.edgeId = edge.id;
 
     const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     pathEl.setAttribute('d', d);
@@ -61,32 +73,222 @@ export function renderEdges(project) {
       pathEl.style.opacity = '0.55';
     }
 
-    pathEl.style.pointerEvents = 'stroke';
-    pathEl.style.cursor = 'pointer';
-
-    pathEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (onEdgeClick) onEdgeClick(edge.id);
-      else if (window._onEdgeClick) window._onEdgeClick(edge.id);
-    });
+    pathEl.style.pointerEvents = 'none';
 
     // Hit-friendly invisible wider stroke
     const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     hit.setAttribute('d', d);
+    hit.classList.add('edge-hit');
+    hit.dataset.edgeId = edge.id;
     hit.style.fill = 'none';
     hit.style.stroke = 'transparent';
-    hit.style.strokeWidth = '12px';
+    hit.style.strokeWidth = '14px';
     hit.style.pointerEvents = 'stroke';
     hit.style.cursor = 'pointer';
-    hit.addEventListener('click', (e) => {
+    hit.setAttribute('title', 'Click to disconnect');
+
+    const removeEdge = (e) => {
       e.stopPropagation();
+      e.preventDefault();
       if (onEdgeClick) onEdgeClick(edge.id);
       else if (window._onEdgeClick) window._onEdgeClick(edge.id);
+    };
+
+    hit.addEventListener('click', removeEdge);
+    hit.addEventListener('mouseenter', () => {
+      showEdgeHover(edge.id, pathEl, mid, isActive);
+    });
+    hit.addEventListener('mouseleave', (e) => {
+      // Keep hover if moving onto the disconnect icon
+      const related = e.relatedTarget;
+      if (related && (related.closest?.('.edge-disconnect') || related.classList?.contains?.('edge-disconnect'))) {
+        return;
+      }
+      if (hoverEdgeId === edge.id) clearHoverState();
     });
 
-    svgEl.appendChild(hit);
-    svgEl.appendChild(pathEl);
+    group.appendChild(hit);
+    group.appendChild(pathEl);
+    svgEl.appendChild(group);
   }
+
+  // Restore hover if the same edge still exists after re-render
+  if (prevHover && project.edges.some(e => e.id === prevHover)) {
+    const pathEl = svgEl.querySelector(`.edge[data-edge-id="${prevHover}"]`);
+    if (pathEl) {
+      const edge = project.edges.find(e => e.id === prevHover);
+      const sourceNode = nodeMap.get(edge.source);
+      const targetNode = nodeMap.get(edge.target);
+      if (sourceNode && targetNode) {
+        const from = getBottomHandle(sourceNode, project.headId === sourceNode.id);
+        const to = getTopHandle(targetNode);
+        const mid = cubicBezierPoint(from, to, 0.5);
+        const isActive = reachable.has(edge.source) && reachable.has(edge.target);
+        showEdgeHover(prevHover, pathEl, mid, isActive);
+      }
+    }
+  }
+}
+
+function showEdgeHover(edgeId, pathEl, mid, isActive) {
+  clearHoverState(false);
+  hoverEdgeId = edgeId;
+  hoverPathEl = pathEl;
+  pathEl.classList.add('edge-hover');
+  pathEl.style.strokeWidth = isActive ? '3.5px' : '3px';
+  pathEl.style.opacity = '1';
+
+  disconnectIconEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  disconnectIconEl.classList.add('edge-disconnect');
+  disconnectIconEl.dataset.edgeId = edgeId;
+  disconnectIconEl.style.cursor = 'pointer';
+  disconnectIconEl.setAttribute('pointer-events', 'all');
+
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  bg.setAttribute('cx', String(mid.x));
+  bg.setAttribute('cy', String(mid.y));
+  bg.setAttribute('r', '11');
+  bg.setAttribute('fill', COLORS.panel);
+  bg.setAttribute('stroke', COLORS.cyan);
+  bg.setAttribute('stroke-width', '1.5');
+
+  // Scissors (two simple arcs + pivot) — readable at small size
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  icon.setAttribute('transform', `translate(${mid.x}, ${mid.y})`);
+
+  const blade1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  blade1.setAttribute(
+    'd',
+    'M -5 -4 L 1 1 M -5 4 L 1 -1 M 1 1 L 5 4 M 1 -1 L 5 -4'
+  );
+  blade1.setAttribute('stroke', COLORS.cyan);
+  blade1.setAttribute('stroke-width', '1.6');
+  blade1.setAttribute('stroke-linecap', 'round');
+  blade1.setAttribute('fill', 'none');
+
+  const pivot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  pivot.setAttribute('cx', '1');
+  pivot.setAttribute('cy', '0');
+  pivot.setAttribute('r', '1.4');
+  pivot.setAttribute('fill', COLORS.cyan);
+
+  icon.appendChild(blade1);
+  icon.appendChild(pivot);
+
+  // Accessible × fallback text (screen readers / tooltip)
+  const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+  title.textContent = 'Click to disconnect';
+  disconnectIconEl.appendChild(title);
+  disconnectIconEl.appendChild(bg);
+  disconnectIconEl.appendChild(icon);
+
+  const removeEdge = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (onEdgeClick) onEdgeClick(edgeId);
+    else if (window._onEdgeClick) window._onEdgeClick(edgeId);
+  };
+  disconnectIconEl.addEventListener('click', removeEdge);
+  disconnectIconEl.addEventListener('mouseleave', () => {
+    if (hoverEdgeId === edgeId) clearHoverState();
+  });
+
+  svgEl.appendChild(disconnectIconEl);
+}
+
+function clearHoverState(resetId = true) {
+  if (hoverPathEl) {
+    hoverPathEl.classList.remove('edge-hover');
+    // Restore stroke from class via inline clear of thickness override
+    if (hoverPathEl.classList.contains('active')) {
+      hoverPathEl.style.strokeWidth = '2px';
+    } else {
+      hoverPathEl.style.strokeWidth = '1.5px';
+      hoverPathEl.style.opacity = '0.55';
+    }
+    hoverPathEl = null;
+  }
+  if (disconnectIconEl) {
+    disconnectIconEl.remove();
+    disconnectIconEl = null;
+  }
+  if (resetId) hoverEdgeId = null;
+}
+
+let insertTargetEdgeId = null;
+
+/**
+ * Find the nearest edge to a canvas-space point (for drag-to-insert).
+ * Samples the same cubic used for rendering.
+ * @returns {string|null} edge id
+ */
+export function findEdgeNearPoint(project, x, y, threshold = 20) {
+  if (!project?.edges?.length) return null;
+  const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
+  let bestId = null;
+  let bestDist = threshold;
+
+  for (const edge of project.edges) {
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+    if (!sourceNode || !targetNode) continue;
+    const from = getBottomHandle(sourceNode, project.headId === sourceNode.id);
+    const to = getTopHandle(targetNode);
+
+    // Dense sample along the curve
+    for (let i = 0; i <= 24; i++) {
+      const p = cubicBezierPoint(from, to, i / 24);
+      const dx = p.x - x;
+      const dy = p.y - y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = edge.id;
+      }
+    }
+  }
+  return bestId;
+}
+
+/** Visual highlight while dragging a node over an insertable edge */
+export function setInsertTargetEdge(edgeId) {
+  // Always re-apply: edge DOM is rebuilt on every drag frame via renderEdges
+  clearInsertTargetHighlight();
+  insertTargetEdgeId = edgeId || null;
+  if (!insertTargetEdgeId || !svgEl) return;
+  const pathEl = svgEl.querySelector(`.edge[data-edge-id="${insertTargetEdgeId}"]`);
+  if (pathEl) {
+    pathEl.classList.add('edge-insert-target');
+    pathEl.style.strokeWidth = '4px';
+    pathEl.style.opacity = '1';
+    pathEl.style.stroke = COLORS.cyan;
+    pathEl.style.filter = 'drop-shadow(0 0 6px rgba(125, 207, 255, 0.85))';
+  }
+}
+
+export function clearInsertTargetHighlight() {
+  if (!svgEl) {
+    insertTargetEdgeId = null;
+    return;
+  }
+  svgEl.querySelectorAll('.edge-insert-target').forEach(pathEl => {
+    pathEl.classList.remove('edge-insert-target');
+    pathEl.style.filter = '';
+    if (pathEl.classList.contains('active')) {
+      pathEl.style.strokeWidth = '2px';
+      pathEl.style.stroke = COLORS.cyan;
+      pathEl.style.opacity = '1';
+    } else {
+      pathEl.style.strokeWidth = '1.5px';
+      pathEl.style.stroke = COLORS.white;
+      pathEl.style.opacity = '0.55';
+    }
+  });
+  insertTargetEdgeId = null;
+}
+
+export function getInsertTargetEdge() {
+  return insertTargetEdgeId;
 }
 
 /** Temporary connection line while dragging */
@@ -126,4 +328,23 @@ function createConnectionPath(from, to) {
   const dy = Math.abs(to.y - from.y);
   const controlOffset = Math.max(40, dy * 0.45);
   return `M ${from.x} ${from.y} C ${from.x} ${from.y + controlOffset}, ${to.x} ${to.y - controlOffset}, ${to.x} ${to.y}`;
+}
+
+/** Point on the same cubic used for rendering (control points match createConnectionPath) */
+function cubicBezierPoint(from, to, t) {
+  const dy = Math.abs(to.y - from.y);
+  const controlOffset = Math.max(40, dy * 0.45);
+  const p0 = from;
+  const p1 = { x: from.x, y: from.y + controlOffset };
+  const p2 = { x: to.x, y: to.y - controlOffset };
+  const p3 = to;
+  const u = 1 - t;
+  const tt = t * t;
+  const uu = u * u;
+  const uuu = uu * u;
+  const ttt = tt * t;
+  return {
+    x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+    y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
+  };
 }

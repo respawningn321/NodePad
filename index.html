@@ -128,8 +128,11 @@
     }
 
     .node.selected {
-      outline: 2px solid var(--blue);
+      outline: 2px solid var(--cyan);
       outline-offset: 2px;
+      box-shadow:
+        0 0 0 1px rgba(125, 207, 255, 0.35),
+        0 0 12px rgba(125, 207, 255, 0.2);
     }
 
     .node-header {
@@ -139,7 +142,7 @@
       align-items: center;
       padding: 0 28px 0 12px;
       position: relative;
-      cursor: grab;
+      cursor: default;
       user-select: none;
       border-radius: 7px 7px 0 0;
     }
@@ -149,7 +152,7 @@
     }
 
     .node-header:active {
-      cursor: grabbing;
+      cursor: default;
     }
 
     .head-badge {
@@ -356,13 +359,21 @@
     }
 
     .edge {
-      pointer-events: stroke;
+      pointer-events: none;
       cursor: pointer;
-      transition: stroke 0.15s, stroke-width 0.15s;
+      transition: stroke 0.15s, stroke-width 0.15s, opacity 0.15s;
     }
 
-    .edge:hover {
+    .edge.edge-hover {
       stroke-width: 3.5px !important;
+      opacity: 1 !important;
+    }
+
+    .edge.edge-insert-target {
+      stroke: var(--cyan) !important;
+      stroke-width: 4px !important;
+      opacity: 1 !important;
+      stroke-dasharray: none !important;
     }
 
     .edge.active {
@@ -377,6 +388,56 @@
       stroke-width: 1.5px;
       stroke-dasharray: 6, 4;
       opacity: 0.5;
+    }
+
+    .edge-hit {
+      cursor: pointer;
+    }
+
+    .edge-disconnect {
+      cursor: pointer;
+      pointer-events: all;
+    }
+
+    .edge-disconnect:hover circle {
+      stroke: var(--red, #F7768E);
+      fill: #2a1f28;
+    }
+
+    /* Marquee multi-select box */
+    .marquee-select {
+      position: fixed;
+      border: 1px solid var(--cyan);
+      background: rgba(125, 207, 255, 0.12);
+      pointer-events: none;
+      z-index: 50;
+      border-radius: 2px;
+    }
+
+    /* Transient status toast */
+    .nc-toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--bg-storm);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      max-width: min(480px, 90vw);
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .nc-toast.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
     }
 
     /* ── Context Menu ── */
