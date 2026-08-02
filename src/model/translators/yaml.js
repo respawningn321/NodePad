@@ -269,12 +269,6 @@ function emitSequenceItem(node, depth, ctx) {
   }
 
   // Mapping container as list element
-  if (!isContainer) {
-    const lines = splitNonEmptyLines(content);
-    if (lines.length === 0) return '';
-    return contentAsSeqItem(lines[0], depth, ctx);
-  }
-
   const body = emitMappingBody(content, kids, depth, ctx);
   if (body.kind === 'empty-map') return `${pad}- {}`;
   if (body.kind === 'inline') return `${pad}- ${body.text}`;
