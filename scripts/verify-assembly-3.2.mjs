@@ -9,7 +9,12 @@ import {
   orderNodesForAssembly,
   normalizeDocumentType
 } from '../src/model/assembler.js';
-import { translateJson, jsonKey } from '../src/model/translators/json.js';
+import {
+  translateJson,
+  jsonKey,
+  normalizeJsonLayout
+} from '../src/model/translators/json.js';
+import { resolveHeadAssemblySettings } from '../src/model/assembler.js';
 
 let failed = 0;
 
@@ -402,6 +407,128 @@ function node(id, opts = {}) {
     edges: [{ id: 'e1', source: 'h1', target: 'a' }]
   });
   eq(assemble(p), '{\n    "k": 1\n}', 'JSON respects Head indentSize 4');
+}
+
+// ── 15. Head jsonLayout compact vs pretty ──────────────
+{
+  eq(normalizeJsonLayout('compact'), 'compact', 'normalize compact');
+  eq(normalizeJsonLayout('pretty'), 'pretty', 'normalize pretty');
+  eq(normalizeJsonLayout(undefined), 'pretty', 'normalize default pretty');
+
+  const p = baseProject({
+    nodes: [
+      node('h1', {
+        isHead: true,
+        documentType: 'json',
+        settings: { jsonLayout: 'compact' }
+      }),
+      node('user', {
+        title: 'user',
+        isContainer: true,
+        children: ['name', 'role'],
+        position: { x: 0, y: 10 }
+      }),
+      node('name', {
+        title: 'name',
+        content: '"Ada"',
+        parentId: 'user',
+        position: { x: 0, y: 20 }
+      }),
+      node('role', {
+        title: 'role',
+        content: '"admin"',
+        parentId: 'user',
+        position: { x: 0, y: 30 }
+      })
+    ],
+    edges: [
+      { id: 'e1', source: 'h1', target: 'user' },
+      { id: 'e2', source: 'name', target: 'role' }
+    ]
+  });
+  eq(
+    resolveHeadAssemblySettings(p).jsonLayout,
+    'compact',
+    'Head settings jsonLayout compact'
+  );
+  eq(
+    assemble(p),
+    '{ "user": { "name": "Ada", "role": "admin" } }',
+    'Compact layout: single-line objects'
+  );
+
+  // Pretty remains multi-line (default)
+  p.nodes[0].settings.jsonLayout = 'pretty';
+  eq(
+    assemble(p),
+    '{\n  "user": {\n    "name": "Ada",\n    "role": "admin"\n  }\n}',
+    'Pretty layout: multi-line objects'
+  );
+}
+
+// ── 16. Compact nested array ───────────────────────────
+{
+  const p = baseProject({
+    nodes: [
+      node('h1', {
+        isHead: true,
+        documentType: 'json',
+        settings: { jsonLayout: 'compact' }
+      }),
+      node('items', {
+        title: 'items',
+        isContainer: true,
+        children: ['x', 'y'],
+        settings: { jsonIsArray: true },
+        position: { x: 0, y: 10 }
+      }),
+      node('x', {
+        title: 'a',
+        content: '1',
+        parentId: 'items',
+        position: { x: 0, y: 20 }
+      }),
+      node('y', {
+        title: 'b',
+        content: '2',
+        parentId: 'items',
+        position: { x: 0, y: 30 }
+      })
+    ],
+    edges: [
+      { id: 'e1', source: 'h1', target: 'items' },
+      { id: 'e2', source: 'x', target: 'y' }
+    ]
+  });
+  eq(
+    assemble(p),
+    '{ "items": [ 1, 2 ] }',
+    'Compact layout: single-line arrays'
+  );
+}
+
+// ── 17. translateJson compact pure ─────────────────────
+{
+  const text = translateJson(
+    [
+      {
+        id: '1',
+        title: 'a',
+        content: '1',
+        isContainer: false,
+        children: []
+      },
+      {
+        id: '2',
+        title: 'b',
+        content: '2',
+        isContainer: false,
+        children: []
+      }
+    ],
+    { indentSize: 2, layout: 'compact' }
+  );
+  eq(text, '{ "a": 1, "b": 2 }', 'translateJson compact standalone');
 }
 
 console.log('\n' + (failed === 0 ? 'ALL PASSED' : `${failed} FAILED`));

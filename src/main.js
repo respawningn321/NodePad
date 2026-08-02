@@ -54,6 +54,7 @@ import {
   setIndentSize,
   setDocumentType,
   setPlainIndentHelp,
+  setJsonLayout,
   toggleJsonIsArray,
   getDocumentType,
   getJsonIsArray,
@@ -299,6 +300,9 @@ async function init() {
     },
     onPlainIndentHelp(nodeId, enabled) {
       if (setPlainIndentHelp(enabled, nodeId) != null) renderAll();
+    },
+    onJsonLayout(nodeId, layout) {
+      if (setJsonLayout(layout, nodeId) != null) renderAll();
     },
     onIndentSize(nodeId, size) {
       setIndentSize(size, nodeId);

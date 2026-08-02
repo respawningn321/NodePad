@@ -234,7 +234,8 @@ export function normalizeDocumentType(documentType) {
  * @returns {{
  *   codeSpacing: 'single'|'double',
  *   indentSize: number,
- *   plainIndentHelp: boolean
+ *   plainIndentHelp: boolean,
+ *   jsonLayout: 'pretty'|'compact'
  * }}
  */
 export function resolveHeadAssemblySettings(project, headNode = null) {
@@ -262,7 +263,13 @@ export function resolveHeadAssemblySettings(project, headNode = null) {
   // Explicit true only — missing / false / other → off (opt-in)
   const plainIndentHelp = settings.plainIndentHelp === true;
 
-  return { codeSpacing, indentSize, plainIndentHelp };
+  // JSON layout (Head-global): pretty (default) | compact
+  const jsonLayout =
+    String(settings.jsonLayout || '').toLowerCase() === 'compact'
+      ? 'compact'
+      : 'pretty';
+
+  return { codeSpacing, indentSize, plainIndentHelp, jsonLayout };
 }
 
 /**
@@ -361,7 +368,8 @@ export function assemble(project) {
   };
 
   const jsonOptions = {
-    indentSize: headSettings.indentSize
+    indentSize: headSettings.indentSize,
+    layout: headSettings.jsonLayout
   };
 
   switch (docType) {

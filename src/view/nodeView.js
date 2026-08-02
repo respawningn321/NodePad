@@ -425,6 +425,66 @@ function buildHeadStructurePanel(project, node) {
     sizeRow.appendChild(sizeSelect);
     panel.appendChild(sizeRow);
   } else if (docType === 'json') {
+    // Layout: pretty (multi-line) vs compact (single-line) — Head-global
+    const layoutRow = document.createElement('div');
+    layoutRow.className = 'head-structure-row';
+    const layoutLabel = document.createElement('label');
+    layoutLabel.className = 'head-structure-label';
+    layoutLabel.textContent = 'Layout';
+    const layoutSelect = document.createElement('select');
+    layoutSelect.className = 'head-structure-select';
+    layoutSelect.title =
+      'Pretty: multi-line objects/arrays. Compact: single-line for denser Code View.';
+    for (const [val, lab] of [
+      ['pretty', 'Pretty'],
+      ['compact', 'Compact']
+    ]) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = lab;
+      if (val === (headSettings.jsonLayout || 'pretty')) o.selected = true;
+      layoutSelect.appendChild(o);
+    }
+    layoutSelect.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onJsonLayout', node.id, layoutSelect.value);
+    });
+    layoutRow.appendChild(layoutLabel);
+    layoutRow.appendChild(layoutSelect);
+    panel.appendChild(layoutRow);
+
+    // Indent size still applies to pretty layout
+    const sizeRow = document.createElement('div');
+    sizeRow.className = 'head-structure-row';
+    const sizeLabel = document.createElement('label');
+    sizeLabel.className = 'head-structure-label';
+    sizeLabel.textContent = 'Indent';
+    const sizeSelect = document.createElement('select');
+    sizeSelect.className = 'head-structure-select';
+    sizeSelect.title = 'Spaces per indent level (pretty layout)';
+    sizeSelect.disabled = headSettings.jsonLayout === 'compact';
+    for (const size of [2, 4]) {
+      const o = document.createElement('option');
+      o.value = String(size);
+      o.textContent = `${size} spaces`;
+      if (size === headSettings.indentSize) o.selected = true;
+      sizeSelect.appendChild(o);
+    }
+    if (headSettings.indentSize !== 2 && headSettings.indentSize !== 4) {
+      const o = document.createElement('option');
+      o.value = String(headSettings.indentSize);
+      o.textContent = `${headSettings.indentSize} spaces`;
+      o.selected = true;
+      sizeSelect.appendChild(o);
+    }
+    sizeSelect.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onIndentSize', node.id, Number(sizeSelect.value));
+    });
+    sizeRow.appendChild(sizeLabel);
+    sizeRow.appendChild(sizeSelect);
+    panel.appendChild(sizeRow);
+
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
     stub.textContent = 'Right-click nodes: swap {} ↔ []';

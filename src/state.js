@@ -1066,6 +1066,37 @@ export function getPlainIndentHelp(headId = null) {
 }
 
 /**
+ * JSON layout for a Head: pretty (multi-line) or compact (single-line).
+ * Global for that Head’s JSON Code View output.
+ * @param {'pretty'|'compact'} layout
+ * @param {string|null} [headId]
+ * @returns {'pretty'|'compact'|null}
+ */
+export function setJsonLayout(layout, headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const next =
+    String(layout || '').toLowerCase() === 'compact' ? 'compact' : 'pretty';
+  const settings = ensureHeadSettings(head);
+  if (settings.jsonLayout === next) return next;
+  pushUndo();
+  settings.jsonLayout = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {'pretty'|'compact'}
+ */
+export function getJsonLayout(headId = null) {
+  return getHeadAssemblySettings(headId).jsonLayout === 'compact'
+    ? 'compact'
+    : 'pretty';
+}
+
+/**
  * Ensure node.settings object exists (in-place).
  * @param {object} node
  */
