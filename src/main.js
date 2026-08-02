@@ -57,15 +57,11 @@ import {
   setJsonLayout,
   toggleJsonIsArray,
   toggleYamlIsSequence,
-  cycleMdHeadingLevel,
-  cycleMdListType,
-  toggleMdBlockquote,
+  setTitleType,
+  setContentType,
   getDocumentType,
   getJsonIsArray,
   getYamlIsSequence,
-  getMdHeadingLevel,
-  getMdListType,
-  getMdBlockquote,
   getHeadAssemblySettings,
   tryRestoreAutosave,
   flushAutosave,
@@ -272,9 +268,6 @@ async function init() {
           activeDocumentType: getDocumentType(project.activeHeadId),
           jsonIsArray: getJsonIsArray(nodeId),
           yamlIsSequence: getYamlIsSequence(nodeId),
-          mdHeadingLevel: getMdHeadingLevel(nodeId),
-          mdListType: getMdListType(nodeId),
-          mdBlockquote: getMdBlockquote(nodeId),
           selectionCount: ids.length,
           selectedIds: ids
         });
@@ -319,6 +312,13 @@ async function init() {
     onIndentSize(nodeId, size) {
       setIndentSize(size, nodeId);
       renderAll();
+    },
+    // Markdown per-node titleType / contentType (independent)
+    onTitleType(nodeId, titleType) {
+      if (setTitleType(nodeId, titleType) != null) renderAll();
+    },
+    onContentType(nodeId, contentType) {
+      if (setContentType(nodeId, contentType) != null) renderAll();
     },
     onResizeStart(nodeId, e) {
       startNodeResize(nodeId, e);
@@ -583,32 +583,6 @@ async function init() {
       const next = toggleYamlIsSequence(id);
       if (next == null) return;
       showToast(next ? 'YAML sequence' : 'YAML mapping');
-      renderAll();
-    },
-    onCycleMdHeadingLevel(nodeId) {
-      const id = nodeId || window._contextNodeId;
-      if (!id) return;
-      const next = cycleMdHeadingLevel(id);
-      if (next == null) return;
-      showToast(`Markdown heading H${next}`);
-      renderAll();
-    },
-    onCycleMdListType(nodeId) {
-      const id = nodeId || window._contextNodeId;
-      if (!id) return;
-      const next = cycleMdListType(id);
-      if (next === undefined) return;
-      if (next === 'ul') showToast('Markdown unordered list');
-      else if (next === 'ol') showToast('Markdown ordered list');
-      else showToast('Markdown heading (no list)');
-      renderAll();
-    },
-    onToggleMdBlockquote(nodeId) {
-      const id = nodeId || window._contextNodeId;
-      if (!id) return;
-      const next = toggleMdBlockquote(id);
-      if (next == null) return;
-      showToast(next ? 'Blockquote on' : 'Blockquote off');
       renderAll();
     }
   });

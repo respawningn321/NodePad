@@ -532,6 +532,32 @@
       padding: 2px 0;
     }
 
+    /* Per-node Markdown titleType / contentType (independent) */
+    .node-md-type-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px 4px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(30, 42, 58, 0.4);
+      user-select: none;
+    }
+    .node-md-type-select {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-night);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 10px;
+      padding: 2px 3px;
+      cursor: pointer;
+      outline: none;
+    }
+    .node-md-type-select:hover {
+      border-color: var(--cyan);
+    }
+
     .node-body {
       padding: 8px 12px 12px;
       margin: 0;

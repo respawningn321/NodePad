@@ -13,6 +13,12 @@ import {
 } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
 import {
+  TITLE_TYPES,
+  CONTENT_TYPES,
+  normalizeTitleType,
+  normalizeContentType
+} from '../model/translators/markdown.js';
+import {
   isHiddenByCollapse,
   ensureHierarchyFields,
   getContentBandHeight,
@@ -22,6 +28,26 @@ import {
   CONTAINER_WELL_LABEL_H
 } from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
+
+const TITLE_TYPE_LABELS = {
+  h1: 'H1',
+  h2: 'H2',
+  h3: 'H3',
+  h4: 'H4',
+  h5: 'H5',
+  h6: 'H6',
+  blockquote: 'Quote',
+  hr: 'HR',
+  plain: 'Plain'
+};
+
+const CONTENT_TYPE_LABELS = {
+  paragraph: 'Paragraph',
+  ul: 'Bullets',
+  ol: 'Numbered',
+  code: 'Code',
+  plain: 'Plain'
+};
 
 const DOC_TYPE_OPTIONS = [
   { value: 'plain', label: 'Plain Text' },
@@ -159,6 +185,11 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   // Do not select here — a header-level select would race and break additive selection.
 
   nodeEl.appendChild(header);
+
+  // ── Markdown titleType / contentType (non-Head, when active Head is Markdown) ──
+  if (!head && !isCollapsed && isActiveMarkdownDoc(project)) {
+    nodeEl.appendChild(buildMdTypeRow(node));
+  }
 
   // ── Title under header for Head (always visible, including collapsed) ──
   if (head) {
@@ -533,13 +564,75 @@ function buildHeadStructurePanel(project, node) {
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
     stub.textContent =
-      'Right-click nodes: heading level · list type · blockquote';
+      'Per-node: title type + content type (independent)';
     stub.title =
-      'Markdown assembly: containers use titles as headings or list items; regular nodes emit content as-is. Right-click any node under this Head for structure actions.';
+      'Each node has Title type (H1–H6, quote, HR, plain) and Content type (paragraph, list, code, plain). Code View shows assembled Markdown source.';
     panel.appendChild(stub);
   }
 
   return panel;
+}
+
+/** True when the active Head’s document type is Markdown. */
+function isActiveMarkdownDoc(project) {
+  if (!project?.activeHeadId) return false;
+  const head = project.nodes.find(n => n.id === project.activeHeadId);
+  if (!head) return false;
+  return normalizeDocumentType(head.documentType) === 'markdown';
+}
+
+/**
+ * Compact dual-dropdown row: titleType and contentType (independent).
+ * @param {object} node
+ */
+function buildMdTypeRow(node) {
+  const row = document.createElement('div');
+  row.className = 'node-md-type-row';
+  row.dataset.nodeId = node.id;
+
+  // Don’t start canvas drag / node select from these controls
+  row.addEventListener('mousedown', e => e.stopPropagation());
+  row.addEventListener('pointerdown', e => e.stopPropagation());
+  row.addEventListener('dblclick', e => e.stopPropagation());
+
+  const titleType = normalizeTitleType(node.titleType);
+  const contentType = normalizeContentType(node.contentType);
+
+  const titleSelect = document.createElement('select');
+  titleSelect.className = 'node-md-type-select';
+  titleSelect.title = 'Title type (Markdown)';
+  titleSelect.setAttribute('aria-label', 'Title type');
+  for (const val of TITLE_TYPES) {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = TITLE_TYPE_LABELS[val] || val;
+    if (val === titleType) o.selected = true;
+    titleSelect.appendChild(o);
+  }
+  titleSelect.addEventListener('change', e => {
+    e.stopPropagation();
+    cb('onTitleType', node.id, titleSelect.value);
+  });
+
+  const contentSelect = document.createElement('select');
+  contentSelect.className = 'node-md-type-select';
+  contentSelect.title = 'Content type (Markdown)';
+  contentSelect.setAttribute('aria-label', 'Content type');
+  for (const val of CONTENT_TYPES) {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = CONTENT_TYPE_LABELS[val] || val;
+    if (val === contentType) o.selected = true;
+    contentSelect.appendChild(o);
+  }
+  contentSelect.addEventListener('change', e => {
+    e.stopPropagation();
+    cb('onContentType', node.id, contentSelect.value);
+  });
+
+  row.appendChild(titleSelect);
+  row.appendChild(contentSelect);
+  return row;
 }
 
 function placeCaretAtEnd(el) {

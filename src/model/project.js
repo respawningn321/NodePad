@@ -142,10 +142,15 @@ export function loadProject(json) {
 }
 
 function normalizeNode(n) {
+  // Markdown fields default on load so older projects stay valid
+  const titleType = normalizeTitleTypeField(n.titleType);
+  const contentType = normalizeContentTypeField(n.contentType);
   return {
     id: n.id,
     title: n.title ?? '',
     content: n.content ?? '',
+    titleType,
+    contentType,
     position: {
       x: n.position?.x ?? 0,
       y: n.position?.y ?? 0
@@ -167,6 +172,39 @@ function normalizeNode(n) {
     settings:
       n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
   };
+}
+
+const TITLE_TYPE_SET = new Set([
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'hr',
+  'plain'
+]);
+const CONTENT_TYPE_SET = new Set([
+  'paragraph',
+  'ul',
+  'ol',
+  'code',
+  'plain'
+]);
+
+function normalizeTitleTypeField(value) {
+  const t = String(value ?? '')
+    .toLowerCase()
+    .trim();
+  return TITLE_TYPE_SET.has(t) ? t : 'h1';
+}
+
+function normalizeContentTypeField(value) {
+  const t = String(value ?? '')
+    .toLowerCase()
+    .trim();
+  return CONTENT_TYPE_SET.has(t) ? t : 'paragraph';
 }
 
 function normalizeEdge(e) {
@@ -193,6 +231,8 @@ export function serializeProject(project) {
         id: n.id,
         title: n.title,
         content: n.content,
+        titleType: n.titleType || 'h1',
+        contentType: n.contentType || 'paragraph',
         position: n.position,
         width: n.width,
         height: n.height,

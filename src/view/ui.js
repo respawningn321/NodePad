@@ -28,10 +28,7 @@ export function initUI(handlers) {
     onRemoveFromContainer,
     onResetNodeSize,
     onToggleJsonIsArray,
-    onToggleYamlIsSequence,
-    onCycleMdHeadingLevel,
-    onCycleMdListType,
-    onToggleMdBlockquote
+    onToggleYamlIsSequence
   } = handlers;
 
   // ── Top bar ──
@@ -231,26 +228,6 @@ export function initUI(handlers) {
         onToggleYamlIsSequence &&
         onToggleYamlIsSequence(window._contextNodeId),
       id: 'ctx-yaml-sequence'
-    },
-    {
-      label: 'Heading level',
-      action: () =>
-        onCycleMdHeadingLevel &&
-        onCycleMdHeadingLevel(window._contextNodeId),
-      id: 'ctx-md-heading'
-    },
-    {
-      label: 'List type',
-      action: () =>
-        onCycleMdListType && onCycleMdListType(window._contextNodeId),
-      id: 'ctx-md-list'
-    },
-    {
-      label: 'Blockquote',
-      action: () =>
-        onToggleMdBlockquote &&
-        onToggleMdBlockquote(window._contextNodeId),
-      id: 'ctx-md-blockquote'
     },
     {
       label: 'Reset size',
@@ -578,52 +555,6 @@ export function initUI(handlers) {
       yamlSeqItem.title =
         'Toggle this node between YAML mapping and sequence (node.settings.yamlIsSequence)';
       yamlSeqItem.classList.toggle('checked', isSeq);
-    }
-
-    // Markdown structure under a Markdown Head:
-    // - heading / list: containers only (title drives structure)
-    // - blockquote: any node (wraps emitted content)
-    const isMarkdown =
-      activeDocType === 'markdown' || activeDocType === 'md';
-    const mdHeadingItem = ctxMenu.querySelector('#ctx-md-heading');
-    if (mdHeadingItem) {
-      const show = count === 1 && isMarkdown && isContainer;
-      mdHeadingItem.style.display = show ? 'block' : 'none';
-      const level = options.mdHeadingLevel;
-      const listType = options.mdListType;
-      const levelLabel =
-        level != null && Number.isFinite(Number(level))
-          ? `H${Math.floor(Number(level))}`
-          : listType
-            ? 'heading'
-            : 'H (auto)';
-      mdHeadingItem.textContent = `Heading level → ${levelLabel}`;
-      mdHeadingItem.title =
-        'Cycle heading level H1–H6 (container title becomes a heading; clears list mode)';
-      mdHeadingItem.classList.toggle('checked', !listType && level != null);
-    }
-    const mdListItem = ctxMenu.querySelector('#ctx-md-list');
-    if (mdListItem) {
-      const show = count === 1 && isMarkdown && isContainer;
-      mdListItem.style.display = show ? 'block' : 'none';
-      const listType = options.mdListType;
-      let listLabel = 'none (heading)';
-      if (listType === 'ul') listLabel = 'unordered (-)';
-      else if (listType === 'ol') listLabel = 'ordered (1.)';
-      mdListItem.textContent = `List type: ${listLabel}`;
-      mdListItem.title =
-        'Cycle list type: none → unordered → ordered (container title becomes a list item)';
-      mdListItem.classList.toggle('checked', !!listType);
-    }
-    const mdQuoteItem = ctxMenu.querySelector('#ctx-md-blockquote');
-    if (mdQuoteItem) {
-      const show = count === 1 && isMarkdown;
-      mdQuoteItem.style.display = show ? 'block' : 'none';
-      const isQuote = !!options.mdBlockquote;
-      mdQuoteItem.textContent = isQuote ? '✓ Blockquote' : 'Blockquote';
-      mdQuoteItem.title =
-        'Toggle blockquote wrapping for this node (node.settings.mdBlockquote)';
-      mdQuoteItem.classList.toggle('checked', isQuote);
     }
 
     // Reset size — any node

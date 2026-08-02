@@ -1,273 +1,209 @@
 /**
  * Markdown translator
  *
- * Emits graph structure as Markdown around free-form node content.
- * Never re-parses or “fixes” free-form content the user typed inside a node.
+ * Pure assembly from an ordered list of nodes. Never re-parses free-form
+ * content beyond the structural wrappers for titleType / contentType.
  *
- * Rules (Product Spec §5.4):
- * - Regular node → content as-is
- * - Container → title becomes heading or list item; children nest underneath
- * - Empty container → still emit heading/list line so the outline remains visible
+ * Each node has two independent fields:
+ * - titleType: h1–h6 | blockquote | hr | plain  (default h1)
+ * - contentType: paragraph | ul | ol | code | plain  (default paragraph)
  *
- * node.settings:
- * - mdHeadingLevel: 1–6 (heading mode; default from nest depth when unset)
- * - mdListType: 'ul' | 'ol' (when set, list mode wins over heading)
- * - mdBlockquote: boolean (prefix emitted block with "> ")
+ * Changing one never forces a change on the other.
  */
 
+/** @type {readonly string[]} */
+export const TITLE_TYPES = Object.freeze([
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'hr',
+  'plain'
+]);
+
+/** @type {readonly string[]} */
+export const CONTENT_TYPES = Object.freeze([
+  'paragraph',
+  'ul',
+  'ol',
+  'code',
+  'plain'
+]);
+
+export const DEFAULT_TITLE_TYPE = 'h1';
+export const DEFAULT_CONTENT_TYPE = 'paragraph';
+
 /**
- * @typedef {object} MdAssemblyNode
- * @property {string} id
+ * @param {unknown} value
+ * @returns {'h1'|'h2'|'h3'|'h4'|'h5'|'h6'|'blockquote'|'hr'|'plain'}
+ */
+export function normalizeTitleType(value) {
+  const t = String(value ?? '')
+    .toLowerCase()
+    .trim();
+  if (TITLE_TYPES.includes(t)) return /** @type {any} */ (t);
+  return DEFAULT_TITLE_TYPE;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {'paragraph'|'ul'|'ol'|'code'|'plain'}
+ */
+export function normalizeContentType(value) {
+  const t = String(value ?? '')
+    .toLowerCase()
+    .trim();
+  if (CONTENT_TYPES.includes(t)) return /** @type {any} */ (t);
+  return DEFAULT_CONTENT_TYPE;
+}
+
+/**
+ * @typedef {object} MdNode
  * @property {string} [title]
  * @property {string} [content]
- * @property {boolean} [isContainer]
- * @property {number|null} [mdHeadingLevel]
- * @property {'ul'|'ol'|null} [mdListType]
- * @property {boolean} [mdBlockquote]
- * @property {MdAssemblyNode[]} [children]
+ * @property {string} [titleType]
+ * @property {string} [contentType]
  */
 
 /**
- * @typedef {object} MdTranslateOptions
- * @property {number} [indentSize] spaces per nest level (default 2)
- */
-
-/**
- * Clamp heading level to 1–6, or null when unset / invalid.
- * @param {unknown} level
- * @returns {number|null}
- */
-export function normalizeMdHeadingLevel(level) {
-  if (level == null || level === '') return null;
-  const n = Number(level);
-  if (!Number.isFinite(n)) return null;
-  const i = Math.floor(n);
-  if (i < 1) return 1;
-  if (i > 6) return 6;
-  return i;
-}
-
-/**
- * Normalize list type to 'ul' | 'ol' | null.
- * @param {unknown} listType
- * @returns {'ul'|'ol'|null}
- */
-export function normalizeMdListType(listType) {
-  if (listType == null || listType === '') return null;
-  const t = String(listType).toLowerCase().trim();
-  if (t === 'ul' || t === 'unordered' || t === 'bullet' || t === '-') return 'ul';
-  if (t === 'ol' || t === 'ordered' || t === 'number' || t === '1') return 'ol';
-  return null;
-}
-
-/**
- * Translate a forest of assembly tree roots to Markdown text.
+ * Emit the title / block-starter line(s) for one node.
+ * Empty results are empty strings (caller skips useless lines).
  *
- * @param {MdAssemblyNode[]} roots
- * @param {MdTranslateOptions} [options]
+ * @param {MdNode} node
  * @returns {string}
  */
-export function translateMarkdown(roots, options = {}) {
-  if (!roots || roots.length === 0) return '';
+export function emitTitleMarkdown(node) {
+  const titleType = normalizeTitleType(node?.titleType);
+  const trimmed = String(node?.title ?? '').trim();
 
-  const indentSize =
-    Number.isFinite(options.indentSize) && options.indentSize >= 0
-      ? Math.floor(options.indentSize)
-      : 2;
-  const unit = ' '.repeat(indentSize);
-  const ctx = { unit };
-
-  /** @type {{ text: string, isList: boolean }[]} */
-  const parts = [];
-  for (let i = 0; i < roots.length; i++) {
-    const node = roots[i];
-    if (!node) continue;
-    const block = emitNode(node, {
-      ctx,
-      depth: 0,
-      listDepth: 0,
-      index: i + 1,
-      parentIsList: false
-    });
-    if (!block) continue;
-    // Structural list (container + list type) — not free-form that looks like a list
-    const isList =
-      !!node.isContainer &&
-      normalizeMdListType(node.mdListType) != null;
-    parts.push({ text: block, isList });
+  if (titleType === 'hr') {
+    return '---';
   }
-  return joinRootBlocks(parts);
+
+  if (!trimmed) return '';
+
+  if (titleType === 'blockquote') {
+    return `> ${trimmed}`;
+  }
+
+  if (titleType === 'plain') {
+    return trimmed;
+  }
+
+  // h1–h6
+  const level = Number(titleType.slice(1));
+  if (level >= 1 && level <= 6) {
+    return `${'#'.repeat(level)} ${trimmed}`;
+  }
+
+  return trimmed;
 }
 
 /**
- * Join top-level blocks: consecutive structural list items stay tight (`\n`);
- * other blocks are separated by a blank line (`\n\n`) for readable MD.
- * Uses node structure flags only — never sniffs free-form content.
- * @param {{ text: string, isList: boolean }[]} parts
+ * Emit the body content for one node according to contentType.
+ * Free-form text is not “fixed”; list/code modes only wrap line structure.
+ *
+ * @param {MdNode} node
+ * @returns {string}
  */
-function joinRootBlocks(parts) {
-  if (parts.length === 0) return '';
-  let out = parts[0].text;
-  for (let i = 1; i < parts.length; i++) {
-    const prev = parts[i - 1];
-    const cur = parts[i];
-    const sep = prev.isList && cur.isList ? '\n' : '\n\n';
-    out += sep + cur.text;
+export function emitContentMarkdown(node) {
+  const contentType = normalizeContentType(node?.contentType);
+  const raw = String(node?.content ?? '');
+  if (!raw.trim()) {
+    // Empty content: code still shouldn't emit empty fences
+    return '';
   }
+
+  if (contentType === 'paragraph' || contentType === 'plain') {
+    // As-is (preserve user whitespace/newlines inside)
+    return raw.replace(/\s+$/u, ''); // drop trailing whitespace only
+  }
+
+  if (contentType === 'ul') {
+    return linesToList(raw, line => `- ${line}`);
+  }
+
+  if (contentType === 'ol') {
+    let n = 0;
+    return linesToList(raw, line => {
+      n += 1;
+      return `${n}. ${line}`;
+    });
+  }
+
+  if (contentType === 'code') {
+    // Fence the entire body; do not alter interior lines
+    const body = raw.replace(/^\n+|\n+$/g, '');
+    if (!body) return '';
+    return '```\n' + body + '\n```';
+  }
+
+  return raw.replace(/\s+$/u, '');
+}
+
+/**
+ * Non-empty lines only → mapped list items, joined by single newlines.
+ * @param {string} raw
+ * @param {(line: string) => string} mapLine
+ */
+function linesToList(raw, mapLine) {
+  const items = [];
+  for (const line of String(raw).split('\n')) {
+    const t = line.trim();
+    if (!t) continue;
+    items.push(mapLine(t));
+  }
+  return items.join('\n');
+}
+
+/**
+ * One node → Markdown fragment (title block + content block).
+ * @param {MdNode} node
+ * @returns {string}
+ */
+export function nodeToMarkdown(node) {
+  if (!node) return '';
+  const titlePart = emitTitleMarkdown(node);
+  const contentPart = emitContentMarkdown(node);
+  if (titlePart && contentPart) return `${titlePart}\n${contentPart}`;
+  return titlePart || contentPart || '';
+}
+
+/**
+ * Ordered list of nodes → full Markdown document.
+ * Nodes separated by a blank line; excess blank lines collapsed.
+ *
+ * @param {MdNode[]} nodes
+ * @returns {string}
+ */
+export function assembleMarkdown(nodes) {
+  if (!nodes || nodes.length === 0) return '';
+
+  const blocks = [];
+  for (const node of nodes) {
+    const block = nodeToMarkdown(node);
+    if (block) blocks.push(block);
+  }
+  if (blocks.length === 0) return '';
+
+  // Separate nodes with a blank line, then tidy 3+ newlines → 2
+  let out = blocks.join('\n\n');
+  out = out.replace(/\n{3,}/g, '\n\n');
+  // Trim leading/trailing blank lines on the document
+  out = out.replace(/^\n+|\n+$/g, '');
   return out;
 }
 
 /**
- * @param {MdAssemblyNode} node
- * @param {{
- *   ctx: { unit: string },
- *   depth: number,
- *   listDepth: number,
- *   index: number,
- *   parentIsList: boolean
- * }} env
+ * Translator entry used by the shared assembler (same name as other formats).
+ * Accepts flat ordered assembly items (not a tree).
+ *
+ * @param {MdNode[]} items
  * @returns {string}
  */
-function emitNode(node, env) {
-  const isContainer = !!node.isContainer;
-  const content = node.content ?? '';
-  const kids = Array.isArray(node.children) ? node.children : [];
-  const listType = normalizeMdListType(node.mdListType);
-  const isList = listType === 'ul' || listType === 'ol';
-  const isQuote = !!node.mdBlockquote;
-
-  let block;
-  if (!isContainer) {
-    block = emitRegular(content, env);
-  } else if (isList) {
-    block = emitListContainer(node, listType, content, kids, env);
-  } else {
-    block = emitHeadingContainer(node, content, kids, env);
-  }
-
-  if (isQuote && block) {
-    block = asBlockquote(block);
-  }
-  return block;
-}
-
-/**
- * Regular node: free-form content only (title never used).
- * When nested under a list item, indent non-empty lines.
- */
-function emitRegular(content, env) {
-  if (!content) return '';
-  if (env.parentIsList && env.listDepth > 0) {
-    return indentBlock(content, env.listDepth, env.ctx);
-  }
-  return content;
-}
-
-/**
- * Container as heading: `# Title` + content + children.
- */
-function emitHeadingContainer(node, content, kids, env) {
-  const level = resolveHeadingLevel(node, env.depth);
-  const title = String(node.title ?? '');
-  const marker = '#'.repeat(level);
-  const headLine = title ? `${marker} ${title}` : marker;
-
-  const parts = [headLine];
-  if (content) parts.push(content);
-
-  const childEnvBase = {
-    ctx: env.ctx,
-    depth: env.depth + 1,
-    listDepth: 0,
-    parentIsList: false
-  };
-  for (let i = 0; i < kids.length; i++) {
-    const child = kids[i];
-    if (!child) continue;
-    const childBlock = emitNode(child, {
-      ...childEnvBase,
-      index: i + 1
-    });
-    if (childBlock) parts.push(childBlock);
-  }
-
-  // When this heading sits under a list item, indent the whole block
-  let block = parts.join('\n');
-  if (env.parentIsList && env.listDepth > 0) {
-    block = indentBlock(block, env.listDepth, env.ctx);
-  }
-  return block;
-}
-
-/**
- * Container as list item: `- Title` / `1. Title` + indented body/children.
- */
-function emitListContainer(node, listType, content, kids, env) {
-  const title = String(node.title ?? '');
-  const bullet =
-    listType === 'ol' ? `${env.index}. ` : '- ';
-  const headLine = title ? `${bullet}${title}` : bullet.trimEnd();
-
-  // Indent for this list item line relative to parent list depth
-  const linePad = env.ctx.unit.repeat(env.listDepth);
-  const parts = [`${linePad}${headLine}`];
-
-  const innerListDepth = env.listDepth + 1;
-  const childEnvBase = {
-    ctx: env.ctx,
-    depth: env.depth + 1,
-    listDepth: innerListDepth,
-    parentIsList: true
-  };
-
-  if (content) {
-    parts.push(indentBlock(content, innerListDepth, env.ctx));
-  }
-
-  for (let i = 0; i < kids.length; i++) {
-    const child = kids[i];
-    if (!child) continue;
-    const childBlock = emitNode(child, {
-      ...childEnvBase,
-      index: i + 1
-    });
-    if (childBlock) parts.push(childBlock);
-  }
-
-  return parts.join('\n');
-}
-
-/**
- * Explicit mdHeadingLevel if set; otherwise depth+1 (capped 1–6).
- * @param {MdAssemblyNode} node
- * @param {number} depth tree depth of this container (0 = root)
- */
-function resolveHeadingLevel(node, depth) {
-  const explicit = normalizeMdHeadingLevel(node.mdHeadingLevel);
-  if (explicit != null) return explicit;
-  const byDepth = Math.floor(depth) + 1;
-  if (byDepth < 1) return 1;
-  if (byDepth > 6) return 6;
-  return byDepth;
-}
-
-/**
- * Prefix every line with "> " (blank lines become ">").
- * Free-form body text is not rewritten beyond the prefix.
- * @param {string} text
- */
-export function asBlockquote(text) {
-  return String(text)
-    .split('\n')
-    .map(line => (line.length > 0 ? `> ${line}` : '>'))
-    .join('\n');
-}
-
-function indentBlock(text, depth, ctx) {
-  if (!depth || depth < 1) return text ?? '';
-  const pad = ctx.unit.repeat(depth);
-  return String(text)
-    .split('\n')
-    .map(line => (line.length > 0 ? pad + line : line))
-    .join('\n');
+export function translateMarkdown(items) {
+  return assembleMarkdown(items);
 }

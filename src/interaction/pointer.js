@@ -28,10 +28,7 @@ import {
   getHeadAssemblySettings,
   getDocumentType,
   getJsonIsArray,
-  getYamlIsSequence,
-  getMdHeadingLevel,
-  getMdListType,
-  getMdBlockquote
+  getYamlIsSequence
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
 import {
@@ -777,9 +774,6 @@ function onContextClick(e) {
         activeDocumentType: getDocumentType(project.activeHeadId),
         jsonIsArray: getJsonIsArray(nodeId),
         yamlIsSequence: getYamlIsSequence(nodeId),
-        mdHeadingLevel: getMdHeadingLevel(nodeId),
-        mdListType: getMdListType(nodeId),
-        mdBlockquote: getMdBlockquote(nodeId),
         selectionCount: ids.length,
         selectedIds: ids
       });

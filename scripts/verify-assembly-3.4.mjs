@@ -1,19 +1,27 @@
 /**
- * Verification for ticket 3.4 — Markdown translator + heading/list/blockquote.
+ * Verification for Markdown titleType / contentType assembly.
  * Run: node scripts/verify-assembly-3.4.mjs
  */
 import {
   assemble,
-  buildAssemblyTree,
+  buildAssemblyItems,
   getReachableNodes,
   orderNodesForAssembly,
   normalizeDocumentType
 } from '../src/model/assembler.js';
 import {
+  nodeToMarkdown,
+  assembleMarkdown,
   translateMarkdown,
-  normalizeMdHeadingLevel,
-  normalizeMdListType
+  normalizeTitleType,
+  normalizeContentType,
+  emitTitleMarkdown,
+  emitContentMarkdown,
+  DEFAULT_TITLE_TYPE,
+  DEFAULT_CONTENT_TYPE
 } from '../src/model/translators/markdown.js';
+import { createProject } from '../src/model/project.js';
+import { createNode, createHeadNode } from '../src/model/node.js';
 
 let failed = 0;
 
@@ -58,6 +66,8 @@ function node(id, opts = {}) {
     id,
     title: opts.title ?? '',
     content: opts.content ?? '',
+    titleType: opts.titleType ?? 'h1',
+    contentType: opts.contentType ?? 'paragraph',
     position: opts.position || { x: 0, y: 0 },
     width: 320,
     height: 160,
@@ -68,35 +78,212 @@ function node(id, opts = {}) {
     parentId: opts.parentId ?? null,
     children: opts.children || [],
     applyIndentation: opts.applyIndentation !== false,
-    settings: opts.settings || {},
-    ...opts.extra
+    settings: opts.settings || {}
   };
 }
 
-// ── 1. helpers ─────────────────────────────────────────
+// ── 1. Normalizers + defaults ──────────────────────────
 {
-  eq(normalizeMdHeadingLevel(3), 3, 'heading level 3');
-  eq(normalizeMdHeadingLevel(0), 1, 'heading level clamps low → 1');
-  eq(normalizeMdHeadingLevel(9), 6, 'heading level clamps high → 6');
-  eq(normalizeMdHeadingLevel(undefined), null, 'unset heading → null');
-  eq(normalizeMdListType('ul'), 'ul', 'list type ul');
-  eq(normalizeMdListType('ordered'), 'ol', 'list type ordered → ol');
-  eq(normalizeMdListType(''), null, 'empty list type → null');
+  eq(normalizeTitleType('h3'), 'h3', 'titleType h3');
+  eq(normalizeTitleType('nope'), 'h1', 'titleType invalid → h1');
+  eq(normalizeTitleType(undefined), 'h1', 'titleType unset → h1');
+  eq(normalizeContentType('ul'), 'ul', 'contentType ul');
+  eq(normalizeContentType('x'), 'paragraph', 'contentType invalid → paragraph');
+  eq(DEFAULT_TITLE_TYPE, 'h1', 'default titleType');
+  eq(DEFAULT_CONTENT_TYPE, 'paragraph', 'default contentType');
 }
 
-// ── 2. Regular nodes → content as-is ───────────────────
+// ── 2. Title rules ─────────────────────────────────────
+{
+  eq(
+    emitTitleMarkdown({ title: 'Hello', titleType: 'h1' }),
+    '# Hello',
+    'h1 title'
+  );
+  eq(
+    emitTitleMarkdown({ title: 'S', titleType: 'h2' }),
+    '## S',
+    'h2 title'
+  );
+  eq(
+    emitTitleMarkdown({ title: 'Q', titleType: 'blockquote' }),
+    '> Q',
+    'blockquote title'
+  );
+  eq(
+    emitTitleMarkdown({ title: 'ignored', titleType: 'hr' }),
+    '---',
+    'hr ignores title text'
+  );
+  eq(
+    emitTitleMarkdown({ title: 'Just text', titleType: 'plain' }),
+    'Just text',
+    'plain title'
+  );
+  eq(
+    emitTitleMarkdown({ title: '', titleType: 'h1' }),
+    '',
+    'empty title → no heading line'
+  );
+  eq(
+    emitTitleMarkdown({ title: '  ', titleType: 'h1' }),
+    '',
+    'whitespace-only title → empty'
+  );
+  eq(
+    emitTitleMarkdown({ title: '', titleType: 'hr' }),
+    '---',
+    'hr still emits with empty title'
+  );
+}
+
+// ── 3. Content rules ───────────────────────────────────
+{
+  eq(
+    emitContentMarkdown({ content: 'para\nline', contentType: 'paragraph' }),
+    'para\nline',
+    'paragraph as-is'
+  );
+  eq(
+    emitContentMarkdown({ content: 'a\nb', contentType: 'plain' }),
+    'a\nb',
+    'plain content as-is'
+  );
+  eq(
+    emitContentMarkdown({ content: 'one\ntwo\n\nthree', contentType: 'ul' }),
+    '- one\n- two\n- three',
+    'ul: non-empty lines become bullets'
+  );
+  eq(
+    emitContentMarkdown({ content: 'a\nb\nc', contentType: 'ol' }),
+    '1. a\n2. b\n3. c',
+    'ol: numbered items'
+  );
+  eq(
+    emitContentMarkdown({ content: 'const x = 1;', contentType: 'code' }),
+    '```\nconst x = 1;\n```',
+    'code fenced'
+  );
+  eq(
+    emitContentMarkdown({ content: '', contentType: 'code' }),
+    '',
+    'empty code → nothing'
+  );
+  eq(
+    emitContentMarkdown({ content: '  \n  ', contentType: 'ul' }),
+    '',
+    'blank-only list → nothing'
+  );
+}
+
+// ── 4. nodeToMarkdown combines independently ───────────
+{
+  eq(
+    nodeToMarkdown({
+      title: 'Intro',
+      content: 'Body text',
+      titleType: 'h1',
+      contentType: 'paragraph'
+    }),
+    '# Intro\nBody text',
+    'h1 + paragraph'
+  );
+  eq(
+    nodeToMarkdown({
+      title: 'List section',
+      content: 'apple\nbanana',
+      titleType: 'h2',
+      contentType: 'ul'
+    }),
+    '## List section\n- apple\n- banana',
+    'h2 + ul independent'
+  );
+  eq(
+    nodeToMarkdown({
+      title: 'x',
+      content: 'y',
+      titleType: 'hr',
+      contentType: 'code'
+    }),
+    '---\n```\ny\n```',
+    'hr + code independent'
+  );
+  eq(
+    nodeToMarkdown({
+      title: '',
+      content: 'only body',
+      titleType: 'h1',
+      contentType: 'paragraph'
+    }),
+    'only body',
+    'empty title skipped'
+  );
+  eq(
+    nodeToMarkdown({
+      title: 'Only title',
+      content: '',
+      titleType: 'h3',
+      contentType: 'paragraph'
+    }),
+    '### Only title',
+    'empty content skipped'
+  );
+  eq(
+    nodeToMarkdown({
+      title: '',
+      content: '',
+      titleType: 'h1',
+      contentType: 'paragraph'
+    }),
+    '',
+    'fully empty node → empty string'
+  );
+}
+
+// ── 5. assembleMarkdown: blank lines + tidy ────────────
+{
+  eq(
+    assembleMarkdown([
+      { title: 'A', content: 'a', titleType: 'h1', contentType: 'paragraph' },
+      { title: 'B', content: 'b', titleType: 'h2', contentType: 'paragraph' }
+    ]),
+    '# A\na\n\n## B\nb',
+    'nodes separated by blank line'
+  );
+  eq(
+    assembleMarkdown([
+      { title: '', content: '', titleType: 'h1', contentType: 'paragraph' },
+      { title: 'Keep', content: 'me', titleType: 'h1', contentType: 'paragraph' }
+    ]),
+    '# Keep\nme',
+    'empty nodes omitted'
+  );
+  eq(assembleMarkdown([]), '', 'empty list');
+  eq(translateMarkdown([{ title: 'T', content: '', titleType: 'h1' }]), '# T', 'translateMarkdown alias');
+}
+
+// ── 6. Full assemble() dispatch for Markdown Head ──────
 {
   const p = baseProject({
     nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('h1', {
+        isHead: true,
+        documentType: 'markdown',
+        content: 'HEAD_SKIP',
+        title: 'Config'
+      }),
       node('a', {
-        title: 'ignored-title',
-        content: 'Hello world',
+        title: 'Hello',
+        content: 'World',
+        titleType: 'h1',
+        contentType: 'paragraph',
         position: { x: 0, y: 10 }
       }),
       node('b', {
-        title: 'also-ignored',
-        content: 'Second para',
+        title: 'Items',
+        content: 'one\ntwo',
+        titleType: 'h2',
+        contentType: 'ul',
         position: { x: 0, y: 20 }
       })
     ],
@@ -105,231 +292,99 @@ function node(id, opts = {}) {
       { id: 'e2', source: 'a', target: 'b' }
     ]
   });
+  const out = assemble(p);
+  assert(!out.includes('HEAD_SKIP'), 'Head content excluded');
   eq(
-    assemble(p),
-    'Hello world\n\nSecond para',
-    'Regular nodes emit content as-is (title ignored)'
+    out,
+    '# Hello\nWorld\n\n## Items\n- one\n- two',
+    'assemble() Code View Markdown source'
   );
 }
 
-// ── 3. Container title → heading; children nest ────────
+// ── 7. Independence: change titleType does not touch contentType ─
 {
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('sec', {
-        title: 'Intro',
-        content: 'Lead paragraph',
-        isContainer: true,
-        children: ['body'],
-        settings: { mdHeadingLevel: 1 },
-        position: { x: 0, y: 10 }
-      }),
-      node('body', {
-        title: 'note',
-        content: 'Nested body',
-        parentId: 'sec',
-        position: { x: 0, y: 20 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'sec' }]
-  });
+  const n = {
+    title: 'T',
+    content: 'a\nb',
+    titleType: 'h1',
+    contentType: 'ul'
+  };
+  n.titleType = 'blockquote';
   eq(
-    assemble(p),
-    '# Intro\nLead paragraph\nNested body',
-    'Container heading + content + nested regular child'
+    nodeToMarkdown(n),
+    '> T\n- a\n- b',
+    'titleType change keeps contentType ul'
+  );
+  n.contentType = 'ol';
+  eq(
+    nodeToMarkdown(n),
+    '> T\n1. a\n2. b',
+    'contentType change keeps titleType blockquote'
   );
 }
 
-// ── 4. Nested heading levels ───────────────────────────
+// ── 8. New nodes default h1 + paragraph ────────────────
 {
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('outer', {
-        title: 'Chapter',
-        isContainer: true,
-        children: ['inner'],
-        settings: { mdHeadingLevel: 1 },
-        position: { x: 0, y: 10 }
-      }),
-      node('inner', {
-        title: 'Section',
-        isContainer: true,
-        children: [],
-        parentId: 'outer',
-        settings: { mdHeadingLevel: 2 },
-        position: { x: 0, y: 20 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'outer' }]
-  });
-  eq(
-    assemble(p),
-    '# Chapter\n## Section',
-    'Nested containers emit nested heading levels'
-  );
+  const project = createProject();
+  // clear default seed if any — createProject may add a head
+  const n = createNode(project, 0, 0, 'Title', 'Body');
+  eq(n.titleType, 'h1', 'createNode titleType default');
+  eq(n.contentType, 'paragraph', 'createNode contentType default');
 }
 
-// ── 5. Empty container still emits heading ─────────────
+// ── 9. Switch documentType to markdown ─────────────────
 {
+  eq(normalizeDocumentType('md'), 'markdown', 'md → markdown');
   const p = baseProject({
     nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('empty', {
-        title: 'Outline',
-        content: '',
-        isContainer: true,
-        children: [],
-        settings: { mdHeadingLevel: 2 },
-        position: { x: 0, y: 10 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'empty' }]
-  });
-  eq(assemble(p), '## Outline', 'Empty container emits heading for outline');
-}
-
-// ── 6. Unordered list container ────────────────────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('list', {
-        title: 'Item A',
-        content: '',
-        isContainer: true,
-        children: ['kid'],
-        settings: { mdListType: 'ul' },
-        position: { x: 0, y: 10 }
-      }),
-      node('kid', {
-        content: 'detail',
-        parentId: 'list',
-        position: { x: 0, y: 20 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'list' }]
-  });
-  eq(
-    assemble(p),
-    '- Item A\n  detail',
-    'Unordered list item with nested content indented'
-  );
-}
-
-// ── 7. Ordered list + siblings ─────────────────────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('h1', { isHead: true, documentType: 'plain' }),
       node('a', {
-        title: 'First',
-        isContainer: true,
-        settings: { mdListType: 'ol' },
-        position: { x: 0, y: 10 }
-      }),
-      node('b', {
-        title: 'Second',
-        isContainer: true,
-        settings: { mdListType: 'ol' },
-        position: { x: 0, y: 20 }
-      })
-    ],
-    edges: [
-      { id: 'e1', source: 'h1', target: 'a' },
-      { id: 'e2', source: 'a', target: 'b' }
-    ]
-  });
-  eq(
-    assemble(p),
-    '1. First\n2. Second',
-    'Ordered list siblings number sequentially'
-  );
-}
-
-// ── 8. Nested list under list ──────────────────────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('outer', {
-        title: 'Parent',
-        isContainer: true,
-        children: ['inner'],
-        settings: { mdListType: 'ul' },
-        position: { x: 0, y: 10 }
-      }),
-      node('inner', {
-        title: 'Child',
-        isContainer: true,
-        parentId: 'outer',
-        settings: { mdListType: 'ul' },
-        position: { x: 0, y: 20 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'outer' }]
-  });
-  eq(
-    assemble(p),
-    '- Parent\n  - Child',
-    'Nested unordered lists indent correctly'
-  );
-}
-
-// ── 9. Blockquote ──────────────────────────────────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('q', {
-        title: 'Quote',
-        content: 'wise words',
-        isContainer: true,
-        settings: { mdHeadingLevel: 2, mdBlockquote: true },
-        position: { x: 0, y: 10 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'q' }]
-  });
-  eq(
-    assemble(p),
-    '> ## Quote\n> wise words',
-    'Blockquote prefixes heading + content lines'
-  );
-}
-
-// ── 10. Regular node blockquote ────────────────────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('a', {
-        content: 'line1\nline2',
-        settings: { mdBlockquote: true },
+        title: 'T',
+        content: 'c',
+        titleType: 'h1',
+        contentType: 'paragraph',
         position: { x: 0, y: 10 }
       })
     ],
     edges: [{ id: 'e1', source: 'h1', target: 'a' }]
   });
-  eq(
-    assemble(p),
-    '> line1\n> line2',
-    'Regular node blockquote leaves free-form body lines intact'
-  );
+  assert(assemble(p).includes('c'), 'Plain still plain');
+  p.nodes[0].documentType = 'markdown';
+  eq(assemble(p), '# T\nc', 'Switch to markdown uses new translator');
 }
 
-// ── 11. Free-form content never rewritten ──────────────
+// ── 10. buildAssemblyItems carries titleType/contentType ─
 {
-  const weird = 'already **bold**\n  - fake list\n# not a heading from user';
+  const p = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('a', {
+        title: 'x',
+        content: 'y',
+        titleType: 'h3',
+        contentType: 'code',
+        position: { x: 0, y: 10 }
+      })
+    ],
+    edges: [{ id: 'e1', source: 'h1', target: 'a' }]
+  });
+  const order = orderNodesForAssembly(p, getReachableNodes(p));
+  const items = buildAssemblyItems(p, order);
+  eq(items[0].titleType, 'h3', 'items carry titleType');
+  eq(items[0].contentType, 'code', 'items carry contentType');
+}
+
+// ── 11. Free-form not rewritten (paragraph) ────────────
+{
+  const weird = 'already **bold**\n  - fake list\n# not from assembler';
   const p = baseProject({
     nodes: [
       node('h1', { isHead: true, documentType: 'markdown' }),
       node('a', {
         title: 'Sec',
         content: weird,
-        isContainer: true,
-        settings: { mdHeadingLevel: 1 },
+        titleType: 'h1',
+        contentType: 'paragraph',
         position: { x: 0, y: 10 }
       })
     ],
@@ -338,140 +393,28 @@ function node(id, opts = {}) {
   const out = assemble(p);
   assert(out.includes('already **bold**'), 'Free-form markdown preserved');
   assert(out.includes('  - fake list'), 'User indent preserved');
-  assert(out.includes('# not a heading from user'), 'User heading-like text left alone');
-  assert(out.startsWith('# Sec\n'), 'Graph adds structural heading around content');
+  assert(out.includes('# not from assembler'), 'User heading-like text left alone');
+  assert(out.startsWith('# Sec\n'), 'Assembler adds structural title only');
 }
 
-// ── 12. Head excluded; documentType dispatch ───────────
+// ── 12. Other formats untouched ────────────────────────
 {
   const p = baseProject({
     nodes: [
-      node('h1', {
-        isHead: true,
-        documentType: 'markdown',
-        content: 'HEAD_SHOULD_NOT',
-        title: 'Config'
-      }),
+      node('h1', { isHead: true, documentType: 'json' }),
       node('a', {
-        content: 'body only',
+        title: 'k',
+        content: '1',
+        titleType: 'h1',
+        contentType: 'ul',
         position: { x: 0, y: 10 }
       })
     ],
     edges: [{ id: 'e1', source: 'h1', target: 'a' }]
   });
   const out = assemble(p);
-  assert(!out.includes('HEAD_SHOULD_NOT'), 'Head content excluded');
-  eq(out, 'body only', 'Markdown Head uses Markdown translator');
-}
-
-// ── 13. Switch documentType to markdown ────────────────
-{
-  eq(normalizeDocumentType('md'), 'markdown', 'md → markdown');
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'plain' }),
-      node('c', {
-        title: 'T',
-        content: 'c',
-        isContainer: true,
-        settings: { mdHeadingLevel: 1 },
-        position: { x: 0, y: 10 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'c' }]
-  });
-  // Plain ignores structure title as key
-  assert(assemble(p).includes('c'), 'Plain still plain');
-  p.nodes[0].documentType = 'markdown';
-  eq(assemble(p), '# T\nc', 'Switch to markdown uses Markdown translator');
-}
-
-// ── 14. Default heading level from depth when unset ────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('outer', {
-        title: 'Outer',
-        isContainer: true,
-        children: ['inner'],
-        position: { x: 0, y: 10 }
-      }),
-      node('inner', {
-        title: 'Inner',
-        isContainer: true,
-        parentId: 'outer',
-        position: { x: 0, y: 20 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'outer' }]
-  });
-  eq(
-    assemble(p),
-    '# Outer\n## Inner',
-    'Unset heading level defaults by nest depth (1, 2, …)'
-  );
-}
-
-// ── 15. translateMarkdown pure ─────────────────────────
-{
-  const text = translateMarkdown(
-    [
-      {
-        id: '1',
-        title: 'Hi',
-        content: 'there',
-        isContainer: true,
-        mdHeadingLevel: 1,
-        children: []
-      }
-    ],
-    { indentSize: 2 }
-  );
-  eq(text, '# Hi\nthere', 'translateMarkdown standalone');
-}
-
-// ── 16. buildAssemblyTree carries md settings ──────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('c', {
-        title: 'c',
-        isContainer: true,
-        settings: {
-          mdHeadingLevel: 3,
-          mdListType: 'ul',
-          mdBlockquote: true
-        },
-        children: [],
-        position: { x: 0, y: 10 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'c' }]
-  });
-  const order = orderNodesForAssembly(p, getReachableNodes(p));
-  const tree = buildAssemblyTree(p, order);
-  eq(tree[0].mdHeadingLevel, 3, 'tree carries mdHeadingLevel');
-  eq(tree[0].mdListType, 'ul', 'tree carries mdListType');
-  eq(tree[0].mdBlockquote, true, 'tree carries mdBlockquote');
-}
-
-// ── 17. List mode wins over heading level ──────────────
-{
-  const p = baseProject({
-    nodes: [
-      node('h1', { isHead: true, documentType: 'markdown' }),
-      node('c', {
-        title: 'Bullet',
-        isContainer: true,
-        settings: { mdHeadingLevel: 1, mdListType: 'ul' },
-        position: { x: 0, y: 10 }
-      })
-    ],
-    edges: [{ id: 'e1', source: 'h1', target: 'c' }]
-  });
-  eq(assemble(p), '- Bullet', 'mdListType takes precedence over heading');
+  assert(out.includes('"k"'), 'JSON path still uses JSON translator');
+  assert(!out.includes('- 1'), 'Markdown contentType ignored under JSON');
 }
 
 console.log('\n' + (failed === 0 ? 'ALL PASSED' : `${failed} FAILED`));

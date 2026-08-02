@@ -15,8 +15,8 @@ import { translateJson } from './translators/json.js';
 import { translateYaml } from './translators/yaml.js';
 import {
   translateMarkdown,
-  normalizeMdHeadingLevel,
-  normalizeMdListType
+  normalizeTitleType,
+  normalizeContentType
 } from './translators/markdown.js';
 
 // Re-export indent helpers for callers that already import from assembler
@@ -313,9 +313,9 @@ export function buildAssemblyItems(project, orderedIds) {
       indentDepth: getNodeIndentDepth(project, id),
       jsonIsArray: settings.jsonIsArray === true,
       yamlIsSequence: settings.yamlIsSequence === true,
-      mdHeadingLevel: normalizeMdHeadingLevel(settings.mdHeadingLevel),
-      mdListType: normalizeMdListType(settings.mdListType),
-      mdBlockquote: settings.mdBlockquote === true,
+      // Markdown (independent fields on the node)
+      titleType: normalizeTitleType(node.titleType),
+      contentType: normalizeContentType(node.contentType),
       parentId: node.parentId || null
     });
   }
@@ -387,10 +387,6 @@ export function assemble(project) {
     indentSize: headSettings.indentSize
   };
 
-  const markdownOptions = {
-    indentSize: headSettings.indentSize
-  };
-
   switch (docType) {
     case 'plain': {
       const items = buildAssemblyItems(project, order);
@@ -411,9 +407,10 @@ export function assemble(project) {
     }
 
     case 'markdown': {
-      const tree = buildAssemblyTree(project, order);
-      if (tree.length === 0) return '';
-      return translateMarkdown(tree, markdownOptions);
+      // Flat ordered list — titleType / contentType per node (not a tree)
+      const items = buildAssemblyItems(project, order);
+      if (items.length === 0) return '';
+      return translateMarkdown(items);
     }
 
     default: {
