@@ -2,18 +2,35 @@
  * YAML translator
  *
  * Emits graph structure as YAML-like text around free-form node content.
- * Never re-parses or “fixes” free-form content the user typed inside a node.
+ * Never re-parses free-form content into a YAML AST (no type coercion).
  *
- * Rules (Product Spec §5.3 — parallel to JSON):
- * - Regular node → title: value
- * - Container mapping → title: + nested indented children
- * - Container / node sequence → title: + `- ` list items
+ * Rules (Product Spec §5.3 + dual-path tickets 3.9 / 3.10):
+ * - Regular node → title: value (mapping leaf)
+ * - Multi-line values → block under key with structural indent
+ * - Sequence leaf (yamlIsSequence): each non-empty content line → one `- ` item
+ * - Sequence container: each non-empty child → one item (≡ leaf lines)
+ * - Mapping container → title: + nested indented children
  * - Empty mapping → title: {}
  * - Empty sequence → title: []
  *
  * node.settings.yamlIsSequence swaps mapping ↔ sequence.
  * Indentation uses Head indentSize (significant whitespace).
  */
+
+/**
+ * Non-empty trimmed lines (blank lines dropped).
+ * Shared by sequence leaf dual-path.
+ * @param {string|null|undefined} text
+ * @returns {string[]}
+ */
+export function splitNonEmptyLines(text) {
+  const lines = [];
+  for (const line of String(text ?? '').split('\n')) {
+    const t = line.trim();
+    if (t) lines.push(t);
+  }
+  return lines;
+}
 
 /**
  * @typedef {object} YamlAssemblyNode
@@ -50,6 +67,7 @@ export function translateYaml(roots, options = {}) {
   const parts = [];
   for (const node of roots) {
     if (!node) continue;
+    if (isJunkMappingEntry(node)) continue;
     parts.push(emitMappingEntry(node, 0, ctx));
   }
   return parts.filter(p => p != null && p !== '').join('\n');
@@ -91,22 +109,11 @@ function emitNodeBody(node, depth, ctx) {
 
   if (!isContainer) {
     if (isSeq) {
-      // Regular node as sequence wrapper around free-form content
-      if (!content) return { kind: 'empty-seq' };
-      return {
-        kind: 'block',
-        text: formatSequenceLines([contentAsSeqItem(content, depth + 1, ctx)], ctx)
-      };
+      // Leaf sequence dual-path (3.9): each non-empty line → one item
+      return emitLeafSequenceBody(content, depth, ctx);
     }
-    // Scalar mapping value — free-form content as-is on same line when single-line
-    if (!content.includes('\n')) {
-      return { kind: 'inline', text: content };
-    }
-    // Multi-line free-form: block under key (verbatim lines, indented)
-    return {
-      kind: 'block',
-      text: indentBlock(content, depth + 1, ctx)
-    };
+    // Mapping leaf dual-path (3.10): title=key, content=value
+    return emitMappingLeafValue(content, depth, ctx);
   }
 
   // Container
@@ -116,6 +123,37 @@ function emitNodeBody(node, depth, ctx) {
   return emitMappingBody(content, kids, depth, ctx);
 }
 
+/**
+ * Mapping leaf value (ticket 3.10).
+ * Single-line → inline; multi-line → block with structural indent.
+ * Free-form text is not type-coerced; blank-only → empty inline.
+ */
+function emitMappingLeafValue(content, depth, ctx) {
+  const raw = content ?? '';
+  if (!raw.includes('\n')) {
+    return { kind: 'inline', text: raw };
+  }
+  // Multi-line free-form: block under key (structural indent only)
+  const nonEmpty = splitNonEmptyLines(raw);
+  if (nonEmpty.length === 0) {
+    return { kind: 'inline', text: '' };
+  }
+  return {
+    kind: 'block',
+    text: indentBlock(raw, depth + 1, ctx)
+  };
+}
+
+/**
+ * Leaf sequence: non-empty content lines → `- ` items (≡ container children).
+ */
+function emitLeafSequenceBody(content, depth, ctx) {
+  const lines = splitNonEmptyLines(content);
+  if (lines.length === 0) return { kind: 'empty-seq' };
+  const items = lines.map(line => contentAsSeqItem(line, depth + 1, ctx));
+  return { kind: 'block', text: items.join('\n') };
+}
+
 function emitMappingBody(content, kids, depth, ctx) {
   const hasContent = content.length > 0;
   const hasKids = kids && kids.length > 0;
@@ -123,37 +161,71 @@ function emitMappingBody(content, kids, depth, ctx) {
 
   const lines = [];
   if (hasContent) {
+    // Free-form content under mapping: structural indent (multi-line smart layout)
     lines.push(indentBlock(content, depth + 1, ctx));
   }
   if (hasKids) {
     for (const child of kids) {
-      if (!child) continue;
+      if (!child || isJunkMappingEntry(child)) continue;
       lines.push(emitMappingEntry(child, depth + 1, ctx));
     }
   }
-  return { kind: 'block', text: lines.filter(Boolean).join('\n') };
+  const text = lines.filter(Boolean).join('\n');
+  if (!text) return { kind: 'empty-map' };
+  return { kind: 'block', text };
 }
 
+/**
+ * Sequence container dual-path: content lines + children → item list.
+ */
 function emitSequenceBody(content, kids, depth, ctx) {
-  const hasContent = content.length > 0;
-  const hasKids = kids && kids.length > 0;
-  if (!hasContent && !hasKids) return { kind: 'empty-seq' };
-
   const items = [];
-  if (hasContent) {
-    items.push(contentAsSeqItem(content, depth + 1, ctx));
+
+  // Free-form content lines become items (same as leaf)
+  for (const line of splitNonEmptyLines(content)) {
+    items.push(contentAsSeqItem(line, depth + 1, ctx));
   }
-  if (hasKids) {
+
+  if (kids && kids.length > 0) {
     for (const child of kids) {
-      if (!child) continue;
-      items.push(emitSequenceItem(child, depth + 1, ctx));
+      if (!child || isEmptySeqElement(child)) continue;
+      const item = emitSequenceItem(child, depth + 1, ctx);
+      if (item) items.push(item);
     }
   }
-  return { kind: 'block', text: items.filter(Boolean).join('\n') };
+
+  if (items.length === 0) return { kind: 'empty-seq' };
+  return { kind: 'block', text: items.join('\n') };
+}
+
+/**
+ * Skip empty scalar children in sequences (no junk).
+ */
+function isEmptySeqElement(node) {
+  if (!node) return true;
+  if (node.isContainer) return false;
+  if (node.yamlIsSequence) return false; // leaf seq still emits []
+  const content = node.content ?? '';
+  const kids = Array.isArray(node.children) ? node.children : [];
+  return content.trim() === '' && kids.length === 0;
+}
+
+/**
+ * Skip empty title + empty content scalars in mappings (no junk keys).
+ */
+function isJunkMappingEntry(node) {
+  if (!node) return true;
+  if (node.isContainer) return false;
+  if (node.yamlIsSequence) return false;
+  const title = String(node.title ?? '').trim();
+  const content = String(node.content ?? '').trim();
+  const kids = Array.isArray(node.children) ? node.children : [];
+  return title === '' && content === '' && kids.length === 0;
 }
 
 /**
  * Free-form content as one sequence item at depth (the `- ` line depth).
+ * Content is left alone beyond the structural `- ` prefix.
  */
 function contentAsSeqItem(content, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
@@ -169,6 +241,7 @@ function contentAsSeqItem(content, depth, ctx) {
 
 /**
  * Sequence item for a child node at `depth` (indent of the `-`).
+ * Plain scalars use trimmed single-line text (≡ leaf splitNonEmptyLines).
  */
 function emitSequenceItem(node, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
@@ -177,24 +250,29 @@ function emitSequenceItem(node, depth, ctx) {
   const content = node.content ?? '';
   const isContainer = !!node.isContainer;
 
-  // Scalar list element: use free-form content (title is not a key in sequence context)
+  // Scalar list element: free-form content (title is not a key in sequence context)
   if (!isContainer && !isSeq) {
+    const lines = splitNonEmptyLines(content);
+    if (lines.length === 0) return '';
+    if (lines.length === 1) return contentAsSeqItem(lines[0], depth, ctx);
+    // Multi-line body as one free-form item (preserve newlines in body)
     return contentAsSeqItem(content, depth, ctx);
   }
 
   // Nested sequence as list element
   if (isSeq) {
-    const body = emitSequenceBody(content, kids, depth, ctx);
+    const body = isContainer
+      ? emitSequenceBody(content, kids, depth, ctx)
+      : emitLeafSequenceBody(content, depth, ctx);
     if (body.kind === 'empty-seq') return `${pad}- []`;
-    // Put first line after "- " and keep rest
     return prefixDashBlock(body.text, depth, ctx);
   }
 
-  // Mapping container as list element:
-  // - name: Ada
-  //   role: admin
+  // Mapping container as list element
   if (!isContainer) {
-    return contentAsSeqItem(content, depth, ctx);
+    const lines = splitNonEmptyLines(content);
+    if (lines.length === 0) return '';
+    return contentAsSeqItem(lines[0], depth, ctx);
   }
 
   const body = emitMappingBody(content, kids, depth, ctx);
@@ -204,22 +282,13 @@ function emitSequenceItem(node, depth, ctx) {
 }
 
 /**
- * Take a multi-line block that was indented as if under a key at `depth`,
+ * Take a multi-line block indented as if under a key at `depth`,
  * and re-prefix so the first line is `depth + "- "` and continuations align.
- *
- * emitMappingEntry at depth+1 produces lines starting with unit.repeat(depth+1).
- * For sequence items we want:
- *   pad + "- " + firstLineWithoutItsPad
- *   pad + "  " + subsequent without over-indent issues
- *
- * Simpler approach: emit children as mapping entries at depth 0 (no pad),
- * then prefix first with `pad- ` and rest with `pad  `.
  */
 function prefixDashBlock(blockText, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
   if (!blockText) return `${pad}-`;
   const lines = blockText.split('\n');
-  // Strip leading indent that was applied for nested depth (depth+1)
   const strip = ctx.unit.repeat(depth + 1);
   const stripped = lines.map(line =>
     line.startsWith(strip) ? line.slice(strip.length) : line
@@ -239,10 +308,6 @@ function indentBlock(text, depth, ctx) {
     .split('\n')
     .map(line => (line.length > 0 ? pad + line : line))
     .join('\n');
-}
-
-function formatSequenceLines(items) {
-  return items.filter(Boolean).join('\n');
 }
 
 /** YAML plain key — quote when special characters present */
