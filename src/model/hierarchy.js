@@ -66,9 +66,27 @@ export function getChildrenContentTop(container, isHead = false) {
 }
 
 /**
- * True if point is outside the parent's bounds (for Ctrl/Shift-drag unparent).
+ * True if a canvas point is outside a node's rectangle.
  */
-export function isOutsideParentBounds(project, childId, pad = 8) {
+export function isPointOutsideNode(node, canvasX, canvasY, pad = 0) {
+  if (!node) return true;
+  const w = node.width || DEFAULT_NODE_W;
+  const h = node.collapsed
+    ? node.height || 36
+    : node.height || DEFAULT_NODE_H;
+  return (
+    canvasX < node.position.x - pad ||
+    canvasY < node.position.y - pad ||
+    canvasX > node.position.x + w + pad ||
+    canvasY > node.position.y + h + pad
+  );
+}
+
+/**
+ * True if the child should unparent after a Shift-drag:
+ * child center outside parent, or drop pointer outside parent.
+ */
+export function isOutsideParentBounds(project, childId, pad = 4, dropPoint = null) {
   const child = getNode(project, childId);
   if (!child || !child.parentId) return true;
   const parent = getNode(project, child.parentId);
@@ -77,7 +95,16 @@ export function isOutsideParentBounds(project, childId, pad = 8) {
   const ph = parent.collapsed
     ? parent.height || 36
     : parent.height || CONTAINER_MIN_H;
-  // Use child center so a partial overlap still counts as "inside"
+
+  // Drop pointer outside parent frame
+  if (
+    dropPoint &&
+    isPointOutsideNode(parent, dropPoint.x, dropPoint.y, pad)
+  ) {
+    return true;
+  }
+
+  // Child center outside parent frame
   const cx = child.position.x + (child.width || DEFAULT_NODE_W) / 2;
   const cy = child.position.y + (child.height || DEFAULT_NODE_H) / 2;
   return (

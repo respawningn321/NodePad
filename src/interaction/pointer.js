@@ -20,6 +20,7 @@ import {
   doUnparentIfOutsideInGesture,
   doResizeNode,
   commitResizeNode,
+  refitContainers,
   getExpandedDragIds,
   startEditing,
   stopEditing,
@@ -63,6 +64,11 @@ let dragMoved = false;
 let gestureStarted = false;
 let marqueeStart = null; // canvas coords
 let marqueeEl = null;
+/**
+ * Shift-drag unparent: set when Shift is held at grab (mousedown) on a nested
+ * node, or while moving. Flow: Shift → grab → drag outside → drop → unparent.
+ */
+let shiftUnparentIntent = false;
 /** Resize gesture state */
 let resizeNodeId = null;
 let resizeStart = null; // { clientX, clientY, width, height }
@@ -358,6 +364,13 @@ function onMouseDown(e) {
       };
     }
 
+    // Shift + grab nested node → unparent if dropped outside container
+    shiftUnparentIntent = !!(
+      e.shiftKey &&
+      anchor &&
+      anchor.parentId
+    );
+
     if (leftEdit) onRender();
     else updateSelectionStyles(getSelectedIds());
     return;
@@ -412,6 +425,11 @@ function onMouseMove(e) {
       pendingSingleSelectId = null;
     }
     dragMoved = true;
+    // Allow pressing Shift mid-drag to arm unparent (if anchor is nested)
+    if (e.shiftKey && dragAnchorId) {
+      const anchorNode = getState().nodes.find(n => n.id === dragAnchorId);
+      if (anchorNode?.parentId) shiftUnparentIntent = true;
+    }
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
     const anchorOrigin = dragOrigins.get(dragAnchorId);
     if (!anchorOrigin) return;
@@ -480,7 +498,8 @@ function onMouseUp(e) {
     const hadGesture = gestureStarted;
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
     const collapseTo = pendingSingleSelectId;
-    const unparentModifier = !!(e.ctrlKey || e.metaKey || e.shiftKey);
+    // Shift held at grab, during move, or at drop → arm unparent
+    const wantUnparent = shiftUnparentIntent || e.shiftKey;
 
     if (dragIds.length > 0 && didMove) {
       const project = getState();
@@ -490,80 +509,89 @@ function onMouseUp(e) {
           ? { id, x: node.position.x, y: node.position.y }
           : null;
       }).filter(Boolean);
-      commitMoveNodes(positions);
-      for (const p of positions) {
-        updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
-      }
 
       let didStructural = false;
+      const intentional =
+        getSelectedIds().length > 0 ? getSelectedIds() : [dragAnchorId];
+      const onlyOneIntentional = intentional.length === 1;
+      const draggedId =
+        onlyOneIntentional
+          ? intentional[0] || dragAnchorId
+          : dragAnchorId;
+      const dragged = draggedId
+        ? getState().nodes.find(n => n.id === draggedId)
+        : null;
 
-      // Single-node drag (anchor only — not a whole multi-select group):
-      // 1) Ctrl/Shift release outside parent → unparent
-      // 2) Drop onto another node → reparent (container)
-      // 3) Else drop onto a connection → insert into chain
-      if (dragAnchorId && !collapseTo) {
-        const selectionBefore = getSelectedIds();
-        const isSingleLogicalDrag =
-          selectionBefore.length <= 1 ||
-          (selectionBefore.length === 1 && selectionBefore[0] === dragAnchorId);
+      // ── Shift-drag out of container → unparent ──
+      // Snap WITHOUT fit first — fit would pull the child back inside the well.
+      if (wantUnparent && onlyOneIntentional && dragged?.parentId) {
+        const oldParentId = dragged.parentId;
+        commitMoveNodes(positions, { skipFit: true });
+        for (const p of positions) {
+          updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
+        }
+        if (!hadGesture) beginGesture();
+        const result = doUnparentIfOutsideInGesture(draggedId, canvasPos);
+        if (result.ok) {
+          showToast('Removed from container');
+          didStructural = true;
+          // Shrink / tidy the old parent after the child left
+          refitContainers([oldParentId]);
+        } else {
+          // Still inside — normal refit so the well stays clean
+          refitContainers([oldParentId]);
+        }
+      } else {
+        commitMoveNodes(positions);
+        for (const p of positions) {
+          updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
+        }
+      }
 
-        const intentional = selectionBefore.length > 0 ? selectionBefore : [dragAnchorId];
-        const onlyOneIntentional = intentional.length === 1;
-
-        if (onlyOneIntentional || isSingleLogicalDrag) {
-          const draggedId = intentional[0] || dragAnchorId;
-          const dragged = getState().nodes.find(n => n.id === draggedId);
-
-          // Modifier + drag out of container bounds → remove from parent
-          if (unparentModifier && dragged?.parentId) {
-            if (!hadGesture) beginGesture();
-            const result = doUnparentIfOutsideInGesture(draggedId);
-            if (result.ok) {
-              showToast('Removed from container');
-              didStructural = true;
-            }
+      // Drop onto another node → reparent, or insert on edge (if not unparented)
+      if (
+        !didStructural &&
+        dragAnchorId &&
+        !collapseTo &&
+        onlyOneIntentional
+      ) {
+        const exclude = new Set([
+          draggedId,
+          ...getDescendantIds(getState(), draggedId),
+          ...dragIds
+        ]);
+        const target = findNodeAtPoint(
+          getState(),
+          canvasPos.x,
+          canvasPos.y,
+          [...exclude]
+        );
+        if (target) {
+          if (!hadGesture) beginGesture();
+          const result = doReparentOntoInGesture(draggedId, target.id);
+          if (result.ok) {
+            showToast('Nested into container');
+            didStructural = true;
+          } else if (result.reason) {
+            showToast(result.reason);
           }
-
-          if (!didStructural) {
-            const exclude = new Set([
-              draggedId,
-              ...getDescendantIds(getState(), draggedId),
-              ...dragIds
-            ]);
-            const target = findNodeAtPoint(
-              getState(),
-              canvasPos.x,
-              canvasPos.y,
-              [...exclude]
-            );
-            if (target) {
-              if (!hadGesture) beginGesture();
-              const result = doReparentOntoInGesture(draggedId, target.id);
-              if (result.ok) {
-                showToast('Nested into container');
-                didStructural = true;
-              } else if (result.reason) {
-                showToast(result.reason);
-              }
-            } else if (dragIds.length === 1 || onlyOneIntentional) {
-              const edgeId = findEdgeNearPoint(
-                getState(),
-                canvasPos.x,
-                canvasPos.y,
-                22
-              );
-              if (edgeId) {
-                if (!hadGesture) beginGesture();
-                const result = doInsertNodeOnEdge(draggedId, edgeId, {
-                  withUndo: false
-                });
-                if (result.ok) {
-                  showToast('Inserted into connection');
-                  didStructural = true;
-                } else if (result.reason) {
-                  showToast(result.reason);
-                }
-              }
+        } else if (dragIds.length === 1 || onlyOneIntentional) {
+          const edgeId = findEdgeNearPoint(
+            getState(),
+            canvasPos.x,
+            canvasPos.y,
+            22
+          );
+          if (edgeId) {
+            if (!hadGesture) beginGesture();
+            const result = doInsertNodeOnEdge(draggedId, edgeId, {
+              withUndo: false
+            });
+            if (result.ok) {
+              showToast('Inserted into connection');
+              didStructural = true;
+            } else if (result.reason) {
+              showToast(result.reason);
             }
           }
         }
@@ -590,6 +618,7 @@ function onMouseUp(e) {
     gestureStarted = false;
     pendingSingleSelectId = null;
     dragStartClient = null;
+    shiftUnparentIntent = false;
     return;
   }
 

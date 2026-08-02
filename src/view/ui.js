@@ -453,7 +453,7 @@ export function initUI(handlers) {
     if (removeChildItem) {
       removeChildItem.style.display = isChild ? 'block' : 'none';
       removeChildItem.title =
-        'Detach from parent container (also: Ctrl/Shift-drag outside bounds)';
+        'Detach from parent container (also: Shift+drag outside the container, then release)';
     }
 
     // Apply indentation toggle (containers only, single)

@@ -223,24 +223,41 @@ export function doMoveNodes(positions) {
   }
 }
 
-/** Commit group drag with snap; refit ancestor containers of moved nodes. */
-export function commitMoveNodes(positions) {
+/**
+ * Commit group drag with snap.
+ * @param {{ skipFit?: boolean }} [opts] skipFit=true when Shift-unparenting so
+ *   fitContainer does not pull the child back inside before detach.
+ */
+export function commitMoveNodes(positions, opts = {}) {
   for (const { id, x, y } of positions) {
     moveNode(project, id, snapToGrid(x), snapToGrid(y));
   }
-  const fitted = new Set();
-  for (const { id } of positions) {
-    const node = project.nodes.find(n => n.id === id);
-    const parentId = node?.parentId;
-    if (parentId && !fitted.has(parentId)) {
-      fitted.add(parentId);
-      fitContainerAndAncestors(project, parentId);
+  if (!opts.skipFit) {
+    const fitted = new Set();
+    for (const { id } of positions) {
+      const node = project.nodes.find(n => n.id === id);
+      const parentId = node?.parentId;
+      if (parentId && !fitted.has(parentId)) {
+        fitted.add(parentId);
+        fitContainerAndAncestors(project, parentId);
+      }
+      // Container itself may need refit after children moved with it
+      if (node?.isContainer && !fitted.has(id)) {
+        fitted.add(id);
+        fitContainerAndAncestors(project, id);
+      }
     }
-    // Container itself may need refit after children moved with it
-    if (node?.isContainer && !fitted.has(id)) {
-      fitted.add(id);
-      fitContainerAndAncestors(project, id);
-    }
+  }
+  scheduleAutosave();
+}
+
+/** Snap-only positions then refit listed container ids (post-unparent cleanup). */
+export function refitContainers(containerIds) {
+  const seen = new Set();
+  for (const id of containerIds || []) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    fitContainerAndAncestors(project, id);
   }
   scheduleAutosave();
 }
@@ -346,13 +363,15 @@ export function doRemoveFromContainer(ids) {
 }
 
 /**
- * During a drag gesture: if child was dragged outside parent bounds, unparent.
+ * During a Shift-drag gesture: if child was dragged outside parent bounds, unparent.
  * No extra undo frame (gesture already captured).
+ * @param {string} childId
+ * @param {{ x: number, y: number }|null} [dropPoint] canvas coords of mouseup
  */
-export function doUnparentIfOutsideInGesture(childId) {
+export function doUnparentIfOutsideInGesture(childId, dropPoint = null) {
   const child = project.nodes.find(n => n.id === childId);
   if (!child || !child.parentId) return { ok: false, reason: 'Not nested' };
-  if (!isOutsideParentBounds(project, childId)) {
+  if (!isOutsideParentBounds(project, childId, 4, dropPoint)) {
     return { ok: false, reason: 'Still inside container' };
   }
   const parentId = removeFromContainer(project, childId);
