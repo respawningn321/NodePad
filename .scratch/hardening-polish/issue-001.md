@@ -1,8 +1,7 @@
 ---
 title: "Empty containers + pre-structured content"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.1"
 phase: 4
 depends_on:
@@ -29,9 +28,9 @@ Harden two Product Spec edge cases across all document types:
 
 ## Acceptance criteria (from v0.1 AC §5)
 
-- [ ] Empty containers still emit the key/title with empty structure so the outline remains visible.
-- [ ] Pre-structured content inside a node is left completely alone.
-- [ ] Verified for Plain Text, JSON, YAML, and Markdown translators.
+- [x] Empty containers still emit the key/title with empty structure so the outline remains visible.
+- [x] Pre-structured content inside a node is left completely alone.
+- [x] Verified for Plain Text, JSON, YAML, and Markdown translators.
 
 ## Files expected to be touched
 
@@ -51,3 +50,9 @@ Harden two Product Spec edge cases across all document types:
 ## Done when
 
 Empty containers still show in the assembled outline, and hand-typed structured bodies pass through unchanged for all four document types.
+
+## Completion notes
+
+- **JSON** (`src/model/translators/json.js`): `isPrestructuredJson` detects complete `{…}` / `[…]` bodies. Pre-structured multi-line values skip smart commas, compact fold, and interior strip; structural pad only. Prestruct alone on a container is the value (no double wrap). Empty `{}` / `[]` unchanged.
+- **YAML / Markdown / Plain**: empty outline + prestruct pass-through already correct; docs clarified for 4.1 edge cases.
+- Verify: `node scripts/verify-assembly-4.1.mjs` (also re-ran 3.2 / 3.7 / 3.8).

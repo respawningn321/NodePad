@@ -12,6 +12,12 @@
  * - containerType: none | ul | ol  (default none; only meaningful on containers)
  *
  * Changing one field never forces a change on the others.
+ *
+ * Edge cases (ticket 4.1):
+ * - Empty containers still emit title chrome (heading / list title) so the
+ *   outline remains visible even with no children or body.
+ * - Pre-structured content (contentType paragraph/plain/code) is left alone;
+ *   the graph only adds title chrome around it — never re-parses the body.
  */
 
 /** Spaces per nested list level (and multi-line list-item continuation). */

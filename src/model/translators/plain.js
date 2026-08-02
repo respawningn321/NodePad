@@ -5,6 +5,12 @@
  * Never re-parses or mutates free-form content beyond an optional first-line
  * prefix when Head settings enable indent help.
  *
+ * Edge cases (ticket 4.1):
+ * - Empty containers: body is empty string; with showTitles, title comment
+ *   (`// title`) keeps the outline visible. Plain has no `{}`/`[]` structure.
+ * - Pre-structured content: emitted verbatim; indent help only prefixes the
+ *   first non-empty line of each paragraph — continuation lines stay alone.
+ *
  * Head settings (via options):
  * - spacing: 'single' | 'double' — gap between nodes
  * - indentSize: spaces per indent level (default 2)

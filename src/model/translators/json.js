@@ -4,11 +4,14 @@
  * Emits graph structure as JSON-like text around free-form node content.
  * Never re-parses or “fixes” free-form content the user typed inside a node
  * (no type coercion / auto-quoting). Structural helpers may insert commas
- * and brackets around free-form pieces.
+ * and brackets around free-form pieces — except pre-structured bodies (4.1).
  *
- * Rules (Product Spec §5.2 + dual-path tickets 3.7 / 3.8):
+ * Rules (Product Spec §5.2 + dual-path tickets 3.7 / 3.8 + hardening 4.1):
  * - Regular node → "title": value (object leaf dual-path)
  * - Multi-line object values: smart commas between non-empty lines
+ * - Pre-structured multi-line object/array bodies (trim starts with {/[ and
+ *   ends with }/]) are left completely alone: no smart commas, no compact
+ *   fold, no strip of interior whitespace; graph only pads around them
  * - Container → "title": { …children… } (or [ … ] when jsonIsArray)
  * - Array leaf (jsonIsArray): each non-empty content line is one element
  * - Array container: each non-empty child is one element (≡ leaf lines)
@@ -21,7 +24,8 @@
  * Head.settings.jsonLayout: 'pretty' | 'compact' (global for that Head).
  * - Sibling / root entries are always one node per line.
  * - pretty  — each object/array node expands multi-line with indentation
- * - compact — each object/array node is a single line (children folded inline)
+ * - compact — each object/array node is a single line (children folded inline);
+ *   pre-structured multi-line bodies are not folded (4.1)
  */
 
 /**
@@ -30,6 +34,27 @@
  */
 export function jsonKey(title) {
   return JSON.stringify(String(title ?? ''));
+}
+
+/**
+ * True when free-form content looks like a complete JSON object/array the user
+ * typed by hand (pre-structured). Heuristic only — does not parse.
+ *
+ * Pre-structured bodies must be left completely alone (ticket 4.1): no smart
+ * commas, no compact line-fold, no stripping of interior whitespace. The graph
+ * still adds structure *around* them (keys, container braces).
+ *
+ * Dual-path value pieces (e.g. lines "1", "2", "3") are not pre-structured.
+ *
+ * @param {string|null|undefined} text
+ * @returns {boolean}
+ */
+export function isPrestructuredJson(text) {
+  const t = String(text ?? '').trim();
+  if (t.length < 2) return false;
+  const open = t[0];
+  const close = t[t.length - 1];
+  return (open === '{' && close === '}') || (open === '[' && close === ']');
 }
 
 /**
@@ -308,12 +333,13 @@ function emitValue(node, depth, ctx) {
 }
 
 /**
- * Object leaf / scalar value region (ticket 3.8).
+ * Object leaf / scalar value region (ticket 3.8 + 4.1).
  * - Single-line: preserved exactly (no trim, no rewrite).
- * - Multi-line pretty: smart commas between non-empty lines; blanks kept;
- *   continuation lines indented to the key’s depth (same structural pad as
- *   array element lines at that depth — compact→pretty holds layout).
- * - Multi-line compact: non-empty lines joined with smart commas on one line.
+ * - Pre-structured multi-line (ticket 4.1): left completely alone aside from
+ *   structural continuation pad; no smart commas, no compact fold, no strip.
+ * - Multi-line pretty (dual-path pieces): smart commas between non-empty lines;
+ *   blanks kept; continuation lines indented to the key’s depth.
+ * - Multi-line compact (dual-path pieces): non-empty lines joined with smart commas.
  *
  * @param {string} content
  * @param {number} depth indent depth of the key line / element line
@@ -323,13 +349,19 @@ function emitScalarValue(content, depth, ctx) {
   const raw = content ?? '';
   if (!raw.includes('\n')) return raw;
 
+  // Pre-structured: graph only wraps with key; body text stays as typed.
+  // Structural pad is applied to continuation lines without stripping interior.
+  if (isPrestructuredJson(raw)) {
+    return indentPrettyValueLines(raw, depth, ctx, /* preserveInterior */ true);
+  }
+
   if (ctx.compact) {
     const parts = splitNonEmptyLines(raw);
     if (parts.length === 0) return '';
     return joinSmartCommaParts(parts, ', ');
   }
 
-  return indentPrettyValueLines(applySmartCommasToLines(raw), depth, ctx);
+  return indentPrettyValueLines(applySmartCommasToLines(raw), depth, ctx, false);
 }
 
 /**
@@ -340,8 +372,10 @@ function emitScalarValue(content, depth, ctx) {
  * @param {string} text already smart-comma’d (or raw multi-line)
  * @param {number} depth
  * @param {{ unit: string }} ctx
+ * @param {boolean} [preserveInterior=false] when true (pre-structured), do not
+ *   strip leading whitespace on continuation lines — only add structural pad.
  */
-function indentPrettyValueLines(text, depth, ctx) {
+function indentPrettyValueLines(text, depth, ctx, preserveInterior = false) {
   const lines = String(text ?? '').split('\n');
   if (lines.length <= 1) return text;
 
@@ -351,8 +385,11 @@ function indentPrettyValueLines(text, depth, ctx) {
     const line = lines[i];
     if (!line.trim()) {
       out.push('');
+    } else if (preserveInterior) {
+      // Pre-structured: keep user's relative indent; only add graph pad
+      out.push(pad + line);
     } else {
-      // Structural pad owns leading whitespace (array path trims pieces too)
+      // Dual-path pieces: structural pad owns leading whitespace
       out.push(pad + line.replace(/^\s*/, ''));
     }
   }
@@ -371,15 +408,31 @@ function indentPrettyValueLines(text, depth, ctx) {
  * @param {{ unit: string, compact: boolean }} ctx
  */
 function emitLeafArray(content, depth, ctx) {
-  const elements = splitNonEmptyLines(content);
-  if (elements.length === 0) return '[]';
-
-  if (ctx.compact) {
-    return `[ ${joinSmartCommaParts(elements, ', ')} ]`;
+  // Pre-structured full array/object as free-form value (4.1): emit the body
+  // as the complete value — no line-split, no extra [] wrap. Dual-path easy
+  // mode (lines without outer brackets) stays line-based below.
+  if (isPrestructuredJson(content)) {
+    return emitScalarValue(content, depth, ctx);
   }
 
+  const elements = splitNonEmptyLines(content);
+  if (elements.length === 0) return '[]';
+  return formatArrayFromPieces(elements, depth, ctx);
+}
+
+/**
+ * Format element strings as [ … ] pretty or compact.
+ * @param {string[]} pieces
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
+ */
+function formatArrayFromPieces(pieces, depth, ctx) {
+  if (!pieces || pieces.length === 0) return '[]';
+  if (ctx.compact) {
+    return `[ ${joinSmartCommaParts(pieces, ', ')} ]`;
+  }
   const padClose = ctx.unit.repeat(depth);
-  const body = formatElementList(elements, depth + 1, ctx, /* inline */ false);
+  const body = formatElementList(pieces, depth + 1, ctx, /* inline */ false);
   return `[\n${body}\n${padClose}]`;
 }
 
@@ -407,16 +460,28 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
     return `${open}${close}`;
   }
 
+  // Pre-structured body alone (no children): content is the complete value (4.1).
+  // Graph only adds the key around it — no extra {} / [] wrap that would
+  // double-nest a hand-typed object/array.
+  if (hasContent && isPrestructuredJson(content) && !hasKids) {
+    return emitScalarValue(content, depth, ctx);
+  }
+
   // Array container dual-path: children are elements; free-form content lines
   // (if any) also contribute elements so mixed pre-structured + kids works.
   if (asArray) {
     return emitArrayContainer(content, kids, depth, ctx);
   }
 
-  // Object container — free-form content gets smart commas (same as leaf values)
+  // Object container — free-form content: smart commas for dual-path pieces;
+  // pre-structured mixed with children stays opaque inside braces (4.1).
   if (ctx.compact) {
     const parts = [];
     if (hasContent) {
+      if (isPrestructuredJson(content)) {
+        // Compact must not fold/rewrite pre-structured multi-line bodies.
+        return emitObjectContainerPretty(content, kids, depth, ctx, true);
+      }
       const folded = emitScalarValue(content, depth, ctx);
       if (folded) parts.push(folded);
     }
@@ -433,18 +498,36 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
     return `${open} ${parts.join(', ')} ${close}`;
   }
 
-  // Pretty object
+  return emitObjectContainerPretty(content, kids, depth, ctx, false);
+}
+
+/**
+ * Pretty (multi-line) object container body.
+ * @param {string} content
+ * @param {JsonAssemblyNode[]} kids
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
+ * @param {boolean} forcePreserve when true, treat content as pre-structured
+ */
+function emitObjectContainerPretty(content, kids, depth, ctx, forcePreserve) {
+  const open = '{';
+  const close = '}';
+  const hasContent = content.length > 0;
+  const hasKids = kids && kids.length > 0;
   const innerDepth = depth + 1;
   const padClose = ctx.unit.repeat(depth);
   const lines = [open];
+  const preserve =
+    forcePreserve || (hasContent && isPrestructuredJson(content));
 
   if (hasContent) {
     // Free-form body lines sit inside braces — pad every non-empty line
     // (unlike leaf values where line 0 rides on the key line).
-    const smart = applySmartCommasToLines(content);
+    const bodyText = preserve ? content : applySmartCommasToLines(content);
     const pad = ctx.unit.repeat(innerDepth);
-    for (const line of smart.split('\n')) {
+    for (const line of bodyText.split('\n')) {
       if (!line.trim()) lines.push('');
+      else if (preserve) lines.push(pad + line);
       else lines.push(pad + line.replace(/^\s*/, ''));
     }
   }
@@ -473,9 +556,16 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
 function emitArrayContainer(content, kids, depth, ctx) {
   const pieces = [];
 
-  // Free-form content lines become elements (same as leaf)
-  for (const line of splitNonEmptyLines(content)) {
-    pieces.push(line);
+  // Free-form content: pre-structured → one opaque element (4.1); else dual-path lines.
+  // (Prestruct alone with no kids is handled in emitBracketBlock before this runs.)
+  if (content && content.length > 0) {
+    if (isPrestructuredJson(content)) {
+      pieces.push(emitScalarValue(content, depth + 1, ctx));
+    } else {
+      for (const line of splitNonEmptyLines(content)) {
+        pieces.push(line);
+      }
+    }
   }
 
   // Structured children (same element text rules as leaf lines)
@@ -486,13 +576,5 @@ function emitArrayContainer(content, kids, depth, ctx) {
     }
   }
 
-  if (pieces.length === 0) return '[]';
-
-  if (ctx.compact) {
-    return `[ ${joinSmartCommaParts(pieces, ', ')} ]`;
-  }
-
-  const padClose = ctx.unit.repeat(depth);
-  const body = formatElementList(pieces, depth + 1, ctx, /* inline */ false);
-  return `[\n${body}\n${padClose}]`;
+  return formatArrayFromPieces(pieces, depth, ctx);
 }

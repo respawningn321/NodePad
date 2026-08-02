@@ -4,14 +4,16 @@
  * Emits graph structure as YAML-like text around free-form node content.
  * Never re-parses free-form content into a YAML AST (no type coercion).
  *
- * Rules (Product Spec §5.3 + dual-path tickets 3.9 / 3.10):
+ * Rules (Product Spec §5.3 + dual-path tickets 3.9 / 3.10 + hardening 4.1):
  * - Regular node → title: value (mapping leaf)
  * - Multi-line values → block under key with structural indent
+ * - Pre-structured multi-line bodies are left alone aside from structural pad
+ *   (blank lines and user interior indent preserved)
  * - Sequence leaf (yamlIsSequence): each non-empty content line → one `- ` item
  * - Sequence container: each non-empty child → one item (≡ leaf lines)
  * - Mapping container → title: + nested indented children
- * - Empty mapping → title: {}
- * - Empty sequence → title: []
+ * - Empty mapping → title: {} (outline remains visible)
+ * - Empty sequence → title: [] (outline remains visible)
  *
  * node.settings.yamlIsSequence swaps mapping ↔ sequence.
  * Indentation uses Head indentSize (significant whitespace).
