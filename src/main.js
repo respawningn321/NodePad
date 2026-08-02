@@ -57,6 +57,8 @@ import {
   setJsonLayout,
   toggleJsonIsArray,
   toggleYamlIsSequence,
+  setJsonIsArray,
+  setYamlIsSequence,
   setTitleType,
   setContentType,
   setContainerType,
@@ -323,6 +325,13 @@ async function init() {
     },
     onContainerType(nodeId, containerType) {
       if (setContainerType(nodeId, containerType) != null) renderAll();
+    },
+    // JSON / YAML always-visible structural selectors (3.11 / 3.12)
+    onJsonStructure(nodeId, isArray) {
+      if (setJsonIsArray(nodeId, isArray) != null) renderAll();
+    },
+    onYamlStructure(nodeId, isSequence) {
+      if (setYamlIsSequence(nodeId, isSequence) != null) renderAll();
     },
     onResizeStart(nodeId, e) {
       startNodeResize(nodeId, e);

@@ -194,9 +194,15 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   nodeEl.appendChild(header);
 
-  // ── Markdown type controls (non-Head, when active Head is Markdown) ──
-  if (!head && !isCollapsed && isActiveMarkdownDoc(project)) {
-    nodeEl.appendChild(buildMdTypeRow(node, isContainer));
+  // ── Per-document-type structure controls (non-Head, expanded) ──
+  if (!head && !isCollapsed) {
+    if (isActiveMarkdownDoc(project)) {
+      nodeEl.appendChild(buildMdTypeRow(node, isContainer));
+    } else if (isActiveJsonDoc(project)) {
+      nodeEl.appendChild(buildJsonStructureRow(node));
+    } else if (isActiveYamlDoc(project)) {
+      nodeEl.appendChild(buildYamlStructureRow(node));
+    }
   }
 
   // ── Title under header for Head (always visible, including collapsed) ──
@@ -526,9 +532,9 @@ function buildHeadStructurePanel(project, node) {
 
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'Right-click nodes: swap {} ↔ []';
+    stub.textContent = 'On nodes: Object {} / Array []';
     stub.title =
-      'JSON assembly uses node titles as keys and content as values. Right-click any node to toggle object {} vs array [].';
+      'JSON assembly uses node titles as keys and content as values. Use the Object/Array selector on each node (right-click still works).';
     panel.appendChild(stub);
   } else if (docType === 'yaml') {
     // Indent size for significant whitespace
@@ -564,9 +570,9 @@ function buildHeadStructurePanel(project, node) {
 
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'Right-click nodes: mapping ↔ sequence';
+    stub.textContent = 'On nodes: Mapping / Sequence';
     stub.title =
-      'YAML assembly uses titles as keys and content as values. Right-click any node to toggle mapping vs sequence.';
+      'YAML assembly uses titles as keys and content as values. Use the Mapping/Sequence selector on each node (right-click still works).';
     panel.appendChild(stub);
   } else if (docType === 'markdown') {
     const stub = document.createElement('div');
@@ -581,12 +587,109 @@ function buildHeadStructurePanel(project, node) {
   return panel;
 }
 
+/** Active Head document type, or null. */
+function activeDocType(project) {
+  if (!project?.activeHeadId) return null;
+  const head = project.nodes.find(n => n.id === project.activeHeadId);
+  if (!head) return null;
+  return normalizeDocumentType(head.documentType);
+}
+
 /** True when the active Head’s document type is Markdown. */
 function isActiveMarkdownDoc(project) {
-  if (!project?.activeHeadId) return false;
-  const head = project.nodes.find(n => n.id === project.activeHeadId);
-  if (!head) return false;
-  return normalizeDocumentType(head.documentType) === 'markdown';
+  return activeDocType(project) === 'markdown';
+}
+
+/** True when the active Head’s document type is JSON. */
+function isActiveJsonDoc(project) {
+  return activeDocType(project) === 'json';
+}
+
+/** True when the active Head’s document type is YAML. */
+function isActiveYamlDoc(project) {
+  return activeDocType(project) === 'yaml';
+}
+
+/**
+ * Always-visible Object vs Array selector (ticket 3.11).
+ * Source of truth: node.settings.jsonIsArray (same as dual-path assembly / right-click).
+ * @param {object} node
+ */
+function buildJsonStructureRow(node) {
+  const row = document.createElement('div');
+  row.className = 'node-md-type-row node-struct-type-row';
+  row.dataset.nodeId = node.id;
+  row.dataset.structKind = 'json';
+
+  row.addEventListener('mousedown', e => e.stopPropagation());
+  row.addEventListener('pointerdown', e => e.stopPropagation());
+  row.addEventListener('dblclick', e => e.stopPropagation());
+
+  const isArray = !!(node.settings && node.settings.jsonIsArray === true);
+  const mode = isArray ? 'array' : 'object';
+
+  const select = document.createElement('select');
+  select.className = 'node-md-type-select';
+  select.title =
+    'JSON structure: Object {} (title=key, content=value) or Array [] (each content line is an element)';
+  select.setAttribute('aria-label', 'JSON structure');
+  for (const [val, lab] of [
+    ['object', 'Object {}'],
+    ['array', 'Array []']
+  ]) {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = lab;
+    if (val === mode) o.selected = true;
+    select.appendChild(o);
+  }
+  select.addEventListener('change', e => {
+    e.stopPropagation();
+    cb('onJsonStructure', node.id, select.value === 'array');
+  });
+  row.appendChild(select);
+  return row;
+}
+
+/**
+ * Always-visible Mapping vs Sequence selector (ticket 3.12).
+ * Source of truth: node.settings.yamlIsSequence.
+ * @param {object} node
+ */
+function buildYamlStructureRow(node) {
+  const row = document.createElement('div');
+  row.className = 'node-md-type-row node-struct-type-row';
+  row.dataset.nodeId = node.id;
+  row.dataset.structKind = 'yaml';
+
+  row.addEventListener('mousedown', e => e.stopPropagation());
+  row.addEventListener('pointerdown', e => e.stopPropagation());
+  row.addEventListener('dblclick', e => e.stopPropagation());
+
+  const isSeq = !!(node.settings && node.settings.yamlIsSequence === true);
+  const mode = isSeq ? 'sequence' : 'mapping';
+
+  const select = document.createElement('select');
+  select.className = 'node-md-type-select';
+  select.title =
+    'YAML structure: Mapping (title=key, content=value) or Sequence (each content line is a list item)';
+  select.setAttribute('aria-label', 'YAML structure');
+  for (const [val, lab] of [
+    ['mapping', 'Mapping'],
+    ['sequence', 'Sequence']
+  ]) {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = lab;
+    if (val === mode) o.selected = true;
+    select.appendChild(o);
+  }
+  select.addEventListener('change', e => {
+    e.stopPropagation();
+    cb('onYamlStructure', node.id, select.value === 'sequence');
+  });
+  row.appendChild(select);
+  return row;
 }
 
 /**
