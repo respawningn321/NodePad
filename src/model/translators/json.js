@@ -2,13 +2,17 @@
  * JSON translator
  *
  * Emits graph structure as JSON-like text around free-form node content.
- * Never re-parses or “fixes” free-form content the user typed inside a node.
+ * Never re-parses or “fixes” free-form content the user typed inside a node
+ * (no type coercion / auto-quoting). Structural helpers may insert commas
+ * and brackets around free-form pieces.
  *
- * Rules (Product Spec §5.2):
+ * Rules (Product Spec §5.2 + dual-path tickets 3.7 / 3.8):
  * - Regular node → "title": value
  * - Container → "title": { …children… } (or [ … ] when jsonIsArray)
+ * - Array leaf (jsonIsArray): each non-empty content line is one element
+ * - Array container: each non-empty child is one element (≡ leaf lines)
  * - Assembler injects braces, commas, and indentation
- * - Empty container → "title": {} or "title": []
+ * - Empty container / empty leaf array → "title": {} or "title": []
  *
  * node.settings.jsonIsArray swaps object {} ↔ array [] (any node/container).
  *
@@ -34,6 +38,62 @@ export function jsonKey(title) {
 export function normalizeJsonLayout(layout) {
   const t = (layout || 'pretty').toString().toLowerCase().trim();
   return t === 'compact' ? 'compact' : 'pretty';
+}
+
+/**
+ * Non-empty trimmed lines of free-form text (blank lines dropped).
+ * Shared by array leaf dual-path and smart-comma value joining.
+ * @param {string|null|undefined} text
+ * @returns {string[]}
+ */
+export function splitNonEmptyLines(text) {
+  const lines = [];
+  for (const line of String(text ?? '').split('\n')) {
+    const t = line.trim();
+    if (t) lines.push(t);
+  }
+  return lines;
+}
+
+/**
+ * True when text already ends with a trailing comma (optional trailing space).
+ * @param {string|null|undefined} text
+ */
+export function endsWithComma(text) {
+  return /,\s*$/.test(String(text ?? ''));
+}
+
+/**
+ * Join free-form pieces with a comma separator, without doubling a comma the
+ * user already typed at the end of a piece. Does not strip intentional commas
+ * or rewrite commas inside a piece.
+ *
+ * @param {string[]} parts
+ * @param {string} [sep=', '] separator that starts with "," (e.g. ', ' or ',\n')
+ * @returns {string}
+ */
+export function joinSmartCommaParts(parts, sep = ', ') {
+  if (!parts || parts.length === 0) return '';
+  if (parts.length === 1) return String(parts[0]);
+
+  // sep is expected to begin with "," — gap without comma when previous ends with one
+  const withComma = sep;
+  const withoutComma = sep.replace(/^,\s*/, (m) => {
+    // Keep whitespace / newline portion after the comma
+    return sep.slice(m.length) || ' ';
+  });
+
+  let out = String(parts[0]);
+  for (let i = 1; i < parts.length; i++) {
+    const prev = parts[i - 1];
+    const gap = endsWithComma(prev) ? withoutComma : withComma;
+    // If previous already had trailing comma + space, avoid double spaces in gap
+    if (endsWithComma(prev)) {
+      out = out.replace(/,\s*$/, ',');
+    }
+    out += gap + String(parts[i]);
+  }
+  return out;
 }
 
 /**
@@ -102,7 +162,8 @@ function emitObjectEntries(nodes, depth, ctx, inline) {
 }
 
 /**
- * Emit array elements.
+ * Emit array elements from child nodes (container structured mode).
+ * Empty scalar children are skipped (no junk). Nested containers always emit.
  * @param {JsonAssemblyNode[]} nodes
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
@@ -110,23 +171,66 @@ function emitObjectEntries(nodes, depth, ctx, inline) {
  */
 function emitArrayElements(nodes, depth, ctx, inline) {
   if (!nodes || nodes.length === 0) return '';
-  const parts = [];
+  const pieces = [];
   for (const node of nodes) {
     if (!node) continue;
-    const value = emitValue(node, depth, ctx);
-    if (inline) {
-      parts.push(value);
+    if (isEmptyArrayElement(node)) continue;
+    pieces.push(emitValue(node, depth, ctx));
+  }
+  if (pieces.length === 0) return '';
+  return formatElementList(pieces, depth, ctx, inline);
+}
+
+/**
+ * Scalar child with no content and no nested structure → skip in arrays.
+ * @param {JsonAssemblyNode} node
+ */
+function isEmptyArrayElement(node) {
+  if (!node) return true;
+  if (node.isContainer) return false;
+  if (node.jsonIsArray) {
+    // Leaf array still emits [] even when empty — keep it
+    return false;
+  }
+  const content = node.content ?? '';
+  const kids = Array.isArray(node.children) ? node.children : [];
+  return content.trim() === '' && kids.length === 0;
+}
+
+/**
+ * Format already-emitted element strings as a comma-separated list
+ * (with pretty pad or compact inline spacing).
+ * @param {string[]} pieces
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
+ * @param {boolean} inline
+ */
+function formatElementList(pieces, depth, ctx, inline) {
+  if (!pieces || pieces.length === 0) return '';
+  if (inline || ctx.compact) {
+    return joinSmartCommaParts(pieces, ', ');
+  }
+  const pad = ctx.unit.repeat(depth);
+  const lines = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
+    const isLast = i === pieces.length - 1;
+    if (isLast) {
+      lines.push(`${pad}${piece}`);
+    } else if (endsWithComma(piece)) {
+      // Keep user comma; normalize trailing space before pad join
+      lines.push(`${pad}${String(piece).replace(/\s*$/, '')}`);
     } else {
-      const pad = ctx.unit.repeat(depth);
-      parts.push(`${pad}${value}`);
+      lines.push(`${pad}${piece},`);
     }
   }
-  return parts.join(inline ? ', ' : ',\n');
+  return lines.join('\n');
 }
 
 /**
  * Value side of a key:value (or array element).
- * Free-form content is left alone; only structural wrappers are added.
+ * Free-form content is left alone for typing; only structural wrappers / smart
+ * commas between pieces are added.
  *
  * @param {JsonAssemblyNode} node
  * @param {number} depth depth of the key line / element line
@@ -141,7 +245,7 @@ function emitValue(node, depth, ctx) {
   // Regular (non-container) node
   if (!isContainer) {
     if (isArray) {
-      return emitScalarArray(content, depth, ctx);
+      return emitLeafArray(content, depth, ctx);
     }
     // Scalar free-form value — content as-is (may be multi-line)
     return content;
@@ -152,22 +256,27 @@ function emitValue(node, depth, ctx) {
 }
 
 /**
- * Regular node with jsonIsArray: `"key": [ value ]` where value is free-form.
- * Compact → one line; pretty → multi-line when wrapping.
+ * Leaf array dual-path (ticket 3.7): each non-empty content line → one element.
+ * Isomorphic with container array children that hold the same element texts.
+ *
+ * pretty  → multi-line [ … ]
+ * compact → single line [ … ]
+ *
+ * @param {string} content
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
  */
-function emitScalarArray(content, depth, ctx) {
-  if (!content) return '[]';
+function emitLeafArray(content, depth, ctx) {
+  const elements = splitNonEmptyLines(content);
+  if (elements.length === 0) return '[]';
+
   if (ctx.compact) {
-    // One line for this array node; free-form body left as-is
-    return `[ ${content} ]`;
+    return `[ ${joinSmartCommaParts(elements, ', ')} ]`;
   }
-  const padInner = ctx.unit.repeat(depth + 1);
+
   const padClose = ctx.unit.repeat(depth);
-  if (!content.includes('\n')) {
-    return `[\n${padInner}${content}\n${padClose}]`;
-  }
-  // Multi-line free-form: wrap only; do not re-indent body lines
-  return `[\n${content}\n${padClose}]`;
+  const body = formatElementList(elements, depth + 1, ctx, /* inline */ false);
+  return `[\n${body}\n${padClose}]`;
 }
 
 /**
@@ -194,21 +303,30 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
     return `${open}${close}`;
   }
 
-  // Compact: one line per structural node
+  // Array container dual-path: children are elements; free-form content lines
+  // (if any) also contribute elements so mixed pre-structured + kids works.
+  if (asArray) {
+    return emitArrayContainer(content, kids, depth, ctx);
+  }
+
+  // Object container
   if (ctx.compact) {
     const parts = [];
     if (hasContent) parts.push(content);
     if (hasKids) {
-      const childBlock = asArray
-        ? emitArrayElements(kids, depth + 1, ctx, /* inline */ true)
-        : emitObjectEntries(kids, depth + 1, ctx, /* inline */ true);
+      const childBlock = emitObjectEntries(
+        kids,
+        depth + 1,
+        ctx,
+        /* inline */ true
+      );
       if (childBlock) parts.push(childBlock);
     }
     if (parts.length === 0) return `${open}${close}`;
     return `${open} ${parts.join(', ')} ${close}`;
   }
 
-  // Pretty: multi-line node with one child entry per line
+  // Pretty object
   const innerDepth = depth + 1;
   const padClose = ctx.unit.repeat(depth);
   const lines = [open];
@@ -220,12 +338,49 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
   }
 
   if (hasKids) {
-    const childBlock = asArray
-      ? emitArrayElements(kids, innerDepth, ctx, /* inline */ false)
-      : emitObjectEntries(kids, innerDepth, ctx, /* inline */ false);
+    const childBlock = emitObjectEntries(
+      kids,
+      innerDepth,
+      ctx,
+      /* inline */ false
+    );
     if (childBlock) lines.push(childBlock);
   }
 
   lines.push(padClose + close);
   return lines.join('\n');
+}
+
+/**
+ * Array container: content lines + child nodes → element list (≡ leaf path).
+ * @param {string} content
+ * @param {JsonAssemblyNode[]} kids
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
+ */
+function emitArrayContainer(content, kids, depth, ctx) {
+  const pieces = [];
+
+  // Free-form content lines become elements (same as leaf)
+  for (const line of splitNonEmptyLines(content)) {
+    pieces.push(line);
+  }
+
+  // Structured children
+  if (kids && kids.length > 0) {
+    for (const node of kids) {
+      if (!node || isEmptyArrayElement(node)) continue;
+      pieces.push(emitValue(node, depth + 1, ctx));
+    }
+  }
+
+  if (pieces.length === 0) return '[]';
+
+  if (ctx.compact) {
+    return `[ ${joinSmartCommaParts(pieces, ', ')} ]`;
+  }
+
+  const padClose = ctx.unit.repeat(depth);
+  const body = formatElementList(pieces, depth + 1, ctx, /* inline */ false);
+  return `[\n${body}\n${padClose}]`;
 }

@@ -50,22 +50,28 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 11 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator | **done** |
 | 12 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | **done** |
 | 13 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator | **done** |
-| 14 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings | open |
+| 14 | [issue-007.md](./document-assembly/issue-007.md) | 3.7 | JSON array dual-path (leaf ≡ container) | **done** |
+| 15 | [issue-008.md](./document-assembly/issue-008.md) | 3.8 | JSON object dual-path (title=key, content values) | open (**high**) |
+| 16 | [issue-009.md](./document-assembly/issue-009.md) | 3.9 | YAML sequence dual-path (leaf ≡ container) | open (**high**) |
+| 17 | [issue-010.md](./document-assembly/issue-010.md) | 3.10 | YAML mapping dual-path (title=key, content values) | open (**high**) |
+| 18 | [issue-011.md](./document-assembly/issue-011.md) | 3.11 | JSON always-visible structural selectors | open (**high**, after 3.7–3.8) |
+| 19 | [issue-012.md](./document-assembly/issue-012.md) | 3.12 | YAML always-visible structural selectors | open (**high**, after 3.9–3.10) |
+| 20 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific settings cleanup (chrome parity) | open (**required** for feature complete; after 3.11–3.12) |
 
 ### `hardening-polish` (Phase 4)
 
 | Order | File | Legacy | Title | Status |
 |------:|------|--------|-------|--------|
-| 15 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured | open |
-| 16 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | open |
-| 17 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | open |
-| 18 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | open |
-| 19 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
-| 20 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
-| 21 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
-| 22 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | open |
-| 23 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (Phase 4 timing) |
-| 24 | [issue-010.md](./hardening-polish/issue-010.md) | 4.10 | GitHub README + project definition pack | open (**LAST** — blocked by all other tickets) |
+| 21 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured | open |
+| 22 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | open |
+| 23 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | open |
+| 24 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | open |
+| 25 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
+| 26 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
+| 27 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
+| 28 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | open |
+| 29 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (Phase 4 timing) |
+| 30 | [issue-010.md](./hardening-polish/issue-010.md) | 4.10 | GitHub README + project definition pack | open (**LAST** — blocked by all other tickets) |
 
 ---
 
