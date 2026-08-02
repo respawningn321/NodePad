@@ -1,8 +1,7 @@
 ---
 title: "Markdown translator + heading/list/blockquote actions"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "3.4"
 phase: 3
 depends_on:
@@ -32,10 +31,10 @@ issue: 4
 
 ## Acceptance criteria (from v0.1 AC §4)
 
-- [ ] Markdown translator treats container titles as headings or list items; children nest.
-- [ ] Quick actions for heading level, list type, blockquote under Markdown.
-- [ ] Regular nodes emit content as-is.
-- [ ] Free-form content is never rewritten by the assembler.
+- [x] Markdown translator treats container titles as headings or list items; children nest.
+- [x] Quick actions for heading level, list type, blockquote under Markdown.
+- [x] Regular nodes emit content as-is.
+- [x] Free-form content is never rewritten by the assembler.
 
 ## Files expected to be touched
 
@@ -55,3 +54,11 @@ issue: 4
 ## Done when
 
 Markdown Heads produce sensible nested markdown from containers/nodes, with heading/list/blockquote controls.
+
+## Completion notes
+
+- `src/model/translators/markdown.js` — heading / list / blockquote emission; free-form content left alone.
+- Assembler dispatches `translateMarkdown` when Head `documentType` is markdown/md; `buildAssemblyItems` carries `mdHeadingLevel`, `mdListType`, `mdBlockquote`.
+- Context menu under Markdown Head: cycle heading H1–H6, cycle list none→ul→ol, toggle blockquote.
+- State mutators: `cycleMdHeadingLevel`, `cycleMdListType`, `toggleMdBlockquote` (+ getters/setters).
+- Verify: `node scripts/verify-assembly-3.4.mjs`.

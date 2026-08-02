@@ -532,7 +532,10 @@ function buildHeadStructurePanel(project, node) {
   } else if (docType === 'markdown') {
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'Markdown structure via graph (translator)';
+    stub.textContent =
+      'Right-click nodes: heading level · list type · blockquote';
+    stub.title =
+      'Markdown assembly: containers use titles as headings or list items; regular nodes emit content as-is. Right-click any node under this Head for structure actions.';
     panel.appendChild(stub);
   }
 

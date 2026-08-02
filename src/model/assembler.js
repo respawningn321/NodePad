@@ -13,6 +13,11 @@ import { getHierarchyDepth, getChildIds, getNode } from './hierarchy.js';
 import { translatePlain } from './translators/plain.js';
 import { translateJson } from './translators/json.js';
 import { translateYaml } from './translators/yaml.js';
+import {
+  translateMarkdown,
+  normalizeMdHeadingLevel,
+  normalizeMdListType
+} from './translators/markdown.js';
 
 // Re-export indent helpers for callers that already import from assembler
 export { indentText, firstLineIndent } from './translators/plain.js';
@@ -308,6 +313,9 @@ export function buildAssemblyItems(project, orderedIds) {
       indentDepth: getNodeIndentDepth(project, id),
       jsonIsArray: settings.jsonIsArray === true,
       yamlIsSequence: settings.yamlIsSequence === true,
+      mdHeadingLevel: normalizeMdHeadingLevel(settings.mdHeadingLevel),
+      mdListType: normalizeMdListType(settings.mdListType),
+      mdBlockquote: settings.mdBlockquote === true,
       parentId: node.parentId || null
     });
   }
@@ -347,7 +355,7 @@ export function buildAssemblyTree(project, orderedIds) {
  * - plain (3.1 + 3.6)
  * - json (3.2)
  * - yaml (3.3)
- * Markdown falls back to plain until ticket 3.4.
+ * - markdown (3.4)
  */
 export function assemble(project) {
   const reachable = getReachableNodes(project);
@@ -379,6 +387,10 @@ export function assemble(project) {
     indentSize: headSettings.indentSize
   };
 
+  const markdownOptions = {
+    indentSize: headSettings.indentSize
+  };
+
   switch (docType) {
     case 'plain': {
       const items = buildAssemblyItems(project, order);
@@ -398,11 +410,10 @@ export function assemble(project) {
       return translateYaml(tree, yamlOptions);
     }
 
-    // TODO 3.4 — Markdown translator (translators/markdown.js)
     case 'markdown': {
-      const items = buildAssemblyItems(project, order);
-      if (items.length === 0) return '';
-      return translatePlain(items, plainOptions);
+      const tree = buildAssemblyTree(project, order);
+      if (tree.length === 0) return '';
+      return translateMarkdown(tree, markdownOptions);
     }
 
     default: {

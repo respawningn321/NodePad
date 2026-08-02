@@ -39,6 +39,10 @@ import {
   DEFAULT_INDENT_SIZE
 } from './model/assembler.js';
 import {
+  normalizeMdHeadingLevel,
+  normalizeMdListType
+} from './model/translators/markdown.js';
+import {
   pushNodesForExpand,
   reverseExpandPushes,
   measureNodeHeightFromDom
@@ -1193,6 +1197,163 @@ export function getYamlIsSequence(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node || !node.settings) return false;
   return node.settings.yamlIsSequence === true;
+}
+
+/**
+ * Cycle Markdown heading level H1→…→H6→H1 on a node (ticket 3.4).
+ * Clears list mode so the node emits as a heading.
+ * @param {string} nodeId
+ * @returns {number|null} new level 1–6, or null if node missing
+ */
+export function cycleMdHeadingLevel(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  const cur = normalizeMdHeadingLevel(settings.mdHeadingLevel);
+  const next = cur != null && cur < 6 ? cur + 1 : 1;
+  pushUndo();
+  settings.mdHeadingLevel = next;
+  // Heading mode wins — drop list type
+  delete settings.mdListType;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * Set Markdown heading level explicitly (1–6). Clears list mode.
+ * @param {string} nodeId
+ * @param {number} level
+ * @returns {number|null}
+ */
+export function setMdHeadingLevel(nodeId, level) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const next = normalizeMdHeadingLevel(level);
+  if (next == null) return null;
+  const settings = ensureNodeSettings(node);
+  if (
+    settings.mdHeadingLevel === next &&
+    settings.mdListType == null
+  ) {
+    return next;
+  }
+  pushUndo();
+  settings.mdHeadingLevel = next;
+  delete settings.mdListType;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {number|null} stored level, or null if unset
+ */
+export function getMdHeadingLevel(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.settings) return null;
+  return normalizeMdHeadingLevel(node.settings.mdHeadingLevel);
+}
+
+/**
+ * Cycle Markdown list type: none → ul → ol → none (ticket 3.4).
+ * @param {string} nodeId
+ * @returns {'ul'|'ol'|null|undefined} new type; null means heading mode;
+ *   undefined if node missing
+ */
+export function cycleMdListType(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return undefined;
+  const settings = ensureNodeSettings(node);
+  const cur = normalizeMdListType(settings.mdListType);
+  let next;
+  if (cur === 'ul') next = 'ol';
+  else if (cur === 'ol') next = null;
+  else next = 'ul';
+  pushUndo();
+  if (next == null) {
+    delete settings.mdListType;
+  } else {
+    settings.mdListType = next;
+  }
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * Set Markdown list type: 'ul' | 'ol' | null (null = heading mode).
+ * @param {string} nodeId
+ * @param {'ul'|'ol'|null|string} listType
+ * @returns {'ul'|'ol'|null}
+ */
+export function setMdListType(nodeId, listType) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  // null / '' clears list mode; unknown strings also clear (same as normalize)
+  const resolved =
+    listType == null || listType === ''
+      ? null
+      : normalizeMdListType(listType);
+
+  const settings = ensureNodeSettings(node);
+  const cur = normalizeMdListType(settings.mdListType);
+  if (cur === resolved) return resolved;
+  pushUndo();
+  if (resolved == null) delete settings.mdListType;
+  else settings.mdListType = resolved;
+  scheduleAutosave();
+  return resolved;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {'ul'|'ol'|null}
+ */
+export function getMdListType(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.settings) return null;
+  return normalizeMdListType(node.settings.mdListType);
+}
+
+/**
+ * Toggle Markdown blockquote flag on a node (ticket 3.4).
+ * @param {string} nodeId
+ * @returns {boolean|null}
+ */
+export function toggleMdBlockquote(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  pushUndo();
+  settings.mdBlockquote = settings.mdBlockquote !== true;
+  scheduleAutosave();
+  return settings.mdBlockquote === true;
+}
+
+/**
+ * @param {string} nodeId
+ * @param {boolean} enabled
+ * @returns {boolean|null}
+ */
+export function setMdBlockquote(nodeId, enabled) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  const next = enabled === true;
+  if (settings.mdBlockquote === next) return next;
+  pushUndo();
+  settings.mdBlockquote = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {boolean}
+ */
+export function getMdBlockquote(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.settings) return false;
+  return node.settings.mdBlockquote === true;
 }
 
 /** Store measured height after render */
