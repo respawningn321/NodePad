@@ -269,6 +269,10 @@ async function init() {
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
           codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
           activeDocumentType: getDocumentType(project.activeHeadId),
+          // Head's own type for residual spacing (plain only); not active type
+          headDocumentType: isHeadNode(project, nodeId)
+            ? getDocumentType(nodeId)
+            : null,
           jsonIsArray: getJsonIsArray(nodeId),
           yamlIsSequence: getYamlIsSequence(nodeId),
           selectionCount: ids.length,
@@ -292,9 +296,11 @@ async function init() {
         const settings = getHeadAssemblySettings(nodeId);
         window._showHeadSettings(e.clientX, e.clientY, {
           headId: nodeId,
+          documentType: getDocumentType(nodeId),
           spacing: settings.codeSpacing,
           indentSize: settings.indentSize,
-          plainIndentHelp: settings.plainIndentHelp
+          plainIndentHelp: settings.plainIndentHelp,
+          jsonLayout: settings.jsonLayout
         });
       }
     },
@@ -467,11 +473,18 @@ async function init() {
     },
     onCodeSpacing(mode, headId = null) {
       setCodeSpacing(mode, headId);
-      updateCodeView(getState());
+      renderAll();
     },
     onIndentSize(size, headId = null) {
       setIndentSize(size, headId);
-      updateCodeView(getState());
+      renderAll();
+    },
+    // Gear residual settings (value, headId) — mirrors set* APIs
+    onPlainIndentHelp(enabled, headId = null) {
+      if (setPlainIndentHelp(enabled === true, headId) != null) renderAll();
+    },
+    onJsonLayout(layout, headId = null) {
+      if (setJsonLayout(layout, headId) != null) renderAll();
     },
     onConnectSelection() {
       const ids = window._contextSelectedIds || getSelectedIds();

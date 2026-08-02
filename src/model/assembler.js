@@ -232,6 +232,61 @@ export function normalizeDocumentType(documentType) {
 }
 
 /**
+ * Residual Head-level controls relevant to a document type (ticket 3.5).
+ * High-frequency structure (JSON object/array, YAML mapping/sequence,
+ * Markdown title/content/container types) lives on always-visible node
+ * selectors — never returned here. Use this to filter gear / menus so
+ * only type-relevant residual settings appear.
+ *
+ * @param {unknown} documentType
+ * @returns {{
+ *   spacing: boolean,
+ *   plainIndentHelp: boolean,
+ *   indentSize: boolean,
+ *   jsonLayout: boolean,
+ *   structureOnNodesOnly: boolean
+ * }}
+ */
+export function residualHeadControls(documentType) {
+  const t = normalizeDocumentType(documentType);
+  if (t === 'json') {
+    return {
+      spacing: false,
+      plainIndentHelp: false,
+      indentSize: true,
+      jsonLayout: true,
+      structureOnNodesOnly: false
+    };
+  }
+  if (t === 'yaml') {
+    return {
+      spacing: false,
+      plainIndentHelp: false,
+      indentSize: true,
+      jsonLayout: false,
+      structureOnNodesOnly: false
+    };
+  }
+  if (t === 'markdown') {
+    return {
+      spacing: false,
+      plainIndentHelp: false,
+      indentSize: false,
+      jsonLayout: false,
+      structureOnNodesOnly: true
+    };
+  }
+  // plain (default)
+  return {
+    spacing: true,
+    plainIndentHelp: true,
+    indentSize: true,
+    jsonLayout: false,
+    structureOnNodesOnly: false
+  };
+}
+
+/**
  * Resolve plain-structure settings for a Head.
  * Prefers Head.settings; migrates project.codeSpacing as fallback.
  *

@@ -2,6 +2,8 @@
  * UI — sidebar, top tabs, chrome, context menus, HEAD settings
  */
 
+import { residualHeadControls } from '../model/assembler.js';
+
 /** Initialize the UI chrome. Returns helpers for name updates etc. */
 export function initUI(handlers) {
   const {
@@ -17,6 +19,8 @@ export function initUI(handlers) {
     onCreateHeadAt,
     onCodeSpacing,
     onIndentSize,
+    onPlainIndentHelp,
+    onJsonLayout,
     onConnectSelection,
     onConnectSelectionOrder,
     onConnectSpatial,
@@ -334,15 +338,24 @@ export function initUI(handlers) {
 
   document.body.appendChild(ctxMenu);
 
-  // ── HEAD settings popover (gear) ──
+  // ── HEAD settings popover (gear) — residual controls only, type-filtered (3.5) ──
+  // High-frequency structure (object/array, mapping/sequence, MD types) is on-node.
   const headMenu = document.createElement('div');
   headMenu.className = 'context-menu node-settings-menu';
   headMenu.id = 'head-settings-menu';
 
-  const headTitle = document.createElement('div');
-  headTitle.className = 'context-menu-label';
-  headTitle.textContent = 'Code View spacing';
-  headMenu.appendChild(headTitle);
+  const headMenuHeading = document.createElement('div');
+  headMenuHeading.className = 'context-menu-label';
+  headMenuHeading.id = 'head-menu-heading';
+  headMenuHeading.textContent = 'Head settings';
+  headMenu.appendChild(headMenuHeading);
+
+  // Spacing (plain)
+  const headSpacingTitle = document.createElement('div');
+  headSpacingTitle.className = 'context-menu-label';
+  headSpacingTitle.id = 'head-spacing-title';
+  headSpacingTitle.textContent = 'Code View spacing';
+  headMenu.appendChild(headSpacingTitle);
 
   const headSingle = document.createElement('div');
   headSingle.className = 'context-menu-item';
@@ -366,8 +379,56 @@ export function initUI(handlers) {
   });
   headMenu.appendChild(headDouble);
 
+  // First-line indent help (plain)
+  const headIndentHelpItem = document.createElement('div');
+  headIndentHelpItem.className = 'context-menu-item';
+  headIndentHelpItem.id = 'head-plain-indent-help';
+  headIndentHelpItem.textContent = 'First-line indent';
+  headIndentHelpItem.title =
+    'When on, apply Word-style first-line indent only (never reformats content)';
+  headIndentHelpItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onPlainIndentHelp) {
+      const currentlyOn = headIndentHelpItem.dataset.enabled === '1';
+      onPlainIndentHelp(!currentlyOn, settingsHeadId);
+    }
+  });
+  headMenu.appendChild(headIndentHelpItem);
+
+  // JSON layout (pretty / compact)
+  const headLayoutTitle = document.createElement('div');
+  headLayoutTitle.className = 'context-menu-label';
+  headLayoutTitle.id = 'head-layout-title';
+  headLayoutTitle.textContent = 'JSON layout';
+  headMenu.appendChild(headLayoutTitle);
+
+  const headLayoutPretty = document.createElement('div');
+  headLayoutPretty.className = 'context-menu-item';
+  headLayoutPretty.id = 'head-layout-pretty';
+  headLayoutPretty.textContent = 'Pretty';
+  headLayoutPretty.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onJsonLayout) onJsonLayout('pretty', settingsHeadId);
+  });
+  headMenu.appendChild(headLayoutPretty);
+
+  const headLayoutCompact = document.createElement('div');
+  headLayoutCompact.className = 'context-menu-item';
+  headLayoutCompact.id = 'head-layout-compact';
+  headLayoutCompact.textContent = 'Compact';
+  headLayoutCompact.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onJsonLayout) onJsonLayout('compact', settingsHeadId);
+  });
+  headMenu.appendChild(headLayoutCompact);
+
+  // Indent size (plain / json / yaml)
   const indentTitle = document.createElement('div');
   indentTitle.className = 'context-menu-label';
+  indentTitle.id = 'head-indent-title';
   indentTitle.textContent = 'Indent size';
   indentTitle.style.marginTop = '6px';
   headMenu.appendChild(indentTitle);
@@ -390,6 +451,19 @@ export function initUI(handlers) {
     headMenu.appendChild(item);
     headIndentItems.push(item);
   }
+
+  // Markdown / structure-on-nodes note (no residual Head flags)
+  const headStructureNote = document.createElement('div');
+  headStructureNote.className = 'context-menu-label';
+  headStructureNote.id = 'head-structure-note';
+  headStructureNote.style.fontStyle = 'italic';
+  headStructureNote.style.opacity = '0.85';
+  headStructureNote.style.maxWidth = '220px';
+  headStructureNote.style.whiteSpace = 'normal';
+  headStructureNote.style.lineHeight = '1.35';
+  headStructureNote.textContent =
+    'Structure is set on each node (title / content / list types).';
+  headMenu.appendChild(headStructureNote);
 
   document.body.appendChild(headMenu);
 
@@ -464,6 +538,57 @@ export function initUI(handlers) {
     }
   }
 
+  function markJsonLayoutActive(layout) {
+    const compact = layout === 'compact';
+    headLayoutPretty.classList.toggle('checked', !compact);
+    headLayoutCompact.classList.toggle('checked', compact);
+    headLayoutPretty.textContent = !compact ? '✓ Pretty' : 'Pretty';
+    headLayoutCompact.textContent = compact ? '✓ Compact' : 'Compact';
+  }
+
+  function markPlainIndentHelpActive(enabled) {
+    const on = !!enabled;
+    headIndentHelpItem.dataset.enabled = on ? '1' : '';
+    headIndentHelpItem.classList.toggle('checked', on);
+    headIndentHelpItem.textContent = on
+      ? '✓ First-line indent'
+      : 'First-line indent';
+  }
+
+  /**
+   * Show only residual Head controls relevant to the document type (3.5).
+   * @param {ReturnType<typeof residualHeadControls>} residual
+   */
+  function applyHeadMenuVisibility(residual) {
+    const show = (el, on) => {
+      if (el) el.style.display = on ? 'block' : 'none';
+    };
+    show(headSpacingTitle, residual.spacing);
+    show(headSingle, residual.spacing);
+    show(headDouble, residual.spacing);
+    show(headIndentHelpItem, residual.plainIndentHelp);
+    show(headLayoutTitle, residual.jsonLayout);
+    show(headLayoutPretty, residual.jsonLayout);
+    show(headLayoutCompact, residual.jsonLayout);
+    show(indentTitle, residual.indentSize);
+    for (const item of headIndentItems) show(item, residual.indentSize);
+    show(headStructureNote, residual.structureOnNodesOnly);
+
+    if (residual.structureOnNodesOnly) {
+      headMenuHeading.textContent = 'Markdown';
+      headStructureNote.textContent =
+        'Structure is set on each node (title / content / list types).';
+    } else if (residual.jsonLayout) {
+      headMenuHeading.textContent = 'JSON Head settings';
+    } else if (residual.spacing) {
+      headMenuHeading.textContent = 'Plain Head settings';
+    } else if (residual.indentSize && !residual.spacing) {
+      headMenuHeading.textContent = 'YAML Head settings';
+    } else {
+      headMenuHeading.textContent = 'Head settings';
+    }
+  }
+
   window._showContextMenu = (x, y, nodeId, options = {}) => {
     canvasMenu.style.display = 'none';
     headMenu.style.display = 'none';
@@ -524,28 +649,30 @@ export function initUI(handlers) {
         'When on, this container contributes indentation in Code View (assembly)';
     }
 
-    // JSON {} ↔ [] quick action (any node under a JSON Head)
+    // JSON {} ↔ [] secondary path (primary: on-node Object/Array selector, 3.11)
     const jsonArrayItem = ctxMenu.querySelector('#ctx-json-array');
     const activeDocType = (options.activeDocumentType || 'plain')
       .toString()
       .toLowerCase();
     if (jsonArrayItem) {
-      const showJson = count === 1 && activeDocType === 'json';
+      const showJson =
+        count === 1 && activeDocType === 'json' && !options.isHead;
       jsonArrayItem.style.display = showJson ? 'block' : 'none';
       const isArr = !!options.jsonIsArray;
       jsonArrayItem.textContent = isArr
         ? 'Swap to object {}'
         : 'Swap to array []';
       jsonArrayItem.title =
-        'Toggle this node between JSON object {} and array [] (node.settings.jsonIsArray)';
+        'Secondary: same as the Object/Array selector on the node (node.settings.jsonIsArray)';
       jsonArrayItem.classList.toggle('checked', isArr);
     }
 
-    // YAML mapping ↔ sequence quick action (any node under a YAML Head)
+    // YAML mapping ↔ sequence secondary path (primary: on-node selector, 3.12)
     const yamlSeqItem = ctxMenu.querySelector('#ctx-yaml-sequence');
     if (yamlSeqItem) {
       const showYaml =
         count === 1 &&
+        !options.isHead &&
         (activeDocType === 'yaml' || activeDocType === 'yml');
       yamlSeqItem.style.display = showYaml ? 'block' : 'none';
       const isSeq = !!options.yamlIsSequence;
@@ -553,7 +680,7 @@ export function initUI(handlers) {
         ? 'Swap to mapping'
         : 'Swap to sequence';
       yamlSeqItem.title =
-        'Toggle this node between YAML mapping and sequence (node.settings.yamlIsSequence)';
+        'Secondary: same as the Mapping/Sequence selector on the node (node.settings.yamlIsSequence)';
       yamlSeqItem.classList.toggle('checked', isSeq);
     }
 
@@ -636,7 +763,11 @@ export function initUI(handlers) {
           : 'Delete this node';
     }
 
-    const showSpacing = !!options.isHead && count === 1;
+    // Head residual spacing only for Plain Heads (also on Head chrome / gear)
+    const headDocType = options.headDocumentType || options.documentType || 'plain';
+    const headResidual = residualHeadControls(headDocType);
+    const showSpacing =
+      !!options.isHead && count === 1 && headResidual.spacing;
     spacingSep.style.display = showSpacing ? 'block' : 'none';
     spacingLabel.style.display = showSpacing ? 'block' : 'none';
     singleItem.style.display = showSpacing ? 'block' : 'none';
@@ -647,10 +778,18 @@ export function initUI(handlers) {
   };
 
   /**
-   * Head gear menu: spacing + indent size for that Head’s assembly settings.
+   * Head gear menu: residual type-filtered assembly settings (3.5).
+   * Structure flags (object/array, mapping/sequence, MD types) are on-node.
    * @param {number} clientX
    * @param {number} clientY
-   * @param {{ spacing?: string, indentSize?: number, headId?: string }|string} [opts]
+   * @param {{
+   *   spacing?: string,
+   *   indentSize?: number,
+   *   headId?: string,
+   *   documentType?: string,
+   *   plainIndentHelp?: boolean,
+   *   jsonLayout?: string
+   * }|string} [opts]
    *        string form is legacy spacing-only call
    */
   window._showHeadSettings = (clientX, clientY, opts = 'double') => {
@@ -658,6 +797,9 @@ export function initUI(handlers) {
     canvasMenu.style.display = 'none';
     let spacing = 'double';
     let indentSize = 2;
+    let documentType = 'plain';
+    let plainIndentHelp = false;
+    let jsonLayout = 'pretty';
     if (typeof opts === 'string') {
       spacing = opts;
     } else if (opts && typeof opts === 'object') {
@@ -667,9 +809,19 @@ export function initUI(handlers) {
           ? Math.floor(opts.indentSize)
           : 2;
       settingsHeadId = opts.headId || settingsHeadId;
+      documentType = opts.documentType || 'plain';
+      plainIndentHelp = opts.plainIndentHelp === true;
+      jsonLayout =
+        String(opts.jsonLayout || '').toLowerCase() === 'compact'
+          ? 'compact'
+          : 'pretty';
     }
-    markSpacingActive(spacing);
-    markIndentActive(indentSize);
+    const residual = residualHeadControls(documentType);
+    applyHeadMenuVisibility(residual);
+    if (residual.spacing) markSpacingActive(spacing);
+    if (residual.plainIndentHelp) markPlainIndentHelpActive(plainIndentHelp);
+    if (residual.jsonLayout) markJsonLayoutActive(jsonLayout);
+    if (residual.indentSize) markIndentActive(indentSize);
     placeMenu(headMenu, clientX, clientY);
   };
 

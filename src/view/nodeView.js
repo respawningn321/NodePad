@@ -149,11 +149,13 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     }
     header.appendChild(badge);
 
-    // Settings gear for Head structure settings (spacing / indent size)
+    // Settings gear: residual Head settings (type-filtered; 3.5). Primary
+    // structure lives on-node / in Head chrome when expanded.
     const gear = document.createElement('button');
     gear.type = 'button';
     gear.className = 'node-settings-btn';
-    gear.title = 'Head settings (spacing & indent)';
+    gear.title =
+      'Residual Head settings for this document type (structure is on-node)';
     gear.textContent = '⚙';
     gear.addEventListener('mousedown', (e) => e.stopPropagation());
     gear.addEventListener('click', (e) => {
@@ -341,9 +343,10 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 }
 
 /**
- * Head inline chrome: document type picker + settings for the current type.
+ * Head inline chrome: document type picker + residual settings for the type (3.5/3.6).
  * Plain: spacing, first-line indent help, indent size.
- * Other types: minimal stub until their translator tickets.
+ * JSON: layout + indent. YAML: indent. Markdown: structure-on-nodes note.
+ * High-frequency structure (object/array, mapping/sequence, MD types) is on-node.
  */
 function buildHeadStructurePanel(project, node) {
   const panel = document.createElement('div');
@@ -532,9 +535,9 @@ function buildHeadStructurePanel(project, node) {
 
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'On nodes: Object {} / Array []';
+    stub.textContent = 'Structure: Object {} / Array [] on each node';
     stub.title =
-      'JSON assembly uses node titles as keys and content as values. Use the Object/Array selector on each node (right-click still works).';
+      'JSON structure is chosen with the always-visible selector on each node (right-click is secondary). Layout & indent are residual Head settings above.';
     panel.appendChild(stub);
   } else if (docType === 'yaml') {
     // Indent size for significant whitespace
@@ -570,17 +573,17 @@ function buildHeadStructurePanel(project, node) {
 
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'On nodes: Mapping / Sequence';
+    stub.textContent = 'Structure: Mapping / Sequence on each node';
     stub.title =
-      'YAML assembly uses titles as keys and content as values. Use the Mapping/Sequence selector on each node (right-click still works).';
+      'YAML structure is chosen with the always-visible selector on each node (right-click is secondary). Indent is the residual Head setting above.';
     panel.appendChild(stub);
   } else if (docType === 'markdown') {
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
     stub.textContent =
-      'Leaves: title + content type · Containers: list type for children';
+      'Structure: title / content / list types on each node';
     stub.title =
-      'Leaf ul/ol splits content lines. Container ul/ol treats each child as a list item (nestable). Both paths emit the same Markdown.';
+      'No residual Head structure flags — use the always-visible selectors on nodes. Leaf ul/ol splits content lines; container ul/ol treats each child as a list item.';
     panel.appendChild(stub);
   }
 

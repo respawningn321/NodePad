@@ -772,6 +772,9 @@ function onContextClick(e) {
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
         codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
         activeDocumentType: getDocumentType(project.activeHeadId),
+        headDocumentType: isHeadNode(project, nodeId)
+          ? getDocumentType(nodeId)
+          : null,
         jsonIsArray: getJsonIsArray(nodeId),
         yamlIsSequence: getYamlIsSequence(nodeId),
         selectionCount: ids.length,
