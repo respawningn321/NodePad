@@ -7,10 +7,12 @@
  * and brackets around free-form pieces.
  *
  * Rules (Product Spec §5.2 + dual-path tickets 3.7 / 3.8):
- * - Regular node → "title": value
+ * - Regular node → "title": value (object leaf dual-path)
+ * - Multi-line object values: smart commas between non-empty lines
  * - Container → "title": { …children… } (or [ … ] when jsonIsArray)
  * - Array leaf (jsonIsArray): each non-empty content line is one element
  * - Array container: each non-empty child is one element (≡ leaf lines)
+ * - Object container children (title=key) ≡ flat leaf entries of same keys/values
  * - Assembler injects braces, commas, and indentation
  * - Empty container / empty leaf array → "title": {} or "title": []
  *
@@ -97,6 +99,34 @@ export function joinSmartCommaParts(parts, sep = ', ') {
 }
 
 /**
+ * Insert commas between non-empty lines of multi-line free-form value text.
+ * Blank lines and interior commas are preserved; trailing commas already on a
+ * line are not doubled. Single-line (or empty) input is returned unchanged.
+ *
+ * @param {string|null|undefined} content
+ * @returns {string}
+ */
+export function applySmartCommasToLines(content) {
+  const raw = String(content ?? '');
+  if (!raw.includes('\n')) return raw;
+
+  const lines = raw.split('\n');
+  const nonEmptyIdx = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim()) nonEmptyIdx.push(i);
+  }
+  if (nonEmptyIdx.length <= 1) return raw;
+
+  for (let k = 0; k < nonEmptyIdx.length - 1; k++) {
+    const i = nonEmptyIdx[k];
+    if (!endsWithComma(lines[i])) {
+      lines[i] = lines[i].replace(/\s*$/, '') + ',';
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
  * @typedef {object} JsonAssemblyNode
  * @property {string} id
  * @property {string} [title]
@@ -149,6 +179,7 @@ function emitObjectEntries(nodes, depth, ctx, inline) {
   const parts = [];
   for (const node of nodes) {
     if (!node) continue;
+    if (isJunkObjectEntry(node)) continue;
     const key = jsonKey(node.title);
     const value = emitValue(node, depth, ctx);
     if (inline) {
@@ -159,6 +190,20 @@ function emitObjectEntries(nodes, depth, ctx, inline) {
     }
   }
   return parts.join(inline ? ', ' : ',\n');
+}
+
+/**
+ * Skip empty title + empty content scalars (no structure) — no junk keys.
+ * @param {JsonAssemblyNode} node
+ */
+function isJunkObjectEntry(node) {
+  if (!node) return true;
+  if (node.isContainer) return false;
+  if (node.jsonIsArray) return false;
+  const title = String(node.title ?? '').trim();
+  const content = String(node.content ?? '').trim();
+  const kids = Array.isArray(node.children) ? node.children : [];
+  return title === '' && content === '' && kids.length === 0;
 }
 
 /**
@@ -247,12 +292,35 @@ function emitValue(node, depth, ctx) {
     if (isArray) {
       return emitLeafArray(content, depth, ctx);
     }
-    // Scalar free-form value — content as-is (may be multi-line)
-    return content;
+    // Object leaf dual-path (3.8): title=key already applied; content = value
+    // with smart commas between multi-line pieces.
+    return emitScalarValue(content, ctx);
   }
 
   // Container: object or array wrap around content + children
   return emitBracketBlock(content, kids, depth, ctx, isArray);
+}
+
+/**
+ * Object leaf / scalar value region (ticket 3.8).
+ * - Single-line: preserved exactly (no trim, no rewrite).
+ * - Multi-line pretty: smart commas between non-empty lines; blanks kept.
+ * - Multi-line compact: non-empty lines joined with smart commas on one line.
+ *
+ * @param {string} content
+ * @param {{ unit: string, compact: boolean }} ctx
+ */
+function emitScalarValue(content, ctx) {
+  const raw = content ?? '';
+  if (!raw.includes('\n')) return raw;
+
+  if (ctx.compact) {
+    const parts = splitNonEmptyLines(raw);
+    if (parts.length === 0) return '';
+    return joinSmartCommaParts(parts, ', ');
+  }
+
+  return applySmartCommasToLines(raw);
 }
 
 /**
@@ -309,10 +377,13 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
     return emitArrayContainer(content, kids, depth, ctx);
   }
 
-  // Object container
+  // Object container — free-form content gets smart commas (same as leaf values)
   if (ctx.compact) {
     const parts = [];
-    if (hasContent) parts.push(content);
+    if (hasContent) {
+      const folded = emitScalarValue(content, ctx);
+      if (folded) parts.push(folded);
+    }
     if (hasKids) {
       const childBlock = emitObjectEntries(
         kids,
@@ -332,7 +403,8 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
   const lines = [open];
 
   if (hasContent) {
-    for (const line of content.split('\n')) {
+    const smart = applySmartCommasToLines(content);
+    for (const line of smart.split('\n')) {
       lines.push(line);
     }
   }

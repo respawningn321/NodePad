@@ -223,21 +223,41 @@ function node(id, opts = {}) {
 
 // ── 7. Free-form content never re-parsed ───────────────
 {
-  const weird = '{ "pre": true }\n// keep me';
+  // Multi-line values may get smart commas between lines (ticket 3.8);
+  // pieces themselves must not be type-coerced or AST-rewritten.
+  const line1 = '{ "pre": true }';
+  const line2 = '// keep me';
   const p = baseProject({
     nodes: [
       node('h1', { isHead: true, documentType: 'json' }),
       node('a', {
         title: 'blob',
-        content: weird,
+        content: `${line1}\n${line2}`,
         position: { x: 0, y: 10 }
       })
     ],
     edges: [{ id: 'e1', source: 'h1', target: 'a' }]
   });
   const out = assemble(p);
-  assert(out.includes(weird), 'Free-form content appears unaltered');
+  assert(out.includes(line1), 'Free-form line 1 appears unaltered');
+  assert(out.includes(line2), 'Free-form line 2 appears unaltered');
   assert(out.includes('"blob":'), 'Still wrapped with key');
+  // Single-line free-form must be byte-for-byte (no rewrite)
+  const p2 = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'json' }),
+      node('a', {
+        title: 'one',
+        content: '{ "pre": true } // keep',
+        position: { x: 0, y: 10 }
+      })
+    ],
+    edges: [{ id: 'e1', source: 'h1', target: 'a' }]
+  });
+  assert(
+    assemble(p2).includes('{ "pre": true } // keep'),
+    'Single-line free-form is byte-for-byte unaltered'
+  );
 }
 
 // ── 8. Head excluded; documentType dispatch ────────────

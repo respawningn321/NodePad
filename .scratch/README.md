@@ -51,7 +51,7 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 12 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | **done** |
 | 13 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator | **done** |
 | 14 | [issue-007.md](./document-assembly/issue-007.md) | 3.7 | JSON array dual-path (leaf ≡ container) | **done** |
-| 15 | [issue-008.md](./document-assembly/issue-008.md) | 3.8 | JSON object dual-path (title=key, content values) | open (**high**) |
+| 15 | [issue-008.md](./document-assembly/issue-008.md) | 3.8 | JSON object dual-path (title=key, content values) | **done** |
 | 16 | [issue-009.md](./document-assembly/issue-009.md) | 3.9 | YAML sequence dual-path (leaf ≡ container) | open (**high**) |
 | 17 | [issue-010.md](./document-assembly/issue-010.md) | 3.10 | YAML mapping dual-path (title=key, content values) | open (**high**) |
 | 18 | [issue-011.md](./document-assembly/issue-011.md) | 3.11 | JSON always-visible structural selectors | open (**high**, after 3.7–3.8) |
