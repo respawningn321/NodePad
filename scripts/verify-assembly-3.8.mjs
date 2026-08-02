@@ -132,8 +132,8 @@ function node(id, opts = {}) {
   });
   eq(
     assemble(p),
-    '{\n  "coords": 10,\n20,\n30\n}',
-    'Object leaf: newlines in content get smart commas (pretty)'
+    '{\n  "coords": 10,\n  20,\n  30\n}',
+    'Object leaf: newlines get smart commas + pretty continuation indent'
   );
 }
 
@@ -152,8 +152,8 @@ function node(id, opts = {}) {
   });
   eq(
     assemble(p),
-    '{\n  "vals": 1,\n2,\n3\n}',
-    'Object leaf: user trailing commas not doubled'
+    '{\n  "vals": 1,\n  2,\n  3\n}',
+    'Object leaf: user trailing commas not doubled; continuation indented'
   );
 }
 
@@ -178,6 +178,42 @@ function node(id, opts = {}) {
     assemble(p),
     '{\n  "vals": 1, 2, 3\n}',
     'Compact: multi-line value folded with smart commas'
+  );
+}
+
+// ── 4b. Compact → pretty holds continuation indent (like arrays) ──
+{
+  const nodes = [
+    node('h1', {
+      isHead: true,
+      documentType: 'json',
+      settings: { jsonLayout: 'pretty', indentSize: 2 }
+    }),
+    node('a', {
+      title: 'vals',
+      content: '1\n2\n3',
+      position: { x: 0, y: 10 }
+    })
+  ];
+  const edges = [{ id: 'e1', source: 'h1', target: 'a' }];
+  const prettyObj = assemble(baseProject({ nodes, edges }));
+  eq(
+    prettyObj,
+    '{\n  "vals": 1,\n  2,\n  3\n}',
+    'Pretty object multi-line value indents continuation lines'
+  );
+  // Same content as array mode for comparison of structural pad depth
+  nodes[1].settings = { jsonIsArray: true };
+  const prettyArr = assemble(baseProject({ nodes, edges }));
+  eq(
+    prettyArr,
+    '{\n  "vals": [\n    1,\n    2,\n    3\n  ]\n}',
+    'Pretty array multi-line elements still indented inside brackets'
+  );
+  // Continuation lines of object values share the key’s depth pad (2 spaces)
+  assert(
+    prettyObj.includes('\n  2,\n  3\n'),
+    'Object continuation lines use key-depth pad (compact→pretty holds indent)'
   );
 }
 
@@ -392,8 +428,8 @@ function node(id, opts = {}) {
   });
   eq(
     assemble(p),
-    '{\n  "data": {\n    "nums": 1,\n2\n  }\n}',
-    'Container child multi-line values get smart commas'
+    '{\n  "data": {\n    "nums": 1,\n    2\n  }\n}',
+    'Container child multi-line values get smart commas + nested indent'
   );
 }
 

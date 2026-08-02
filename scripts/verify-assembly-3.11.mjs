@@ -89,8 +89,8 @@ function projectJson() {
   eq(getJsonIsArray('a'), false, 'default is object (not array)');
   eq(
     assemble(projectJson()),
-    '{\n  "items": 1,\n2\n}',
-    'Object mode: multi-line value smart commas (3.8 dual-path)'
+    '{\n  "items": 1,\n  2\n}',
+    'Object mode: multi-line value smart commas + indent (3.8 dual-path)'
   );
 }
 
@@ -115,7 +115,7 @@ function projectJson() {
   eq(getJsonIsArray('a'), false, 'back to object');
   eq(
     assemble(getState()),
-    '{\n  "items": 1,\n2\n}',
+    '{\n  "items": 1,\n  2\n}',
     'Object mode restores object dual-path'
   );
 }

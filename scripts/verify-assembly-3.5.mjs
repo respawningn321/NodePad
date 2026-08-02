@@ -606,8 +606,8 @@ function headProject(docType, settings = {}) {
   setState(structuredClone(leafObj));
   eq(
     assemble(getState()),
-    '{\n  "person": "a",\n"b"\n}',
-    '3.8 object dual-path: title=key, multi-line value smart commas'
+    '{\n  "person": "a",\n  "b"\n}',
+    '3.8 object dual-path: title=key, multi-line value smart commas + indent'
   );
 }
 

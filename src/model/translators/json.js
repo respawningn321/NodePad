@@ -242,7 +242,7 @@ function emitArrayElementFromNode(node, depth, ctx) {
     if (lines.length === 0) return null;
     if (lines.length === 1) return lines[0];
     // Multi-line body on one child → one free-form element with smart commas
-    return emitScalarValue(node.content ?? '', ctx);
+    return emitScalarValue(node.content ?? '', depth, ctx);
   }
 
   return emitValue(node, depth, ctx);
@@ -299,8 +299,8 @@ function emitValue(node, depth, ctx) {
       return emitLeafArray(content, depth, ctx);
     }
     // Object leaf dual-path (3.8): title=key already applied; content = value
-    // with smart commas between multi-line pieces.
-    return emitScalarValue(content, ctx);
+    // with smart commas between multi-line pieces + pretty continuation indent.
+    return emitScalarValue(content, depth, ctx);
   }
 
   // Container: object or array wrap around content + children
@@ -310,13 +310,16 @@ function emitValue(node, depth, ctx) {
 /**
  * Object leaf / scalar value region (ticket 3.8).
  * - Single-line: preserved exactly (no trim, no rewrite).
- * - Multi-line pretty: smart commas between non-empty lines; blanks kept.
+ * - Multi-line pretty: smart commas between non-empty lines; blanks kept;
+ *   continuation lines indented to the key’s depth (same structural pad as
+ *   array element lines at that depth — compact→pretty holds layout).
  * - Multi-line compact: non-empty lines joined with smart commas on one line.
  *
  * @param {string} content
+ * @param {number} depth indent depth of the key line / element line
  * @param {{ unit: string, compact: boolean }} ctx
  */
-function emitScalarValue(content, ctx) {
+function emitScalarValue(content, depth, ctx) {
   const raw = content ?? '';
   if (!raw.includes('\n')) return raw;
 
@@ -326,7 +329,34 @@ function emitScalarValue(content, ctx) {
     return joinSmartCommaParts(parts, ', ');
   }
 
-  return applySmartCommasToLines(raw);
+  return indentPrettyValueLines(applySmartCommasToLines(raw), depth, ctx);
+}
+
+/**
+ * Pretty multi-line free-form value: first line stays on the key line;
+ * later non-empty lines get the same depth pad as array elements at `depth`.
+ * Blank lines preserved without pad.
+ *
+ * @param {string} text already smart-comma’d (or raw multi-line)
+ * @param {number} depth
+ * @param {{ unit: string }} ctx
+ */
+function indentPrettyValueLines(text, depth, ctx) {
+  const lines = String(text ?? '').split('\n');
+  if (lines.length <= 1) return text;
+
+  const pad = ctx.unit.repeat(Math.max(0, depth));
+  const out = [lines[0]];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) {
+      out.push('');
+    } else {
+      // Structural pad owns leading whitespace (array path trims pieces too)
+      out.push(pad + line.replace(/^\s*/, ''));
+    }
+  }
+  return out.join('\n');
 }
 
 /**
@@ -387,7 +417,7 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
   if (ctx.compact) {
     const parts = [];
     if (hasContent) {
-      const folded = emitScalarValue(content, ctx);
+      const folded = emitScalarValue(content, depth, ctx);
       if (folded) parts.push(folded);
     }
     if (hasKids) {
@@ -409,9 +439,13 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
   const lines = [open];
 
   if (hasContent) {
+    // Free-form body lines sit inside braces — pad every non-empty line
+    // (unlike leaf values where line 0 rides on the key line).
     const smart = applySmartCommasToLines(content);
+    const pad = ctx.unit.repeat(innerDepth);
     for (const line of smart.split('\n')) {
-      lines.push(line);
+      if (!line.trim()) lines.push('');
+      else lines.push(pad + line.replace(/^\s*/, ''));
     }
   }
 
