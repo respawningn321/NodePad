@@ -30,7 +30,13 @@ import {
   connectChildToChainTail,
   syncEdgeIdCounterFromProject
 } from './model/edge.js';
-import { assemble, getReachableNodes } from './model/assembler.js';
+import {
+  assemble,
+  getReachableNodes,
+  resolveHeadAssemblySettings,
+  ensureHeadSettings,
+  DEFAULT_INDENT_SIZE
+} from './model/assembler.js';
 import {
   pushNodesForExpand,
   reverseExpandPushes,
@@ -918,9 +924,31 @@ export function updateNodeField(nodeId, field, value) {
   scheduleAutosave();
 }
 
-/** Code View spacing: 'single' | 'double' */
-export function setCodeSpacing(mode) {
+/**
+ * Code View spacing for a Head (plain structure settings).
+ * Writes to the Head’s settings; keeps project.codeSpacing as legacy mirror
+ * when updating the active Head so older paths still read a value.
+ * @param {'single'|'double'} mode
+ * @param {string|null} [headId] defaults to active Head
+ */
+export function setCodeSpacing(mode, headId = null) {
   const next = mode === 'single' ? 'single' : 'double';
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (head && head.isHead) {
+    const settings = ensureHeadSettings(head);
+    if (settings.codeSpacing === next) {
+      // Still mirror project-level for migration compatibility
+      if (id === project.activeHeadId) project.codeSpacing = next;
+      return next;
+    }
+    pushUndo();
+    settings.codeSpacing = next;
+    if (id === project.activeHeadId) project.codeSpacing = next;
+    scheduleAutosave();
+    return next;
+  }
+  // No Head: fall back to project-level only
   if (project.codeSpacing === next) return project.codeSpacing;
   pushUndo();
   project.codeSpacing = next;
@@ -928,8 +956,54 @@ export function setCodeSpacing(mode) {
   return project.codeSpacing;
 }
 
-export function getCodeSpacing() {
-  return project.codeSpacing === 'single' ? 'single' : 'double';
+/**
+ * Spacing for a Head (or active Head / project fallback).
+ * @param {string|null} [headId]
+ */
+export function getCodeSpacing(headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return resolveHeadAssemblySettings(project, head).codeSpacing;
+}
+
+/**
+ * Indent size (spaces per hierarchy level) for plain assembly.
+ * @param {number} size
+ * @param {string|null} [headId] defaults to active Head
+ */
+export function setIndentSize(size, headId = null) {
+  const n = Number(size);
+  const next =
+    Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_INDENT_SIZE;
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const settings = ensureHeadSettings(head);
+  if (settings.indentSize === next) return next;
+  pushUndo();
+  settings.indentSize = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {number}
+ */
+export function getIndentSize(headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return resolveHeadAssemblySettings(project, head).indentSize;
+}
+
+/**
+ * Full plain-structure settings for a Head (spacing + indent).
+ * @param {string|null} [headId]
+ */
+export function getHeadAssemblySettings(headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return resolveHeadAssemblySettings(project, head);
 }
 
 /** Store measured height after render */

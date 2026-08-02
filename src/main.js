@@ -51,6 +51,8 @@ import {
   loadIntoState,
   setCodeViewOpen,
   setCodeSpacing,
+  setIndentSize,
+  getHeadAssemblySettings,
   tryRestoreAutosave,
   flushAutosave,
   startEditing,
@@ -252,7 +254,7 @@ async function init() {
           isContainer: !!(ctxNode && ctxNode.isContainer),
           isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
-          codeSpacing: project.codeSpacing || 'double',
+          codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
           selectionCount: ids.length,
           selectedIds: ids
         });
@@ -270,13 +272,13 @@ async function init() {
     },
     onHeadSettings(nodeId, e) {
       selectNode(nodeId);
-      const project = getState();
       if (window._showHeadSettings) {
-        window._showHeadSettings(
-          e.clientX,
-          e.clientY,
-          project.codeSpacing || 'double'
-        );
+        const settings = getHeadAssemblySettings(nodeId);
+        window._showHeadSettings(e.clientX, e.clientY, {
+          headId: nodeId,
+          spacing: settings.codeSpacing,
+          indentSize: settings.indentSize
+        });
       }
     },
     onResizeStart(nodeId, e) {
@@ -411,8 +413,12 @@ async function init() {
       }
       renderAll();
     },
-    onCodeSpacing(mode) {
-      setCodeSpacing(mode);
+    onCodeSpacing(mode, headId = null) {
+      setCodeSpacing(mode, headId);
+      updateCodeView(getState());
+    },
+    onIndentSize(size, headId = null) {
+      setIndentSize(size, headId);
       updateCodeView(getState());
     },
     onConnectSelection() {

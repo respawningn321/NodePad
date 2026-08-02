@@ -43,13 +43,13 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 
 ### `document-assembly` (Phase 3)
 
-| Order | File | Legacy | Title |
-|------:|------|--------|-------|
-| 9 | [issue-001.md](./document-assembly/issue-001.md) | 3.1 | Shared assembly pipeline |
-| 10 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator |
-| 11 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator |
-| 12 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator |
-| 13 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings |
+| Order | File | Legacy | Title | Status |
+|------:|------|--------|-------|--------|
+| 9 | [issue-001.md](./document-assembly/issue-001.md) | 3.1 | Shared assembly pipeline | **done** |
+| 10 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator | open |
+| 11 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | open |
+| 12 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator | open |
+| 13 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings | open |
 
 ### `hardening-polish` (Phase 4)
 

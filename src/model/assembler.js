@@ -1,16 +1,22 @@
 /**
- * Reachability + topological sort + code assembly
+ * Shared assembly pipeline
  *
- * Hierarchy: reachable containers expand into their children so nested
- * structure stays on the active path. Plain-text assembly indents by
- * container depth when applyIndentation is on (format-specific translators
- * refine this further in Phase 3).
+ * 1. Reachability from active Head (edge BFS + connected container children)
+ * 2. Hierarchy-aware order (topo-sort + Y-then-X within sibling groups)
+ * 3. Dispatch by active Head documentType to a translator
+ *
+ * Translators never re-parse or mutate free-form node content.
+ * Head content is never included in output (pure config root).
  */
 
-import { getHierarchyDepth, getChildIds } from './hierarchy.js';
+import { getHierarchyDepth, getChildIds, getNode } from './hierarchy.js';
+import { translatePlain } from './translators/plain.js';
 
-/** Spaces per hierarchy level for plain-text indent */
-const INDENT_UNIT = '  ';
+// Re-export indent helper for callers that already import from assembler
+export { indentText } from './translators/plain.js';
+
+/** Default spaces per hierarchy level when Head has no indentSize */
+export const DEFAULT_INDENT_SIZE = 2;
 
 /**
  * Nodes reachable from activeHeadId: edge BFS, then expand into *connected*
@@ -72,7 +78,7 @@ function connectedChildrenOf(project, container, nodeMap) {
 }
 
 /**
- * Indent depth for a node under containers with applyIndentation (for 3.1+).
+ * Indent depth for a node under containers with applyIndentation.
  * Counts only ancestors that are containers with applyIndentation !== false.
  */
 export function getNodeIndentDepth(project, nodeId) {
@@ -152,6 +158,7 @@ export function topologicalSort(project, reachable) {
  * Hierarchy-aware assembly order: walk edges from the active Head; when a
  * container is visited, emit it then its children (sibling topo / spatial)
  * before following the parent's outgoing external edge.
+ * Heads are visited for expansion but never included in the returned list.
  */
 export function orderNodesForAssembly(project, reachable) {
   if (!reachable || reachable.size === 0) return [];
@@ -204,44 +211,127 @@ export function orderNodesForAssembly(project, reachable) {
 }
 
 /**
- * Prefix each non-empty line with `depth` indent units.
- * Empty lines stay empty so double-spacing still reads cleanly.
+ * Normalize Head documentType for dispatch.
+ * @returns {'plain'|'json'|'yaml'|'markdown'}
  */
-export function indentText(text, depth) {
-  if (!depth || depth < 1) return text ?? '';
-  const prefix = INDENT_UNIT.repeat(depth);
-  const src = text ?? '';
-  if (!src) return src;
-  return src
-    .split('\n')
-    .map(line => (line.length > 0 ? prefix + line : line))
-    .join('\n');
+export function normalizeDocumentType(documentType) {
+  const t = (documentType || 'plain').toString().toLowerCase().trim();
+  if (t === 'text' || t === 'plain' || t === 'plaintext') return 'plain';
+  if (t === 'json') return 'json';
+  if (t === 'yaml' || t === 'yml') return 'yaml';
+  if (t === 'markdown' || t === 'md') return 'markdown';
+  return 'plain';
 }
 
-/** Assemble code from the reachable path (excludes Head nodes from output) */
+/**
+ * Resolve plain-structure settings for a Head.
+ * Prefers Head.settings; migrates project.codeSpacing as fallback.
+ *
+ * @returns {{ codeSpacing: 'single'|'double', indentSize: number }}
+ */
+export function resolveHeadAssemblySettings(project, headNode = null) {
+  const head =
+    headNode ||
+    (project.activeHeadId ? getNode(project, project.activeHeadId) : null);
+  const settings =
+    head && head.settings && typeof head.settings === 'object'
+      ? head.settings
+      : {};
+
+  let codeSpacing = settings.codeSpacing;
+  if (codeSpacing !== 'single' && codeSpacing !== 'double') {
+    // Migrate legacy project-level spacing
+    codeSpacing = project.codeSpacing === 'single' ? 'single' : 'double';
+  }
+
+  let indentSize = settings.indentSize;
+  if (!Number.isFinite(indentSize) || indentSize < 0) {
+    indentSize = DEFAULT_INDENT_SIZE;
+  } else {
+    indentSize = Math.floor(indentSize);
+  }
+
+  return { codeSpacing, indentSize };
+}
+
+/**
+ * Ensure a Head node has a settings object (in-place).
+ */
+export function ensureHeadSettings(headNode) {
+  if (!headNode) return null;
+  if (!headNode.settings || typeof headNode.settings !== 'object') {
+    headNode.settings = {};
+  }
+  return headNode.settings;
+}
+
+/**
+ * Build ordered assembly items (non-Head) with indent depths.
+ * Shared input shape for all translators.
+ */
+export function buildAssemblyItems(project, orderedIds) {
+  const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
+  const items = [];
+
+  for (const id of orderedIds) {
+    const node = nodeMap.get(id);
+    // Defensive: Heads never contribute content
+    if (!node || node.isHead || id === project.activeHeadId) continue;
+
+    items.push({
+      id,
+      title: node.title || '',
+      content: node.content || '',
+      isContainer: !!node.isContainer,
+      indentDepth: getNodeIndentDepth(project, id)
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Assemble Code View output for the active Head.
+ * Dispatches by documentType; only Plain Text is fully implemented (3.1).
+ * Other types fall back to plain until their tickets (3.2–3.4).
+ */
 export function assemble(project) {
   const reachable = getReachableNodes(project);
   if (reachable.size === 0) return '';
 
   const order = orderNodesForAssembly(project, reachable);
-  const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
-  const parts = [];
+  const items = buildAssemblyItems(project, order);
+  if (items.length === 0) return '';
 
-  for (const id of order) {
-    const node = nodeMap.get(id);
-    // Head nodes are pure config — never contribute title/body to Code View
-    if (!node || node.isHead || id === project.activeHeadId) continue;
+  const head = project.activeHeadId
+    ? getNode(project, project.activeHeadId)
+    : null;
+  const docType = normalizeDocumentType(head?.documentType);
+  const headSettings = resolveHeadAssemblySettings(project, head);
 
-    const depth = getNodeIndentDepth(project, id);
+  const plainOptions = {
+    showTitles: !!project.showTitlesInCodeView,
+    spacing: headSettings.codeSpacing,
+    indentSize: headSettings.indentSize
+  };
 
-    if (project.showTitlesInCodeView && node.title) {
-      parts.push(indentText(`// ${node.title}`, depth));
-    }
+  switch (docType) {
+    case 'plain':
+      return translatePlain(items, plainOptions);
 
-    parts.push(indentText(node.content || '', depth));
+    // TODO 3.2 — JSON translator (translators/json.js)
+    case 'json':
+      return translatePlain(items, plainOptions);
+
+    // TODO 3.3 — YAML translator (translators/yaml.js)
+    case 'yaml':
+      return translatePlain(items, plainOptions);
+
+    // TODO 3.4 — Markdown translator (translators/markdown.js)
+    case 'markdown':
+      return translatePlain(items, plainOptions);
+
+    default:
+      return translatePlain(items, plainOptions);
   }
-
-  // Spacing between nodes: single = one newline, double = blank line
-  const joiner = project.codeSpacing === 'single' ? '\n' : '\n\n';
-  return parts.join(joiner);
 }

@@ -24,7 +24,8 @@ import {
   getExpandedDragIds,
   startEditing,
   stopEditing,
-  getEditing
+  getEditing,
+  getHeadAssemblySettings
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
 import {
@@ -766,7 +767,7 @@ function onContextClick(e) {
         isContainer: !!(ctxNode && ctxNode.isContainer),
         isChild: !!(ctxNode && ctxNode.parentId),
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
-        codeSpacing: project.codeSpacing || 'double',
+        codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
         selectionCount: ids.length,
         selectedIds: ids
       });

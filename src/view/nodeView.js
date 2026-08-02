@@ -104,11 +104,11 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     }
     header.appendChild(badge);
 
-    // Settings gear for code spacing (project-level for now)
+    // Settings gear for Head structure settings (spacing / indent size)
     const gear = document.createElement('button');
     gear.type = 'button';
     gear.className = 'node-settings-btn';
-    gear.title = 'Head settings (code spacing)';
+    gear.title = 'Head settings (spacing & indent)';
     gear.textContent = '⚙';
     gear.addEventListener('mousedown', (e) => e.stopPropagation());
     gear.addEventListener('click', (e) => {

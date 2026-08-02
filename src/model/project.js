@@ -162,7 +162,10 @@ function normalizeNode(n) {
     contentBandHeight:
       typeof n.contentBandHeight === 'number' ? n.contentBandHeight : null,
     // Layout bookkeeping for expand/collapse gap restore
-    expandPushes: Array.isArray(n.expandPushes) ? n.expandPushes : null
+    expandPushes: Array.isArray(n.expandPushes) ? n.expandPushes : null,
+    // Free object for Head / type-specific options (spacing, indentSize, …)
+    settings:
+      n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
   };
 }
 
@@ -201,7 +204,9 @@ export function serializeProject(project) {
         children: Array.isArray(n.children) ? n.children : [],
         applyIndentation: n.applyIndentation !== false,
         contentBandHeight: n.contentBandHeight || null,
-        expandPushes: n.expandPushes || null
+        expandPushes: n.expandPushes || null,
+        settings:
+          n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
       })),
       edges: project.edges
     },

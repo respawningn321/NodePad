@@ -16,6 +16,7 @@ export function initUI(handlers) {
     onCreateNodeAt,
     onCreateHeadAt,
     onCodeSpacing,
+    onIndentSize,
     onConnectSelection,
     onConnectSelectionOrder,
     onConnectSpatial,
@@ -289,6 +290,9 @@ export function initUI(handlers) {
   spacingLabel.style.display = 'none';
   ctxMenu.appendChild(spacingLabel);
 
+  /** Head id whose structure settings are being edited (spacing / indent) */
+  let settingsHeadId = null;
+
   const singleItem = document.createElement('div');
   singleItem.className = 'context-menu-item';
   singleItem.id = 'ctx-spacing-single';
@@ -297,7 +301,7 @@ export function initUI(handlers) {
   singleItem.addEventListener('click', (e) => {
     e.stopPropagation();
     hideMenus();
-    if (onCodeSpacing) onCodeSpacing('single');
+    if (onCodeSpacing) onCodeSpacing('single', settingsHeadId);
   });
   ctxMenu.appendChild(singleItem);
 
@@ -309,7 +313,7 @@ export function initUI(handlers) {
   doubleItem.addEventListener('click', (e) => {
     e.stopPropagation();
     hideMenus();
-    if (onCodeSpacing) onCodeSpacing('double');
+    if (onCodeSpacing) onCodeSpacing('double', settingsHeadId);
   });
   ctxMenu.appendChild(doubleItem);
 
@@ -332,7 +336,7 @@ export function initUI(handlers) {
   headSingle.addEventListener('click', (e) => {
     e.stopPropagation();
     hideMenus();
-    if (onCodeSpacing) onCodeSpacing('single');
+    if (onCodeSpacing) onCodeSpacing('single', settingsHeadId);
   });
   headMenu.appendChild(headSingle);
 
@@ -343,9 +347,34 @@ export function initUI(handlers) {
   headDouble.addEventListener('click', (e) => {
     e.stopPropagation();
     hideMenus();
-    if (onCodeSpacing) onCodeSpacing('double');
+    if (onCodeSpacing) onCodeSpacing('double', settingsHeadId);
   });
   headMenu.appendChild(headDouble);
+
+  const indentTitle = document.createElement('div');
+  indentTitle.className = 'context-menu-label';
+  indentTitle.textContent = 'Indent size';
+  indentTitle.style.marginTop = '6px';
+  headMenu.appendChild(indentTitle);
+
+  const indentOptions = [
+    { size: 2, label: '2 spaces' },
+    { size: 4, label: '4 spaces' }
+  ];
+  const headIndentItems = [];
+  for (const opt of indentOptions) {
+    const item = document.createElement('div');
+    item.className = 'context-menu-item';
+    item.dataset.indentSize = String(opt.size);
+    item.textContent = opt.label;
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideMenus();
+      if (onIndentSize) onIndentSize(opt.size, settingsHeadId);
+    });
+    headMenu.appendChild(item);
+    headIndentItems.push(item);
+  }
 
   document.body.appendChild(headMenu);
 
@@ -409,11 +438,23 @@ export function initUI(handlers) {
     headDouble.textContent = !isSingle ? '✓ Double spaced' : 'Double spaced';
   }
 
+  function markIndentActive(indentSize) {
+    const size = Number(indentSize) || 2;
+    for (const item of headIndentItems) {
+      const s = Number(item.dataset.indentSize);
+      const active = s === size;
+      item.classList.toggle('checked', active);
+      const base = s === 2 ? '2 spaces' : s === 4 ? '4 spaces' : `${s} spaces`;
+      item.textContent = active ? `✓ ${base}` : base;
+    }
+  }
+
   window._showContextMenu = (x, y, nodeId, options = {}) => {
     canvasMenu.style.display = 'none';
     headMenu.style.display = 'none';
     window._contextNodeId = nodeId;
     window._contextSelectedIds = options.selectedIds || [nodeId];
+    settingsHeadId = options.isHead ? nodeId : null;
 
     const count = options.selectionCount || 1;
     const isContainer = !!options.isContainer;
@@ -557,10 +598,30 @@ export function initUI(handlers) {
     placeMenu(ctxMenu, x, y);
   };
 
-  window._showHeadSettings = (clientX, clientY, spacing = 'double') => {
+  /**
+   * Head gear menu: spacing + indent size for that Head’s assembly settings.
+   * @param {number} clientX
+   * @param {number} clientY
+   * @param {{ spacing?: string, indentSize?: number, headId?: string }|string} [opts]
+   *        string form is legacy spacing-only call
+   */
+  window._showHeadSettings = (clientX, clientY, opts = 'double') => {
     ctxMenu.style.display = 'none';
     canvasMenu.style.display = 'none';
+    let spacing = 'double';
+    let indentSize = 2;
+    if (typeof opts === 'string') {
+      spacing = opts;
+    } else if (opts && typeof opts === 'object') {
+      spacing = opts.spacing === 'single' ? 'single' : 'double';
+      indentSize =
+        Number.isFinite(opts.indentSize) && opts.indentSize >= 0
+          ? Math.floor(opts.indentSize)
+          : 2;
+      settingsHeadId = opts.headId || settingsHeadId;
+    }
     markSpacingActive(spacing);
+    markIndentActive(indentSize);
     placeMenu(headMenu, clientX, clientY);
   };
 

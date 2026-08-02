@@ -69,7 +69,8 @@ export function createNode(project, x, y, title = '', content = '') {
     parentId: null,
     children: [],
     applyIndentation: true,
-    expandPushes: null
+    expandPushes: null,
+    settings: {}
   };
 
   project.nodes.push(node);
@@ -134,7 +135,8 @@ export function duplicateNode(project, nodeId) {
     parentId: null,
     children: [],
     applyIndentation: node.applyIndentation !== false,
-    expandPushes: null
+    expandPushes: null,
+    settings: {}
   };
   project.nodes.push(newNode);
   return newNode;

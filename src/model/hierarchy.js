@@ -731,13 +731,14 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     height: ch,
     collapsed: false,
     isHead: asHead,
-    documentType: asHead ? 'plain' : 'plain',
+    documentType: 'plain',
     isContainer: true,
     parentId: null,
     children: [],
     applyIndentation: true,
     contentBandHeight: CONTAINER_CONTENT_MIN_H,
-    expandPushes: null
+    expandPushes: null,
+    settings: {}
   };
   project.nodes.push(container);
 
@@ -803,7 +804,7 @@ export function prepareNodeDeletion(project, nodeId) {
 
 /**
  * Depth of a node in the container hierarchy (root = 0).
- * Used later by assembly for indentation (ticket 3.1).
+ * Only counts ancestors with applyIndentation (used by plain assembly indent).
  */
 export function getHierarchyDepth(project, nodeId) {
   let depth = 0;
@@ -824,8 +825,8 @@ export function getHierarchyDepth(project, nodeId) {
 }
 
 /**
- * Ordered walk helpers for assembly (stub until 3.1 finishes indent).
- * Returns child ids sorted by position Y then X.
+ * Ordered child ids for assembly fallbacks (spatial Y then X).
+ * Prefer assembler.topologicalSort when sibling edges exist.
  */
 export function getOrderedChildIds(project, containerId) {
   const ids = getChildIds(project, containerId);

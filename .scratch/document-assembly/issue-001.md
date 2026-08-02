@@ -1,8 +1,7 @@
 ---
 title: "Shared assembly pipeline (Plain Text only)"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "3.1"
 phase: 3
 depends_on:
@@ -33,12 +32,12 @@ Build the **shared assembly pipeline** and ship the **Plain Text** translator as
 
 ## Acceptance criteria (from v0.1 AC §4 + plain portions)
 
-- [ ] Shared assembly pipeline walks reachable nodes from active Head (topo-sort + Y-then-X).
-- [ ] Pipeline respects container hierarchy and the indentation toggle.
-- [ ] Assembler never re-parses or alters free-form content the user typed inside a node.
-- [ ] Plain Text translator produces content + optional indent for children.
-- [ ] Head never appears as content in the output.
-- [ ] Code View updates live when the graph or active Head changes.
+- [x] Shared assembly pipeline walks reachable nodes from active Head (topo-sort + Y-then-X).
+- [x] Pipeline respects container hierarchy and the indentation toggle.
+- [x] Assembler never re-parses or alters free-form content the user typed inside a node.
+- [x] Plain Text translator produces content + optional indent for children.
+- [x] Head never appears as content in the output.
+- [x] Code View updates live when the graph or active Head changes.
 
 ## Files expected to be touched
 
@@ -59,3 +58,12 @@ Build the **shared assembly pipeline** and ship the **Plain Text** translator as
 ## Done when
 
 Plain Text Code View correctly reflects hierarchy and indentation toggles for the active Head’s graph.
+
+## Completion notes
+
+- Shared pipeline: `getReachableNodes` → `orderNodesForAssembly` → `buildAssemblyItems` → dispatch by Head `documentType`.
+- Plain translator lives in `src/model/translators/plain.js` (`translatePlain`, `indentText`).
+- JSON / YAML / Markdown dispatch cases fall back to plain with TODO comments (tickets 3.2–3.4).
+- Head structure settings on `node.settings`: `codeSpacing` (`single`|`double`), `indentSize` (spaces; default 2). Migrates legacy `project.codeSpacing` when Head setting unset.
+- Head gear menu: spacing + indent size (2 / 4 spaces). Context menu spacing still available for Heads.
+- Verify: `node scripts/verify-assembly-3.1.mjs`
