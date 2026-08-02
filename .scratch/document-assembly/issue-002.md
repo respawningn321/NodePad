@@ -1,12 +1,12 @@
 ---
 title: "JSON translator + {} ↔ [] quick action"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "3.2"
 phase: 3
 depends_on:
   - "3.1"
+  - "3.6"
 feature: "document-assembly"
 issue: 2
 ---
@@ -21,6 +21,11 @@ issue: 2
 - Single source of truth = project object (`settings` on nodes for array vs object).
 - Do not implement out-of-scope v0.1 features.
 
+## Blocked by
+
+- **3.1** Shared assembly pipeline (done)
+- **3.6** Plain Head indent gate + Head inline document chrome (Head chrome + Plain policy must land first)
+
 ## Goal of this ticket only
 
 1. Implement `translators/json.js` dispatched when active Head is JSON.
@@ -32,10 +37,18 @@ issue: 2
 
 ## Acceptance criteria (from v0.1 AC §4)
 
-- [ ] JSON translator emits correct key-value / object / array structure with braces, commas, indentation.
-- [ ] Quick action to swap `{}` ↔ `[]` on any node/container under a JSON Head.
-- [ ] Free-form content inside a node is left alone (not re-parsed into JSON AST).
-- [ ] Switching a Head’s `documentType` to `json` uses this translator for Code View.
+- [x] JSON translator emits correct key-value / object / array structure with braces, commas, indentation.
+- [x] Quick action to swap `{}` ↔ `[]` on any node/container under a JSON Head.
+- [x] Free-form content inside a node is left alone (not re-parsed into JSON AST).
+- [x] Switching a Head’s `documentType` to `json` uses this translator for Code View.
+
+## Completion notes
+
+- `src/model/translators/json.js` — key-value / object / array emission; free-form content left alone.
+- Assembler: `buildAssemblyTree` + dispatch to `translateJson` when Head `documentType` is json.
+- Quick action: context menu “Swap to array []” / “Swap to object {}” when active Head is JSON (`node.settings.jsonIsArray`).
+- Document type set via Head inline chrome (3.6).
+- Verify: `node scripts/verify-assembly-3.2.mjs`
 
 ## Files expected to be touched
 

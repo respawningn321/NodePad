@@ -25,7 +25,9 @@ import {
   startEditing,
   stopEditing,
   getEditing,
-  getHeadAssemblySettings
+  getHeadAssemblySettings,
+  getDocumentType,
+  getJsonIsArray
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
 import {
@@ -768,6 +770,8 @@ function onContextClick(e) {
         isChild: !!(ctxNode && ctxNode.parentId),
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
         codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
+        activeDocumentType: getDocumentType(project.activeHeadId),
+        jsonIsArray: getJsonIsArray(nodeId),
         selectionCount: ids.length,
         selectedIds: ids
       });

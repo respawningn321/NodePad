@@ -26,7 +26,8 @@ export function initUI(handlers) {
     onGroupSelection,
     onSelectionToFile,
     onRemoveFromContainer,
-    onResetNodeSize
+    onResetNodeSize,
+    onToggleJsonIsArray
   } = handlers;
 
   // ── Top bar ──
@@ -213,6 +214,12 @@ export function initUI(handlers) {
         onToggleApplyIndentation &&
         onToggleApplyIndentation(window._contextNodeId),
       id: 'ctx-apply-indent'
+    },
+    {
+      label: 'Swap {} ↔ []',
+      action: () =>
+        onToggleJsonIsArray && onToggleJsonIsArray(window._contextNodeId),
+      id: 'ctx-json-array'
     },
     {
       label: 'Reset size',
@@ -507,6 +514,23 @@ export function initUI(handlers) {
         : 'Apply indentation';
       indentItem.title =
         'When on, this container contributes indentation in Code View (assembly)';
+    }
+
+    // JSON {} ↔ [] quick action (any node under a JSON Head)
+    const jsonArrayItem = ctxMenu.querySelector('#ctx-json-array');
+    if (jsonArrayItem) {
+      const activeDocType = (options.activeDocumentType || 'plain')
+        .toString()
+        .toLowerCase();
+      const showJson = count === 1 && activeDocType === 'json';
+      jsonArrayItem.style.display = showJson ? 'block' : 'none';
+      const isArr = !!options.jsonIsArray;
+      jsonArrayItem.textContent = isArr
+        ? 'Swap to object {}'
+        : 'Swap to array []';
+      jsonArrayItem.title =
+        'Toggle this node between JSON object {} and array [] (node.settings.jsonIsArray)';
+      jsonArrayItem.classList.toggle('checked', isArr);
     }
 
     // Reset size — any node

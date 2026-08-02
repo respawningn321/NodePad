@@ -24,6 +24,8 @@ export const CONTAINER_PAD = 16;
 export const CONTAINER_HEADER_H = 28;
 /** Extra title row under header for Head containers */
 export const CONTAINER_HEAD_TITLE_H = 24;
+/** Inline document-type + structure settings strip on Head nodes (3.6) */
+export const CONTAINER_HEAD_STRUCTURE_H = 92;
 /** Own content band (title/body of the container) — kept clear of children */
 export const CONTAINER_CONTENT_MIN_H = 72;
 export const CONTAINER_CONTENT_MAX_H = 120;
@@ -53,7 +55,10 @@ export function getContentBandHeight(container, isHead = false) {
   const contentH = Number.isFinite(stored) && stored > 0
     ? Math.min(CONTAINER_CONTENT_MAX_H, Math.max(CONTAINER_CONTENT_MIN_H, stored))
     : CONTAINER_CONTENT_MIN_H;
-  const headExtra = isHead ? CONTAINER_HEAD_TITLE_H : 0;
+  // Head: title row + inline document type / structure settings (3.6)
+  const headExtra = isHead
+    ? CONTAINER_HEAD_TITLE_H + CONTAINER_HEAD_STRUCTURE_H
+    : 0;
   return CONTAINER_HEADER_H + headExtra + contentH + CONTAINER_WELL_GAP;
 }
 

@@ -6,7 +6,11 @@
  * - Double-click title or body = enter edit mode
  */
 
-import { getReachableNodes } from '../model/assembler.js';
+import {
+  getReachableNodes,
+  normalizeDocumentType,
+  resolveHeadAssemblySettings
+} from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
 import {
   isHiddenByCollapse,
@@ -18,6 +22,13 @@ import {
   CONTAINER_WELL_LABEL_H
 } from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
+
+const DOC_TYPE_OPTIONS = [
+  { value: 'plain', label: 'Plain Text' },
+  { value: 'json', label: 'JSON' },
+  { value: 'yaml', label: 'YAML' },
+  { value: 'markdown', label: 'Markdown' }
+];
 
 let wrapperEl = null;
 let callbacks = {};
@@ -168,6 +179,12 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
       });
     }
     nodeEl.appendChild(titleBody);
+
+    // ── Inline document type + type-relevant settings (3.6) ──
+    // Visible without opening the cog: title → structure → content
+    if (!isCollapsed) {
+      nodeEl.appendChild(buildHeadStructurePanel(project, node));
+    }
   }
 
   // ── Body / content band ──
@@ -276,6 +293,157 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   container.appendChild(nodeEl);
   return container;
+}
+
+/**
+ * Head inline chrome: document type picker + settings for the current type.
+ * Plain: spacing, first-line indent help, indent size.
+ * Other types: minimal stub until their translator tickets.
+ */
+function buildHeadStructurePanel(project, node) {
+  const panel = document.createElement('div');
+  panel.className = 'head-structure-panel';
+  panel.dataset.nodeId = node.id;
+
+  // Keep pointer interactions on the panel from starting a canvas drag
+  panel.addEventListener('mousedown', e => e.stopPropagation());
+  panel.addEventListener('pointerdown', e => e.stopPropagation());
+  panel.addEventListener('dblclick', e => e.stopPropagation());
+
+  const docType = normalizeDocumentType(node.documentType);
+  const headSettings = resolveHeadAssemblySettings(project, node);
+
+  // Document type row
+  const typeRow = document.createElement('div');
+  typeRow.className = 'head-structure-row';
+
+  const typeLabel = document.createElement('label');
+  typeLabel.className = 'head-structure-label';
+  typeLabel.textContent = 'Type';
+
+  const typeSelect = document.createElement('select');
+  typeSelect.className = 'head-structure-select head-doc-type';
+  typeSelect.title = 'Document type for Code View assembly';
+  for (const opt of DOC_TYPE_OPTIONS) {
+    const o = document.createElement('option');
+    o.value = opt.value;
+    o.textContent = opt.label;
+    if (opt.value === docType) o.selected = true;
+    typeSelect.appendChild(o);
+  }
+  typeSelect.addEventListener('change', e => {
+    e.stopPropagation();
+    cb('onDocumentType', node.id, typeSelect.value);
+  });
+
+  typeRow.appendChild(typeLabel);
+  typeRow.appendChild(typeSelect);
+  panel.appendChild(typeRow);
+
+  // Type-relevant settings
+  if (docType === 'plain') {
+    // Spacing
+    const spaceRow = document.createElement('div');
+    spaceRow.className = 'head-structure-row';
+    const spaceLabel = document.createElement('label');
+    spaceLabel.className = 'head-structure-label';
+    spaceLabel.textContent = 'Spacing';
+    const spaceSelect = document.createElement('select');
+    spaceSelect.className = 'head-structure-select';
+    spaceSelect.title = 'Gap between nodes in Code View';
+    for (const [val, lab] of [
+      ['double', 'Double'],
+      ['single', 'Single']
+    ]) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = lab;
+      if (val === headSettings.codeSpacing) o.selected = true;
+      spaceSelect.appendChild(o);
+    }
+    spaceSelect.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onCodeSpacing', node.id, spaceSelect.value);
+    });
+    spaceRow.appendChild(spaceLabel);
+    spaceRow.appendChild(spaceSelect);
+    panel.appendChild(spaceRow);
+
+    // First-line indent help (opt-in)
+    const indentRow = document.createElement('div');
+    indentRow.className = 'head-structure-row head-structure-row-check';
+    const indentCheck = document.createElement('input');
+    indentCheck.type = 'checkbox';
+    indentCheck.className = 'head-structure-check';
+    indentCheck.id = `head-indent-help-${node.id}`;
+    indentCheck.checked = headSettings.plainIndentHelp === true;
+    indentCheck.title =
+      'When on, apply Word-style first-line indent only (never reformats your content)';
+    indentCheck.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onPlainIndentHelp', node.id, indentCheck.checked);
+    });
+    const indentCheckLabel = document.createElement('label');
+    indentCheckLabel.className = 'head-structure-check-label';
+    indentCheckLabel.htmlFor = indentCheck.id;
+    indentCheckLabel.textContent = 'First-line indent';
+    indentCheckLabel.title = indentCheck.title;
+    indentRow.appendChild(indentCheck);
+    indentRow.appendChild(indentCheckLabel);
+    panel.appendChild(indentRow);
+
+    // Indent size (relevant when help is on; still shown for discovery)
+    const sizeRow = document.createElement('div');
+    sizeRow.className = 'head-structure-row';
+    const sizeLabel = document.createElement('label');
+    sizeLabel.className = 'head-structure-label';
+    sizeLabel.textContent = 'Indent';
+    const sizeSelect = document.createElement('select');
+    sizeSelect.className = 'head-structure-select';
+    sizeSelect.title = 'Spaces per indent level (first-line help)';
+    sizeSelect.disabled = headSettings.plainIndentHelp !== true;
+    for (const size of [2, 4]) {
+      const o = document.createElement('option');
+      o.value = String(size);
+      o.textContent = `${size} spaces`;
+      if (size === headSettings.indentSize) o.selected = true;
+      sizeSelect.appendChild(o);
+    }
+    // Allow custom stored sizes
+    if (headSettings.indentSize !== 2 && headSettings.indentSize !== 4) {
+      const o = document.createElement('option');
+      o.value = String(headSettings.indentSize);
+      o.textContent = `${headSettings.indentSize} spaces`;
+      o.selected = true;
+      sizeSelect.appendChild(o);
+    }
+    sizeSelect.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onIndentSize', node.id, Number(sizeSelect.value));
+    });
+    sizeRow.appendChild(sizeLabel);
+    sizeRow.appendChild(sizeSelect);
+    panel.appendChild(sizeRow);
+  } else if (docType === 'json') {
+    const stub = document.createElement('div');
+    stub.className = 'head-structure-stub';
+    stub.textContent = 'Right-click nodes: swap {} ↔ []';
+    stub.title =
+      'JSON assembly uses node titles as keys and content as values. Right-click any node to toggle object {} vs array [].';
+    panel.appendChild(stub);
+  } else if (docType === 'yaml') {
+    const stub = document.createElement('div');
+    stub.className = 'head-structure-stub';
+    stub.textContent = 'YAML structure via graph (translator)';
+    panel.appendChild(stub);
+  } else if (docType === 'markdown') {
+    const stub = document.createElement('div');
+    stub.className = 'head-structure-stub';
+    stub.textContent = 'Markdown structure via graph (translator)';
+    panel.appendChild(stub);
+  }
+
+  return panel;
 }
 
 function placeCaretAtEnd(el) {

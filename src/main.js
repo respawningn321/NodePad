@@ -52,6 +52,11 @@ import {
   setCodeViewOpen,
   setCodeSpacing,
   setIndentSize,
+  setDocumentType,
+  setPlainIndentHelp,
+  toggleJsonIsArray,
+  getDocumentType,
+  getJsonIsArray,
   getHeadAssemblySettings,
   tryRestoreAutosave,
   flushAutosave,
@@ -255,6 +260,8 @@ async function init() {
           isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
           codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
+          activeDocumentType: getDocumentType(project.activeHeadId),
+          jsonIsArray: getJsonIsArray(nodeId),
           selectionCount: ids.length,
           selectedIds: ids
         });
@@ -277,9 +284,25 @@ async function init() {
         window._showHeadSettings(e.clientX, e.clientY, {
           headId: nodeId,
           spacing: settings.codeSpacing,
-          indentSize: settings.indentSize
+          indentSize: settings.indentSize,
+          plainIndentHelp: settings.plainIndentHelp
         });
       }
+    },
+    // Inline Head structure controls (3.6)
+    onDocumentType(nodeId, type) {
+      if (setDocumentType(type, nodeId) != null) renderAll();
+    },
+    onCodeSpacing(nodeId, mode) {
+      setCodeSpacing(mode, nodeId);
+      renderAll();
+    },
+    onPlainIndentHelp(nodeId, enabled) {
+      if (setPlainIndentHelp(enabled, nodeId) != null) renderAll();
+    },
+    onIndentSize(nodeId, size) {
+      setIndentSize(size, nodeId);
+      renderAll();
     },
     onResizeStart(nodeId, e) {
       startNodeResize(nodeId, e);
@@ -529,6 +552,14 @@ async function init() {
         showToast('Size reset');
         renderAll();
       }
+    },
+    onToggleJsonIsArray(nodeId) {
+      const id = nodeId || window._contextNodeId;
+      if (!id) return;
+      const next = toggleJsonIsArray(id);
+      if (next == null) return;
+      showToast(next ? 'JSON array []' : 'JSON object {}');
+      renderAll();
     }
   });
 

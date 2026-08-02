@@ -194,6 +194,7 @@
     .node.container-expanded .container-content-band,
     .node.container-expanded .head-title-edit,
     .node.container-expanded .node-body-title,
+    .node.container-expanded .head-structure-panel,
     .node.container-expanded .handle,
     .node.container-expanded .node-resize-handle,
     .node.container-expanded .collapse-btn,
@@ -463,6 +464,72 @@
     .head-title-edit {
       cursor: text;
       pointer-events: auto;
+    }
+
+    /* Head inline document type + structure settings (3.6) */
+    .head-structure-panel {
+      padding: 4px 10px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(30, 42, 58, 0.55);
+      user-select: none;
+    }
+    .head-structure-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 22px;
+    }
+    .head-structure-row-check {
+      gap: 6px;
+    }
+    .head-structure-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--comment);
+      min-width: 52px;
+      flex-shrink: 0;
+    }
+    .head-structure-select {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-night);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 11px;
+      padding: 2px 4px;
+      cursor: pointer;
+      outline: none;
+    }
+    .head-structure-select:hover:not(:disabled) {
+      border-color: var(--cyan);
+    }
+    .head-structure-select:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .head-structure-check {
+      margin: 0;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+    .head-structure-check-label {
+      font-size: 11px;
+      color: var(--fg);
+      cursor: pointer;
+      user-select: none;
+    }
+    .head-structure-stub {
+      font-size: 10px;
+      color: var(--comment);
+      font-style: italic;
+      line-height: 1.35;
+      padding: 2px 0;
     }
 
     .node-body {

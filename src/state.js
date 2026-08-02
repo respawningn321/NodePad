@@ -35,6 +35,7 @@ import {
   getReachableNodes,
   resolveHeadAssemblySettings,
   ensureHeadSettings,
+  normalizeDocumentType,
   DEFAULT_INDENT_SIZE
 } from './model/assembler.js';
 import {
@@ -997,13 +998,127 @@ export function getIndentSize(headId = null) {
 }
 
 /**
- * Full plain-structure settings for a Head (spacing + indent).
+ * Full plain-structure settings for a Head (spacing + indent + indent help).
  * @param {string|null} [headId]
  */
 export function getHeadAssemblySettings(headId = null) {
   const id = headId || project.activeHeadId;
   const head = id ? project.nodes.find(n => n.id === id) : null;
   return resolveHeadAssemblySettings(project, head);
+}
+
+/**
+ * Set Head document type (plain | json | yaml | markdown).
+ * Re-interprets the graph under the new type; content is preserved.
+ * @param {string} documentType
+ * @param {string|null} [headId] defaults to active Head
+ * @returns {string|null} normalized type, or null if no Head
+ */
+export function setDocumentType(documentType, headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+
+  const next = normalizeDocumentType(documentType);
+  if (head.documentType === next) return next;
+  pushUndo();
+  head.documentType = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {string}
+ */
+export function getDocumentType(headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head) return 'plain';
+  return normalizeDocumentType(head.documentType);
+}
+
+/**
+ * Opt-in Plain Text first-line indent help (ticket 3.6).
+ * @param {boolean} enabled
+ * @param {string|null} [headId]
+ * @returns {boolean|null}
+ */
+export function setPlainIndentHelp(enabled, headId = null) {
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const next = enabled === true;
+  const settings = ensureHeadSettings(head);
+  if (settings.plainIndentHelp === next) return next;
+  pushUndo();
+  settings.plainIndentHelp = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {boolean}
+ */
+export function getPlainIndentHelp(headId = null) {
+  return getHeadAssemblySettings(headId).plainIndentHelp === true;
+}
+
+/**
+ * Ensure node.settings object exists (in-place).
+ * @param {object} node
+ */
+export function ensureNodeSettings(node) {
+  if (!node) return null;
+  if (!node.settings || typeof node.settings !== 'object') {
+    node.settings = {};
+  }
+  return node.settings;
+}
+
+/**
+ * Toggle JSON object {} ↔ array [] on a node (ticket 3.2).
+ * Stored as node.settings.jsonIsArray.
+ * @param {string} nodeId
+ * @returns {boolean|null} new jsonIsArray value, or null if node missing
+ */
+export function toggleJsonIsArray(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  pushUndo();
+  settings.jsonIsArray = settings.jsonIsArray !== true;
+  scheduleAutosave();
+  return settings.jsonIsArray === true;
+}
+
+/**
+ * Set JSON array flag explicitly.
+ * @param {string} nodeId
+ * @param {boolean} isArray
+ * @returns {boolean|null}
+ */
+export function setJsonIsArray(nodeId, isArray) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  const next = isArray === true;
+  if (settings.jsonIsArray === next) return next;
+  pushUndo();
+  settings.jsonIsArray = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {boolean}
+ */
+export function getJsonIsArray(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.settings) return false;
+  return node.settings.jsonIsArray === true;
 }
 
 /** Store measured height after render */

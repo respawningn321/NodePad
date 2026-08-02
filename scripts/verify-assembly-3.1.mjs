@@ -121,10 +121,14 @@ function node(id, opts = {}) {
 }
 
 // ── 3. Spatial tie-break Y then X ──────────────────────
+// (3.6: plain indent requires Head plainIndentHelp; depth still from hierarchy)
 {
   const p = baseProject({
     nodes: [
-      node('h1', { isHead: true }),
+      node('h1', {
+        isHead: true,
+        settings: { plainIndentHelp: true }
+      }),
       // both indegree 0 if connected from head... head has one out only.
       // Use disconnected siblings under container via sole-child / multi with edges.
       node('c', {
@@ -150,7 +154,7 @@ function node(id, opts = {}) {
     ]
   });
   const out = assemble(p);
-  // container content, then children topo: y→x so Y then X, both indented
+  // container content, then children topo: y→x so Y then X, both first-line indented
   eq(out, 'wrap\n\n  Y\n\n  X', 'Container + indented children (topo + depth)');
 }
 
@@ -158,7 +162,10 @@ function node(id, opts = {}) {
 {
   const p = baseProject({
     nodes: [
-      node('h1', { isHead: true }),
+      node('h1', {
+        isHead: true,
+        settings: { plainIndentHelp: true }
+      }),
       node('c', {
         isContainer: true,
         content: 'group',
@@ -198,7 +205,11 @@ function node(id, opts = {}) {
     nodes: [
       node('h1', {
         isHead: true,
-        settings: { codeSpacing: 'single', indentSize: 4 }
+        settings: {
+          codeSpacing: 'single',
+          indentSize: 4,
+          plainIndentHelp: true
+        }
       }),
       node('c', {
         isContainer: true,
@@ -247,15 +258,15 @@ function node(id, opts = {}) {
   eq(normalizeDocumentType('text'), 'plain', 'text → plain');
   eq(normalizeDocumentType('PLAIN'), 'plain', 'PLAIN → plain');
   eq(normalizeDocumentType('json'), 'json', 'json stays');
-  // non-plain still returns something (fallback to plain translator)
+  // json uses JSON translator (3.2)
   const p = baseProject({
     nodes: [
       node('h1', { isHead: true, documentType: 'json' }),
-      node('a', { content: 'x', position: { x: 0, y: 10 } })
+      node('a', { title: 'k', content: 'x', position: { x: 0, y: 10 } })
     ],
     edges: [{ id: 'e1', source: 'h1', target: 'a' }]
   });
-  eq(assemble(p), 'x', 'json type falls back to plain until 3.2');
+  eq(assemble(p), '{\n  "k": x\n}', 'json type uses JSON translator (3.2)');
 }
 
 // ── 9. Orphans not reachable ───────────────────────────
@@ -286,7 +297,12 @@ function node(id, opts = {}) {
       { id: '1', content: 'a', indentDepth: 0 },
       { id: '2', content: 'b', indentDepth: 1 }
     ],
-    { spacing: 'double', indentSize: 2, showTitles: false }
+    {
+      spacing: 'double',
+      indentSize: 2,
+      showTitles: false,
+      plainIndentHelp: true
+    }
   );
   eq(text, 'a\n\n  b', 'translatePlain standalone');
 }
@@ -295,7 +311,10 @@ function node(id, opts = {}) {
 {
   const p = baseProject({
     nodes: [
-      node('h1', { isHead: true }),
+      node('h1', {
+        isHead: true,
+        settings: { plainIndentHelp: true }
+      }),
       node('outer', {
         isContainer: true,
         content: 'O',

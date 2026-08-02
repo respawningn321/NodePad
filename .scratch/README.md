@@ -46,23 +46,26 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | Order | File | Legacy | Title | Status |
 |------:|------|--------|-------|--------|
 | 9 | [issue-001.md](./document-assembly/issue-001.md) | 3.1 | Shared assembly pipeline | **done** |
-| 10 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator | open |
-| 11 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | open |
-| 12 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator | open |
-| 13 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings | open |
+| 10 | [issue-006.md](./document-assembly/issue-006.md) | 3.6 | Plain Head indent gate + Head inline document chrome | **done** |
+| 11 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator | **done** |
+| 12 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | open |
+| 13 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator | open |
+| 14 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings | open |
 
 ### `hardening-polish` (Phase 4)
 
 | Order | File | Legacy | Title | Status |
 |------:|------|--------|-------|--------|
-| 14 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured | open |
-| 15 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | open |
-| 16 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | open |
-| 17 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | open |
-| 18 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
-| 19 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
-| 20 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
-| 21 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | open |
+| 15 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured | open |
+| 16 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | open |
+| 17 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | open |
+| 18 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | open |
+| 19 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
+| 20 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
+| 21 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
+| 22 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | open |
+| 23 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (Phase 4 timing) |
+| 24 | [issue-010.md](./hardening-polish/issue-010.md) | 4.10 | GitHub README + project definition pack | open (**LAST** — blocked by all other tickets) |
 
 ---
 
@@ -75,6 +78,10 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 5. Commit before starting the next issue.
 
 `depends_on` still uses **legacy IDs** (`1.2a`, `2.1`, …) for stable cross-references.
+
+### Special case: ticket **4.10** (publish last)
+
+[issue-010.md](./hardening-polish/issue-010.md) is blocked by **`ALL_OTHER_V0_1_TICKETS`**: every other current **and future** issue in this tracker must be `done` or `wontfix` before anyone works it. Do not claim 4.10 early. It is the final implement step for a public README + maintainer project-definition pack.
 
 ## Reference specs
 

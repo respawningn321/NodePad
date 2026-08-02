@@ -11,9 +11,10 @@
 
 import { getHierarchyDepth, getChildIds, getNode } from './hierarchy.js';
 import { translatePlain } from './translators/plain.js';
+import { translateJson } from './translators/json.js';
 
-// Re-export indent helper for callers that already import from assembler
-export { indentText } from './translators/plain.js';
+// Re-export indent helpers for callers that already import from assembler
+export { indentText, firstLineIndent } from './translators/plain.js';
 
 /** Default spaces per hierarchy level when Head has no indentSize */
 export const DEFAULT_INDENT_SIZE = 2;
@@ -227,7 +228,14 @@ export function normalizeDocumentType(documentType) {
  * Resolve plain-structure settings for a Head.
  * Prefers Head.settings; migrates project.codeSpacing as fallback.
  *
- * @returns {{ codeSpacing: 'single'|'double', indentSize: number }}
+ * plainIndentHelp (3.6): opt-in first-line indent for Plain Text only.
+ * Default false — hierarchy depth alone never applies assembler indent.
+ *
+ * @returns {{
+ *   codeSpacing: 'single'|'double',
+ *   indentSize: number,
+ *   plainIndentHelp: boolean
+ * }}
  */
 export function resolveHeadAssemblySettings(project, headNode = null) {
   const head =
@@ -251,7 +259,10 @@ export function resolveHeadAssemblySettings(project, headNode = null) {
     indentSize = Math.floor(indentSize);
   }
 
-  return { codeSpacing, indentSize };
+  // Explicit true only — missing / false / other → off (opt-in)
+  const plainIndentHelp = settings.plainIndentHelp === true;
+
+  return { codeSpacing, indentSize, plainIndentHelp };
 }
 
 /**
@@ -267,7 +278,7 @@ export function ensureHeadSettings(headNode) {
 
 /**
  * Build ordered assembly items (non-Head) with indent depths.
- * Shared input shape for all translators.
+ * Shared flat input shape for plain (and simple) translators.
  */
 export function buildAssemblyItems(project, orderedIds) {
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
@@ -278,12 +289,17 @@ export function buildAssemblyItems(project, orderedIds) {
     // Defensive: Heads never contribute content
     if (!node || node.isHead || id === project.activeHeadId) continue;
 
+    const settings =
+      node.settings && typeof node.settings === 'object' ? node.settings : {};
+
     items.push({
       id,
       title: node.title || '',
       content: node.content || '',
       isContainer: !!node.isContainer,
-      indentDepth: getNodeIndentDepth(project, id)
+      indentDepth: getNodeIndentDepth(project, id),
+      jsonIsArray: settings.jsonIsArray === true,
+      parentId: node.parentId || null
     });
   }
 
@@ -291,17 +307,44 @@ export function buildAssemblyItems(project, orderedIds) {
 }
 
 /**
+ * Build a forest of assembly nodes for structured translators (JSON / YAML).
+ * Children follow assembly order; only nodes present in orderedIds are included.
+ *
+ * @returns {Array<object>} root items (parent not in the ordered set / no parent)
+ */
+export function buildAssemblyTree(project, orderedIds) {
+  const flat = buildAssemblyItems(project, orderedIds);
+  const byId = new Map();
+  for (const item of flat) {
+    byId.set(item.id, { ...item, children: [] });
+  }
+
+  const roots = [];
+  for (const item of flat) {
+    const node = byId.get(item.id);
+    const parentId = item.parentId;
+    if (parentId && byId.has(parentId)) {
+      byId.get(parentId).children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+
+/**
  * Assemble Code View output for the active Head.
- * Dispatches by documentType; only Plain Text is fully implemented (3.1).
- * Other types fall back to plain until their tickets (3.2–3.4).
+ * Dispatches by documentType:
+ * - plain (3.1 + 3.6)
+ * - json (3.2)
+ * YAML / Markdown fall back to plain until their tickets (3.3–3.4).
  */
 export function assemble(project) {
   const reachable = getReachableNodes(project);
   if (reachable.size === 0) return '';
 
   const order = orderNodesForAssembly(project, reachable);
-  const items = buildAssemblyItems(project, order);
-  if (items.length === 0) return '';
+  if (order.length === 0) return '';
 
   const head = project.activeHeadId
     ? getNode(project, project.activeHeadId)
@@ -312,26 +355,46 @@ export function assemble(project) {
   const plainOptions = {
     showTitles: !!project.showTitlesInCodeView,
     spacing: headSettings.codeSpacing,
+    indentSize: headSettings.indentSize,
+    // 3.6: first-line indent only when Head opts in (Plain only)
+    plainIndentHelp: headSettings.plainIndentHelp
+  };
+
+  const jsonOptions = {
     indentSize: headSettings.indentSize
   };
 
   switch (docType) {
-    case 'plain':
+    case 'plain': {
+      const items = buildAssemblyItems(project, order);
+      if (items.length === 0) return '';
       return translatePlain(items, plainOptions);
+    }
 
-    // TODO 3.2 — JSON translator (translators/json.js)
-    case 'json':
-      return translatePlain(items, plainOptions);
+    case 'json': {
+      const tree = buildAssemblyTree(project, order);
+      if (tree.length === 0) return '';
+      return translateJson(tree, jsonOptions);
+    }
 
     // TODO 3.3 — YAML translator (translators/yaml.js)
-    case 'yaml':
+    case 'yaml': {
+      const items = buildAssemblyItems(project, order);
+      if (items.length === 0) return '';
       return translatePlain(items, plainOptions);
+    }
 
     // TODO 3.4 — Markdown translator (translators/markdown.js)
-    case 'markdown':
+    case 'markdown': {
+      const items = buildAssemblyItems(project, order);
+      if (items.length === 0) return '';
       return translatePlain(items, plainOptions);
+    }
 
-    default:
+    default: {
+      const items = buildAssemblyItems(project, order);
+      if (items.length === 0) return '';
       return translatePlain(items, plainOptions);
+    }
   }
 }
