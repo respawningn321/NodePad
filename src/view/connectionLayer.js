@@ -4,6 +4,7 @@
 
 import { getReachableNodes } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
+import { isHiddenByCollapse } from '../model/hierarchy.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 
 const COLORS = {
@@ -46,6 +47,13 @@ export function renderEdges(project) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
+    // Hide edges into/out of children of collapsed containers
+    if (
+      isHiddenByCollapse(project, edge.source) ||
+      isHiddenByCollapse(project, edge.target)
+    ) {
+      continue;
+    }
 
     const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = getTopHandle(targetNode);

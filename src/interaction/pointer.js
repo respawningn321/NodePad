@@ -16,11 +16,18 @@ import {
   beginGesture,
   tryConnect,
   doInsertNodeOnEdge,
+  doReparentOntoInGesture,
+  getExpandedDragIds,
   startEditing,
   stopEditing,
   getEditing
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
+import {
+  findNodeAtPoint,
+  getDescendantIds,
+  isHiddenByCollapse
+} from '../model/hierarchy.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
 import {
@@ -185,6 +192,8 @@ function finishMarquee(e) {
   const project = getState();
   const hit = [];
   for (const node of project.nodes) {
+    // Collapsed parents hide children — they are not selectable via marquee
+    if (isHiddenByCollapse(project, node.id)) continue;
     const x = node.position.x;
     const y = node.position.y;
     const w = node.width || 320;
@@ -248,6 +257,10 @@ function onMouseDown(e) {
   const nodeWrapper = e.target.closest('[data-node-id]');
   if (nodeWrapper && e.button === 0) {
     const nodeId = nodeWrapper.dataset.nodeId;
+    const projectCheck = getState();
+    // Hidden children of collapsed containers are not interactive
+    if (isHiddenByCollapse(projectCheck, nodeId)) return;
+
     const isEditingThis = getEditing() === nodeId;
     // Ctrl (Windows/Linux) or Cmd (Mac) toggles multi-select
     const additive = !!(e.ctrlKey || e.metaKey);
@@ -292,11 +305,12 @@ function onMouseDown(e) {
       window._selectedNode = nodeId;
     }
 
-    const ids = getSelectedIds();
     isDragging = true;
     dragAnchorId = nodeId;
-    // Group drag if multi and clicked node is in the set; otherwise just this node
-    currentDragIds = clickedInMulti ? current.slice() : [nodeId];
+    // Group drag if multi and clicked node is in the set; otherwise just this node.
+    // Expand to descendants so containers move their children with them.
+    const baseIds = clickedInMulti ? current.slice() : [nodeId];
+    currentDragIds = getExpandedDragIds(baseIds);
     dragMoved = false;
     gestureStarted = false;
     dragOrigins = new Map();
@@ -419,22 +433,64 @@ function onMouseUp(e) {
         updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
       }
 
-      // Drop single free node onto a connection → insert into chain
-      if (dragIds.length === 1) {
-        const nodeId = dragIds[0];
-        const edgeId = findEdgeNearPoint(getState(), canvasPos.x, canvasPos.y, 22);
-        if (edgeId) {
-          // Undo already captured at drag start; don't double-push
-          if (!hadGesture) beginGesture();
-          const result = doInsertNodeOnEdge(nodeId, edgeId, { withUndo: false });
-          if (result.ok) {
-            showToast('Inserted into connection');
-          } else if (result.reason) {
-            showToast(result.reason);
+      let didStructural = false;
+
+      // Single-node drag (anchor only — not a whole multi-select group):
+      // 1) Drop onto another node → reparent (container)
+      // 2) Else drop onto a connection → insert into chain
+      // Exclude descendants of the dragged anchor from drop targets.
+      if (dragAnchorId && !collapseTo) {
+        const selectionBefore = getSelectedIds();
+        const isSingleLogicalDrag =
+          selectionBefore.length <= 1 ||
+          (selectionBefore.length === 1 && selectionBefore[0] === dragAnchorId);
+
+        // Treat as drop-onto when only one node was the intentional drag
+        // (plus its auto-expanded descendants).
+        const intentional = selectionBefore.length > 0 ? selectionBefore : [dragAnchorId];
+        const onlyOneIntentional = intentional.length === 1;
+
+        if (onlyOneIntentional || isSingleLogicalDrag) {
+          const draggedId = intentional[0] || dragAnchorId;
+          const exclude = new Set([
+            draggedId,
+            ...getDescendantIds(project, draggedId),
+            ...dragIds
+          ]);
+          const target = findNodeAtPoint(
+            getState(),
+            canvasPos.x,
+            canvasPos.y,
+            [...exclude]
+          );
+          if (target) {
+            if (!hadGesture) beginGesture();
+            const result = doReparentOntoInGesture(draggedId, target.id);
+            if (result.ok) {
+              showToast('Nested into container');
+              didStructural = true;
+            } else if (result.reason) {
+              showToast(result.reason);
+            }
+          } else if (dragIds.length === 1 || onlyOneIntentional) {
+            const edgeId = findEdgeNearPoint(getState(), canvasPos.x, canvasPos.y, 22);
+            if (edgeId) {
+              if (!hadGesture) beginGesture();
+              const result = doInsertNodeOnEdge(draggedId, edgeId, {
+                withUndo: false
+              });
+              if (result.ok) {
+                showToast('Inserted into connection');
+                didStructural = true;
+              } else if (result.reason) {
+                showToast(result.reason);
+              }
+            }
           }
         }
       }
 
+      void didStructural;
       clearInsertTargetHighlight();
       onRender();
     } else if (collapseTo) {
@@ -589,9 +645,12 @@ function onContextClick(e) {
     if (window._showContextMenu) {
       const project = getState();
       const ids = getSelectedIds();
+      const ctxNode = project.nodes.find(n => n.id === nodeId);
       window._showContextMenu(e.clientX, e.clientY, nodeId, {
         isHead: isHeadNode(project, nodeId),
         isActiveHead: project.activeHeadId === nodeId,
+        isContainer: !!(ctxNode && ctxNode.isContainer),
+        applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
         codeSpacing: project.codeSpacing || 'double',
         selectionCount: ids.length,
         selectedIds: ids

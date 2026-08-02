@@ -34,12 +34,12 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 
 ### `containers` (Phase 2)
 
-| Order | File | Legacy | Title |
-|------:|------|--------|-------|
-| 5 | [issue-001.md](./containers/issue-001.md) | 2.1 | Container flag + parenting |
-| 6 | [issue-002.md](./containers/issue-002.md) | 2.2 | Collapse/expand + File Head |
-| 7 | [issue-003.md](./containers/issue-003.md) | 2.3 | Hierarchy rules + indentation |
-| 8 | [issue-004.md](./containers/issue-004.md) | 2.4 | Group + To File |
+| Order | File | Legacy | Title | Status |
+|------:|------|--------|-------|--------|
+| 5 | [issue-001.md](./containers/issue-001.md) | 2.1 | Container flag + parenting | **done** |
+| 6 | [issue-002.md](./containers/issue-002.md) | 2.2 | Collapse/expand + File Head | **done** |
+| 7 | [issue-003.md](./containers/issue-003.md) | 2.3 | Hierarchy rules + indentation | **done** |
+| 8 | [issue-004.md](./containers/issue-004.md) | 2.4 | Group + To File | **done** |
 
 ### `document-assembly` (Phase 3)
 

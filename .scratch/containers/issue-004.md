@@ -1,8 +1,7 @@
 ---
 title: "Multi-select Group + To File"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "2.4"
 phase: 2
 depends_on:
@@ -33,11 +32,15 @@ Optional later (not required here): auto-arrange selection into a clean connecti
 
 ## Acceptance criteria (from v0.1 AC §3)
 
-- [ ] Multi-select → “Group” wraps selection in a normal container.
-- [ ] Multi-select → “To File” wraps selection in a new Head container.
-- [ ] After To File, the new Head is a Head (`isHead`) and container (`isContainer`) as appropriate.
-- [ ] Selection’s relative layout is preserved inside the new parent (reasonable bounding box / padding).
-- [ ] Undo restores pre-wrap graph.
+- [x] Multi-select → “Group” wraps selection in a normal container.
+- [x] Multi-select → “To File” wraps selection in a new Head container.
+- [x] After To File, the new Head is a Head (`isHead`) and container (`isContainer`) as appropriate.
+- [x] Selection’s relative layout is preserved inside the new parent (reasonable bounding box / padding).
+- [x] Undo restores pre-wrap graph.
+
+## Completion notes
+
+Group / To File available for selection count ≥ 1 (single-node wrap allowed for flexibility).
 
 ## Files expected to be touched
 

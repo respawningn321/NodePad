@@ -34,6 +34,16 @@ import {
   reverseExpandPushes,
   measureNodeHeightFromDom
 } from './model/layout.js';
+import {
+  setContainerFlag,
+  reparentOnto,
+  fitContainerAndAncestors,
+  expandDragIds,
+  wrapNodesInContainer,
+  ensureHierarchyFields,
+  getDescendantIds,
+  isHiddenByCollapse
+} from './model/hierarchy.js';
 
 const MAX_UNDO = 50;
 
@@ -193,6 +203,7 @@ export function doMoveNode(nodeId, x, y) {
 /** Commit drag with snap + undo snapshot taken at drag start via beginGesture */
 export function commitMoveNode(nodeId, x, y) {
   moveNode(project, nodeId, snapToGrid(x), snapToGrid(y));
+  fitContainerAndAncestors(project, nodeId);
   scheduleAutosave();
 }
 
@@ -203,12 +214,181 @@ export function doMoveNodes(positions) {
   }
 }
 
-/** Commit group drag with snap */
+/** Commit group drag with snap; refit ancestor containers of moved nodes. */
 export function commitMoveNodes(positions) {
   for (const { id, x, y } of positions) {
     moveNode(project, id, snapToGrid(x), snapToGrid(y));
   }
+  const fitted = new Set();
+  for (const { id } of positions) {
+    const node = project.nodes.find(n => n.id === id);
+    const parentId = node?.parentId;
+    if (parentId && !fitted.has(parentId)) {
+      fitted.add(parentId);
+      fitContainerAndAncestors(project, parentId);
+    }
+    // Container itself may need refit after children moved with it
+    if (node?.isContainer && !fitted.has(id)) {
+      fitted.add(id);
+      fitContainerAndAncestors(project, id);
+    }
+  }
   scheduleAutosave();
+}
+
+/**
+ * Expand selection to include descendants so dragging a container moves children.
+ */
+export function getExpandedDragIds(ids) {
+  return expandDragIds(project, ids && ids.length ? ids : selectedIds);
+}
+
+/**
+ * Mark / unmark a node as a container (right-click “Set as container”).
+ */
+export function doSetAsContainer(nodeId, isContainer = true) {
+  if (!nodeId) return false;
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!!node.isContainer === !!isContainer) return true;
+  pushUndo();
+  setContainerFlag(project, nodeId, isContainer);
+  scheduleAutosave();
+  return true;
+}
+
+/**
+ * Drag-onto parenting: make target the parent container of the dragged node.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+export function doReparentOnto(childId, parentId) {
+  if (!childId || !parentId || childId === parentId) {
+    return { ok: false, reason: 'Invalid drop target' };
+  }
+  const child = project.nodes.find(n => n.id === childId);
+  const parent = project.nodes.find(n => n.id === parentId);
+  if (!child || !parent) return { ok: false, reason: 'Node not found' };
+
+  // Cannot drop onto own descendant
+  const descendants = new Set(getDescendantIds(project, childId));
+  if (descendants.has(parentId)) {
+    return { ok: false, reason: 'Cannot parent a node into its own descendant' };
+  }
+
+  // Already a child of this parent
+  if (child.parentId === parentId) return { ok: true };
+
+  // Undo already pushed at drag start (gesture) — only push if not already
+  // gesturing; callers that used beginGesture should pass withUndo:false
+  pushUndo();
+  const ok = reparentOnto(project, childId, parentId);
+  if (!ok) {
+    undoStack.pop();
+    return { ok: false, reason: 'Could not reparent' };
+  }
+  scheduleAutosave();
+  return { ok: true };
+}
+
+/**
+ * Drag-onto without an extra undo frame (undo was captured at drag start).
+ */
+export function doReparentOntoInGesture(childId, parentId) {
+  if (!childId || !parentId || childId === parentId) {
+    return { ok: false, reason: 'Invalid drop target' };
+  }
+  const child = project.nodes.find(n => n.id === childId);
+  const parent = project.nodes.find(n => n.id === parentId);
+  if (!child || !parent) return { ok: false, reason: 'Node not found' };
+
+  const descendants = new Set(getDescendantIds(project, childId));
+  if (descendants.has(parentId)) {
+    return { ok: false, reason: 'Cannot parent a node into its own descendant' };
+  }
+  if (child.parentId === parentId) return { ok: true };
+
+  const ok = reparentOnto(project, childId, parentId);
+  if (!ok) return { ok: false, reason: 'Could not reparent' };
+  scheduleAutosave();
+  return { ok: true };
+}
+
+/** Per-container Apply indentation toggle (default on). */
+export function doSetApplyIndentation(nodeId, apply) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!node.isContainer) return false;
+  const next = apply !== false;
+  if (node.applyIndentation === next) return true;
+  pushUndo();
+  node.applyIndentation = next;
+  scheduleAutosave();
+  return true;
+}
+
+export function doToggleApplyIndentation(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!node.isContainer) return false;
+  pushUndo();
+  node.applyIndentation = node.applyIndentation === false;
+  scheduleAutosave();
+  return true;
+}
+
+/**
+ * Multi-select → Group: wrap selection in a normal container.
+ * Accepts selection of ≥ 1 node.
+ * @returns {object|null} new container node
+ */
+export function doGroupSelection(ids) {
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return null;
+  pushUndo();
+  const container = wrapNodesInContainer(project, list, {
+    asHead: false,
+    title: 'Group'
+  });
+  if (!container) {
+    undoStack.pop();
+    return null;
+  }
+  selectedIds = [container.id];
+  editingNodeId = null;
+  editingField = null;
+  scheduleAutosave();
+  return container;
+}
+
+/**
+ * Multi-select → To File: wrap selection in a new Head container, activate it.
+ * @returns {object|null} new Head-container node
+ */
+export function doSelectionToFile(ids) {
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return null;
+  pushUndo();
+  const container = wrapNodesInContainer(project, list, {
+    asHead: true,
+    title: ''
+  });
+  if (!container) {
+    undoStack.pop();
+    return null;
+  }
+  selectedIds = [container.id];
+  editingNodeId = null;
+  editingField = null;
+  scheduleAutosave();
+  return container;
+}
+
+/** Whether a node should be interactive/visible on the canvas. */
+export function isNodeCanvasVisible(nodeId) {
+  return !isHiddenByCollapse(project, nodeId);
 }
 
 /** Snapshot state before a multi-step gesture (e.g. drag start) */
@@ -219,6 +399,7 @@ export function beginGesture() {
 /**
  * Toggle collapse. On expand, caller should render then call finishExpandLayout.
  * On collapse, reverse expand pushes immediately.
+ * Containers: children stay in the model but are hidden while collapsed (2.2).
  */
 export function doToggleCollapse(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
@@ -227,8 +408,11 @@ export function doToggleCollapse(nodeId) {
   pushUndo();
 
   if (node.collapsed) {
-    // Expanding
+    // Expanding — restore child visibility via render; refit container bounds
     node.collapsed = false;
+    if (node.isContainer) {
+      fitContainerAndAncestors(project, nodeId);
+    }
     scheduleAutosave();
     return { expanded: true, nodeId };
   }
@@ -237,7 +421,17 @@ export function doToggleCollapse(nodeId) {
   reverseExpandPushes(project, node);
   node.collapsed = true;
   // Heads keep a taller collapsed height so the note/title stays visible
+  // Head-containers ("File Head") use the same taller collapsed chrome
   node.height = isHeadNode(project, node) ? 58 : 36;
+  // Drop hidden descendants from selection (they are not interactive)
+  if (node.isContainer) {
+    const hidden = new Set(getDescendantIds(project, nodeId));
+    selectedIds = selectedIds.filter(id => !hidden.has(id));
+    if (editingNodeId && hidden.has(editingNodeId)) {
+      editingNodeId = null;
+      editingField = null;
+    }
+  }
   scheduleAutosave();
   return { expanded: false, nodeId };
 }
@@ -250,8 +444,12 @@ export function finishExpandLayout(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node || node.collapsed) return;
 
-  const measured = measureNodeHeightFromDom(nodeId);
-  if (measured) node.height = measured;
+  if (node.isContainer && Array.isArray(node.children) && node.children.length > 0) {
+    fitContainerAndAncestors(project, nodeId);
+  } else {
+    const measured = measureNodeHeightFromDom(nodeId);
+    if (measured) node.height = measured;
+  }
 
   pushNodesForExpand(project, nodeId);
   scheduleAutosave();

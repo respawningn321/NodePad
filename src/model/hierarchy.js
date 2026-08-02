@@ -1,0 +1,575 @@
+/**
+ * Hierarchy — parent/child containers, bounds fitting, wrap helpers
+ *
+ * Dual links: node.parentId + parent.children[] (Architecture Spec).
+ * Edge policy (ticket 2.3): parent owns external I/O — when parenting,
+ * edges that cross the new parent boundary are rewired to the parent.
+ */
+
+import { nextId } from './node.js';
+
+// Local snap avoids circular import with project.js (which loads hierarchy on load).
+const GRID = 20;
+function snapToGrid(value) {
+  return Math.round(value / GRID) * GRID;
+}
+
+/** Padding around children when fitting a container frame */
+export const CONTAINER_PAD = 20;
+/** Extra top inset so header + optional body area remain usable */
+export const CONTAINER_TOP_INSET = 36;
+/** Minimum container size when empty / newly marked */
+export const CONTAINER_MIN_W = 280;
+export const CONTAINER_MIN_H = 120;
+
+/** Ensure hierarchy fields exist on a node (in-place). */
+export function ensureHierarchyFields(node) {
+  if (!node) return node;
+  if (node.isContainer == null) node.isContainer = false;
+  if (node.parentId === undefined) node.parentId = null;
+  if (!Array.isArray(node.children)) node.children = [];
+  if (node.applyIndentation == null) node.applyIndentation = true;
+  return node;
+}
+
+/** Normalize hierarchy fields for every node in a project. */
+export function normalizeProjectHierarchy(project) {
+  if (!project || !Array.isArray(project.nodes)) return project;
+  const byId = new Map();
+  for (const n of project.nodes) {
+    ensureHierarchyFields(n);
+    byId.set(n.id, n);
+  }
+
+  // Drop dangling parent/child refs; rebuild children from parentId for consistency
+  for (const n of project.nodes) {
+    if (n.parentId && !byId.has(n.parentId)) n.parentId = null;
+    n.children = [];
+  }
+  for (const n of project.nodes) {
+    if (n.parentId && byId.has(n.parentId)) {
+      const parent = byId.get(n.parentId);
+      parent.isContainer = true;
+      if (!parent.children.includes(n.id)) parent.children.push(n.id);
+    }
+  }
+  return project;
+}
+
+export function getNode(project, nodeId) {
+  return project.nodes.find(n => n.id === nodeId) || null;
+}
+
+/** Direct children ids (copy). */
+export function getChildIds(project, nodeId) {
+  const node = getNode(project, nodeId);
+  if (!node || !Array.isArray(node.children)) return [];
+  return node.children.slice();
+}
+
+/** All descendant ids (depth-first). */
+export function getDescendantIds(project, nodeId) {
+  const result = [];
+  const stack = getChildIds(project, nodeId).slice().reverse();
+  const seen = new Set();
+  while (stack.length) {
+    const id = stack.pop();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    const kids = getChildIds(project, id);
+    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+  }
+  return result;
+}
+
+/** Walk parentId chain; true if ancestorId is an ancestor of nodeId. */
+export function isAncestor(project, ancestorId, nodeId) {
+  if (!ancestorId || !nodeId || ancestorId === nodeId) return false;
+  let cur = getNode(project, nodeId);
+  const guard = new Set();
+  while (cur && cur.parentId) {
+    if (guard.has(cur.id)) break;
+    guard.add(cur.id);
+    if (cur.parentId === ancestorId) return true;
+    cur = getNode(project, cur.parentId);
+  }
+  return false;
+}
+
+/** Would making childId a child of parentId create a hierarchy cycle? */
+export function wouldCreateHierarchyCycle(project, childId, parentId) {
+  if (!childId || !parentId) return false;
+  if (childId === parentId) return true;
+  // parentId is under childId → cycle
+  return isAncestor(project, childId, parentId) || childId === parentId;
+}
+
+/**
+ * True if the node is hidden because some ancestor container is collapsed.
+ */
+export function isHiddenByCollapse(project, nodeId) {
+  let cur = getNode(project, nodeId);
+  if (!cur) return true;
+  const guard = new Set();
+  while (cur && cur.parentId) {
+    if (guard.has(cur.id)) break;
+    guard.add(cur.id);
+    const parent = getNode(project, cur.parentId);
+    if (!parent) break;
+    if (parent.collapsed) return true;
+    cur = parent;
+  }
+  return false;
+}
+
+/**
+ * Mark or unmark a node as a container.
+ * Unmarking reparents children to this node's parent (or root).
+ */
+export function setContainerFlag(project, nodeId, isContainer = true) {
+  const node = getNode(project, nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+
+  if (isContainer) {
+    node.isContainer = true;
+    if (node.applyIndentation == null) node.applyIndentation = true;
+    if (!Array.isArray(node.children)) node.children = [];
+    return true;
+  }
+
+  // Unset: lift children to grandparent
+  const childIds = node.children.slice();
+  const grandparentId = node.parentId || null;
+  for (const cid of childIds) {
+    detachFromParent(project, cid);
+    if (grandparentId) {
+      attachChild(project, grandparentId, cid, { rewireEdges: false, fit: false });
+    }
+  }
+  node.isContainer = false;
+  node.children = [];
+  return true;
+}
+
+/** Detach node from its current parent (if any). Does not delete the node. */
+export function detachFromParent(project, nodeId) {
+  const node = getNode(project, nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!node.parentId) {
+    node.parentId = null;
+    return true;
+  }
+  const parent = getNode(project, node.parentId);
+  if (parent) {
+    ensureHierarchyFields(parent);
+    parent.children = parent.children.filter(id => id !== nodeId);
+  }
+  node.parentId = null;
+  return true;
+}
+
+/**
+ * Attach child under parent. Makes parent a container.
+ * @param {{ rewireEdges?: boolean, fit?: boolean }} [opts]
+ */
+export function attachChild(project, parentId, childId, opts = {}) {
+  const rewireEdges = opts.rewireEdges !== false;
+  const fit = opts.fit !== false;
+
+  if (wouldCreateHierarchyCycle(project, childId, parentId)) return false;
+  const parent = getNode(project, parentId);
+  const child = getNode(project, childId);
+  if (!parent || !child) return false;
+  if (parentId === childId) return false;
+
+  ensureHierarchyFields(parent);
+  ensureHierarchyFields(child);
+
+  // Already attached
+  if (child.parentId === parentId && parent.children.includes(childId)) {
+    if (fit) fitContainerToChildren(project, parentId);
+    return true;
+  }
+
+  detachFromParent(project, childId);
+
+  parent.isContainer = true;
+  if (parent.applyIndentation == null) parent.applyIndentation = true;
+  child.parentId = parentId;
+  if (!parent.children.includes(childId)) parent.children.push(childId);
+
+  if (rewireEdges) rewireExternalEdgesToParent(project, parentId, [childId]);
+  if (fit) fitContainerToChildren(project, parentId);
+  return true;
+}
+
+/**
+ * Drag-onto reparent: target becomes parent (and container); dragged becomes child.
+ */
+export function reparentOnto(project, childId, parentId) {
+  return attachChild(project, parentId, childId, { rewireEdges: true, fit: true });
+}
+
+/**
+ * When nodes become children of parent, rewire edges that leave the parent
+ * subtree so the parent owns external I/O.
+ *
+ * For each edge with one endpoint in `newMemberIds` (or full descendant set
+ * of parent after attach) and the other outside the parent subtree:
+ * - replace the inside endpoint with parentId
+ * - drop the edge if the rewrite is invalid (self-loop, duplicate, Head target,
+ *   would give parent two in/out)
+ */
+export function rewireExternalEdgesToParent(project, parentId, memberIds) {
+  const parent = getNode(project, parentId);
+  if (!parent) return;
+
+  const inside = new Set([parentId, ...getDescendantIds(project, parentId)]);
+  // memberIds may already be attached; ensure included
+  for (const id of memberIds || []) inside.add(id);
+
+  const next = [];
+  for (const edge of project.edges) {
+    const srcIn = inside.has(edge.source);
+    const tgtIn = inside.has(edge.target);
+
+    // Fully internal or fully external — keep as-is
+    if (srcIn === tgtIn) {
+      next.push(edge);
+      continue;
+    }
+
+    // Cross boundary: parent owns external I/O — rewire inside end → parent
+    let source = edge.source;
+    let target = edge.target;
+    if (srcIn && !tgtIn) source = parentId;
+    if (!srcIn && tgtIn) target = parentId;
+
+    // Self-loop after rewire → drop
+    if (source === target) continue;
+
+    // Head cannot be a connection target
+    const targetNode = getNode(project, target);
+    if (targetNode && targetNode.isHead) continue;
+
+    // Drop if this source→target already queued
+    if (next.some(e => e.source === source && e.target === target)) continue;
+
+    next.push({ id: edge.id, source, target });
+  }
+
+  // Enforce max one outgoing / one incoming (linear chain rule)
+  const outOf = new Map();
+  const inOf = new Map();
+  const cleaned = [];
+  for (const e of next) {
+    if (outOf.has(e.source) || inOf.has(e.target)) continue;
+    outOf.set(e.source, e.id);
+    inOf.set(e.target, e.id);
+    cleaned.push(e);
+  }
+  project.edges = cleaned;
+}
+
+/**
+ * Expand container position/size to encompass all direct children (recursive
+ * fit walks from leaves up via fitContainerAndAncestors).
+ */
+export function fitContainerToChildren(project, containerId) {
+  const container = getNode(project, containerId);
+  if (!container || !container.isContainer) return;
+  ensureHierarchyFields(container);
+
+  const childIds = container.children.filter(id => getNode(project, id));
+  if (childIds.length === 0) return;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const cid of childIds) {
+    const child = getNode(project, cid);
+    if (!child) continue;
+    // If child is a collapsed container, use its collapsed box; else full box
+    const w = child.width || 320;
+    const h = child.height || 160;
+    minX = Math.min(minX, child.position.x);
+    minY = Math.min(minY, child.position.y);
+    maxX = Math.max(maxX, child.position.x + w);
+    maxY = Math.max(maxY, child.position.y + h);
+  }
+
+  if (!Number.isFinite(minX)) return;
+
+  const pad = CONTAINER_PAD;
+  const topInset = CONTAINER_TOP_INSET;
+  const newX = minX - pad;
+  const newY = minY - topInset;
+  const newW = Math.max(CONTAINER_MIN_W, maxX - minX + pad * 2);
+  const newH = Math.max(CONTAINER_MIN_H, maxY - minY + topInset + pad);
+
+  container.position.x = newX;
+  container.position.y = newY;
+  container.width = newW;
+  if (!container.collapsed) {
+    container.height = newH;
+  }
+}
+
+/** Fit this container then walk up ancestors. */
+export function fitContainerAndAncestors(project, nodeId) {
+  let cur = getNode(project, nodeId);
+  const guard = new Set();
+  while (cur) {
+    if (guard.has(cur.id)) break;
+    guard.add(cur.id);
+    if (cur.isContainer) fitContainerToChildren(project, cur.id);
+    cur = cur.parentId ? getNode(project, cur.parentId) : null;
+  }
+}
+
+/**
+ * Move a node and all descendants by the same delta (absolute positions).
+ */
+export function translateSubtree(project, rootId, dx, dy) {
+  if (!dx && !dy) return;
+  const root = getNode(project, rootId);
+  if (!root) return;
+  root.position.x += dx;
+  root.position.y += dy;
+  for (const id of getDescendantIds(project, rootId)) {
+    const n = getNode(project, id);
+    if (n) {
+      n.position.x += dx;
+      n.position.y += dy;
+    }
+  }
+}
+
+/**
+ * Expand drag ids so moving a container also moves its descendants.
+ * Avoids double-counting when both parent and child are already selected.
+ */
+export function expandDragIds(project, ids) {
+  const set = new Set();
+  for (const id of ids || []) {
+    if (!id || set.has(id)) continue;
+    set.add(id);
+    for (const d of getDescendantIds(project, id)) set.add(d);
+  }
+  return [...set];
+}
+
+/**
+ * Hit-test: find a node under (canvasX, canvasY) excluding excludeIds.
+ * Prefers the topmost (last in project.nodes) non-hidden node whose bounds contain the point.
+ * When preferring a drop parent, skip descendants of the dragged node.
+ */
+export function findNodeAtPoint(project, canvasX, canvasY, excludeIds = []) {
+  const exclude = new Set(excludeIds);
+  // Walk reverse so later-rendered (visually on top) wins; also prefer smaller area
+  const hits = [];
+  for (const node of project.nodes) {
+    if (exclude.has(node.id)) continue;
+    if (isHiddenByCollapse(project, node.id)) continue;
+    const w = node.width || 320;
+    const h = node.collapsed
+      ? node.height || 36
+      : node.height || 160;
+    if (
+      canvasX >= node.position.x &&
+      canvasX <= node.position.x + w &&
+      canvasY >= node.position.y &&
+      canvasY <= node.position.y + h
+    ) {
+      hits.push({ node, area: w * h });
+    }
+  }
+  if (hits.length === 0) return null;
+  // Prefer smallest area (most specific nested target)
+  hits.sort((a, b) => a.area - b.area);
+  return hits[0].node;
+}
+
+/**
+ * Wrap selected nodes in a new container.
+ * @param {{ asHead?: boolean, title?: string }} [opts]
+ * @returns {object|null} the new container node
+ */
+export function wrapNodesInContainer(project, ids, opts = {}) {
+  const asHead = !!opts.asHead;
+  const title = opts.title != null ? opts.title : asHead ? '' : 'Group';
+
+  const list = [];
+  const seen = new Set();
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    const n = getNode(project, id);
+    if (!n) continue;
+    // Skip nodes whose ancestor is also in the selection (wrap top-level only)
+    seen.add(id);
+    list.push(n);
+  }
+  if (list.length === 0) return null;
+
+  const selectedSet = new Set(list.map(n => n.id));
+  const topLevel = list.filter(n => {
+    // Exclude if any ancestor is also selected
+    let cur = n;
+    const guard = new Set();
+    while (cur && cur.parentId) {
+      if (guard.has(cur.id)) break;
+      guard.add(cur.id);
+      if (selectedSet.has(cur.parentId)) return false;
+      cur = getNode(project, cur.parentId);
+    }
+    return true;
+  });
+  if (topLevel.length === 0) return null;
+
+  // Bounding box of top-level selection
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const n of topLevel) {
+    const w = n.width || 320;
+    const h = n.height || 160;
+    minX = Math.min(minX, n.position.x);
+    minY = Math.min(minY, n.position.y);
+    maxX = Math.max(maxX, n.position.x + w);
+    maxY = Math.max(maxY, n.position.y + h);
+  }
+
+  const pad = CONTAINER_PAD;
+  const topInset = CONTAINER_TOP_INSET;
+  const cx = snapToGrid(minX - pad);
+  const cy = snapToGrid(minY - topInset);
+  const cw = Math.max(CONTAINER_MIN_W, maxX - minX + pad * 2);
+  const ch = Math.max(CONTAINER_MIN_H, maxY - minY + topInset + pad);
+
+  // Shared grandparent if all top-level share one; else root
+  const parentIds = new Set(topLevel.map(n => n.parentId || null));
+  const sharedParent =
+    parentIds.size === 1 ? [...parentIds][0] : null;
+
+  const container = {
+    id: nextId(),
+    title,
+    content: '',
+    position: { x: cx, y: cy },
+    width: cw,
+    height: ch,
+    collapsed: false,
+    isHead: asHead,
+    documentType: asHead ? 'plain' : 'plain',
+    isContainer: true,
+    parentId: null,
+    children: [],
+    applyIndentation: true,
+    expandPushes: null
+  };
+  project.nodes.push(container);
+
+  if (asHead) {
+    project.activeHeadId = container.id;
+    if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
+    if (!project.openTabIds.includes(container.id)) {
+      project.openTabIds.push(container.id);
+    }
+  }
+
+  // Attach under shared parent if any
+  if (sharedParent) {
+    attachChild(project, sharedParent, container.id, {
+      rewireEdges: false,
+      fit: false
+    });
+  }
+
+  // Reparent top-level selection into container
+  for (const n of topLevel) {
+    attachChild(project, container.id, n.id, {
+      rewireEdges: false,
+      fit: false
+    });
+  }
+
+  // Rewire external edges once for the whole group
+  rewireExternalEdgesToParent(
+    project,
+    container.id,
+    topLevel.map(n => n.id)
+  );
+
+  fitContainerToChildren(project, container.id);
+  if (sharedParent) fitContainerAndAncestors(project, sharedParent);
+
+  return container;
+}
+
+/**
+ * Clean hierarchy when deleting a node: lift children to grandparent, detach from parent.
+ * Call before removing the node from project.nodes.
+ */
+export function prepareNodeDeletion(project, nodeId) {
+  const node = getNode(project, nodeId);
+  if (!node) return;
+  ensureHierarchyFields(node);
+
+  const grandparentId = node.parentId || null;
+  const childIds = (node.children || []).slice();
+
+  for (const cid of childIds) {
+    detachFromParent(project, cid);
+    if (grandparentId) {
+      attachChild(project, grandparentId, cid, { rewireEdges: false, fit: false });
+    }
+  }
+
+  detachFromParent(project, nodeId);
+  if (grandparentId) fitContainerAndAncestors(project, grandparentId);
+}
+
+/**
+ * Depth of a node in the container hierarchy (root = 0).
+ * Used later by assembly for indentation (ticket 3.1).
+ */
+export function getHierarchyDepth(project, nodeId) {
+  let depth = 0;
+  let cur = getNode(project, nodeId);
+  const guard = new Set();
+  while (cur && cur.parentId) {
+    if (guard.has(cur.id)) break;
+    guard.add(cur.id);
+    const parent = getNode(project, cur.parentId);
+    if (!parent) break;
+    // Only count parents that apply indentation
+    if (parent.isContainer && parent.applyIndentation !== false) {
+      depth += 1;
+    }
+    cur = parent;
+  }
+  return depth;
+}
+
+/**
+ * Ordered walk helpers for assembly (stub until 3.1 finishes indent).
+ * Returns child ids sorted by position Y then X.
+ */
+export function getOrderedChildIds(project, containerId) {
+  const ids = getChildIds(project, containerId);
+  return ids
+    .map(id => getNode(project, id))
+    .filter(Boolean)
+    .sort((a, b) => {
+      if (a.position.y !== b.position.y) return a.position.y - b.position.y;
+      return a.position.x - b.position.x;
+    })
+    .map(n => n.id);
+}
+

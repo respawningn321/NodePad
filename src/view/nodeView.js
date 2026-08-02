@@ -8,6 +8,7 @@
 
 import { getReachableNodes } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
+import { isHiddenByCollapse, ensureHierarchyFields } from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
 
 let wrapperEl = null;
@@ -25,8 +26,10 @@ function cb(name, ...args) {
 
 /** Build DOM for a single node. selectedIds: string | string[] | Set | null */
 export function createNodeElement(project, node, selectedIds, reachable, editingId) {
+  ensureHierarchyFields(node);
   const head = isHeadNode(project, node);
   const isActiveHead = project.activeHeadId === node.id;
+  const isContainer = !!node.isContainer;
   // Active path highlighting follows reachability from activeHeadId only
   const onActivePath = reachable.has(node.id);
   const isSelected = isIdSelected(selectedIds, node.id);
@@ -41,6 +44,9 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   nodeEl.className = 'node';
   if (head) nodeEl.classList.add('head');
   if (isActiveHead) nodeEl.classList.add('active-head');
+  if (isContainer) nodeEl.classList.add('container-node');
+  if (isContainer && !head) nodeEl.classList.add('normal-container');
+  if (isContainer && head) nodeEl.classList.add('head-container');
   // Active path highlighting from activeHeadId only.
   // Non-active Heads stay full opacity (findable) — never dimmed as "inactive".
   if (onActivePath) nodeEl.classList.add('active');
@@ -56,20 +62,35 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     nodeEl.style.height = ch + 'px';
     nodeEl.style.overflow = 'hidden';
     if (head) nodeEl.classList.add('head-collapsed');
+    if (isContainer) nodeEl.classList.add('container-collapsed');
+  } else if (isContainer && Array.isArray(node.children) && node.children.length > 0) {
+    // Expanded container frame uses model size (fit to children)
+    nodeEl.style.height = (node.height || 160) + 'px';
+    nodeEl.classList.add('container-expanded');
   }
 
   // ── Header ──
   const header = document.createElement('div');
   header.className = 'node-header';
   if (head) header.classList.add('head-header');
+  if (isContainer && !head) header.classList.add('container-header');
 
   if (head) {
     const badge = document.createElement('span');
     badge.className = 'head-badge';
-    badge.textContent = 'HEAD';
-    badge.title = isActiveHead
-      ? 'Active Head (assembly root)'
-      : 'Head (not active — right-click Set as active)';
+    // Collapsed Head-container → "File Head" for easy identification (2.2)
+    if (isContainer && isCollapsed) {
+      badge.textContent = 'FILE HEAD';
+      badge.classList.add('file-head-badge');
+      badge.title = isActiveHead
+        ? 'Active File Head (collapsed Head container)'
+        : 'File Head (collapsed Head container — not active)';
+    } else {
+      badge.textContent = 'HEAD';
+      badge.title = isActiveHead
+        ? 'Active Head (assembly root)'
+        : 'Head (not active — right-click Set as active)';
+    }
     header.appendChild(badge);
 
     // Settings gear for code spacing (project-level for now)
@@ -140,9 +161,11 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   // ── Body ──
   // Heads still show body in the canvas for identity/notes, but assembler never includes it.
+  // Expanded containers: body sits in the top content strip; children render as siblings on canvas.
   if (!isCollapsed) {
     const body = document.createElement('pre');
     body.className = 'node-body';
+    if (isContainer) body.classList.add('container-body');
     body.spellcheck = false;
     body.textContent = node.content || '';
     applyEditable(body, isEditing, () => {
@@ -293,15 +316,45 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
     hint.style.display = 'none';
   }
 
-  for (const node of project.nodes) {
+  // Draw deeper nesting later (on top). Containers under free nodes of same
+  // depth still paint first so children sit above the frame.
+  function nestDepth(node) {
+    let d = 0;
+    let cur = node;
+    const guard = new Set();
+    while (cur && cur.parentId) {
+      if (guard.has(cur.id)) break;
+      guard.add(cur.id);
+      d += 1;
+      cur = project.nodes.find(n => n.id === cur.parentId);
+    }
+    return d;
+  }
+  const sorted = [...project.nodes].sort((a, b) => {
+    const da = nestDepth(a);
+    const db = nestDepth(b);
+    if (da !== db) return da - db;
+    const ac = a.isContainer ? 0 : 1;
+    const bc = b.isContainer ? 0 : 1;
+    return ac - bc;
+  });
+
+  for (const node of sorted) {
+    // Hide children while any ancestor container is collapsed
+    if (isHiddenByCollapse(project, node.id)) continue;
     const el = createNodeElement(project, node, selectedIds, reachable, editingId);
     if (el) wrapperEl.appendChild(el);
   }
 
   for (const node of project.nodes) {
+    if (isHiddenByCollapse(project, node.id)) continue;
     const head = isHeadNode(project, node);
     if (node.collapsed) {
       node.height = getCollapsedHeight(head);
+      continue;
+    }
+    // Expanded containers keep fitted height from hierarchy (don't shrink to content)
+    if (node.isContainer && Array.isArray(node.children) && node.children.length > 0) {
       continue;
     }
     const nodeEl = wrapperEl.querySelector(`[data-node-id="${node.id}"] > .node`);

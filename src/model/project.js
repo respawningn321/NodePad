@@ -4,6 +4,7 @@
 
 import { syncIdCounterFromProject } from './node.js';
 import { syncEdgeIdCounterFromProject } from './edge.js';
+import { normalizeProjectHierarchy } from './hierarchy.js';
 
 const GRID = 20;
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
@@ -131,6 +132,9 @@ export function loadProject(json) {
     }
   }
 
+  // Hierarchy: dual-link consistency + defaults for v0 files
+  normalizeProjectHierarchy(project);
+
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
 
@@ -151,6 +155,10 @@ function normalizeNode(n) {
     collapsed: !!n.collapsed,
     isHead: !!n.isHead,
     documentType: n.documentType || 'plain',
+    isContainer: !!n.isContainer,
+    parentId: n.parentId ?? null,
+    children: Array.isArray(n.children) ? n.children.slice() : [],
+    applyIndentation: n.applyIndentation !== false,
     // Layout bookkeeping for expand/collapse gap restore
     expandPushes: Array.isArray(n.expandPushes) ? n.expandPushes : null
   };
@@ -186,6 +194,10 @@ export function serializeProject(project) {
         collapsed: n.collapsed,
         isHead: !!n.isHead,
         documentType: n.documentType || 'plain',
+        isContainer: !!n.isContainer,
+        parentId: n.parentId ?? null,
+        children: Array.isArray(n.children) ? n.children : [],
+        applyIndentation: n.applyIndentation !== false,
         expandPushes: n.expandPushes || null
       })),
       edges: project.edges

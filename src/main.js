@@ -37,6 +37,10 @@ import {
   tryConnect,
   tryConnectChain,
   sortIdsSpatially,
+  doSetAsContainer,
+  doToggleApplyIndentation,
+  doGroupSelection,
+  doSelectionToFile,
   toggleCodeView,
   toggleShowTitles,
   updateNodeField,
@@ -236,9 +240,12 @@ async function init() {
       if (window._showContextMenu) {
         const project = getState();
         const ids = getSelectedIds();
+        const ctxNode = project.nodes.find(n => n.id === nodeId);
         window._showContextMenu(e.clientX, e.clientY, nodeId, {
           isHead: isHeadNode(project, nodeId),
           isActiveHead: project.activeHeadId === nodeId,
+          isContainer: !!(ctxNode && ctxNode.isContainer),
+          applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
           codeSpacing: project.codeSpacing || 'double',
           selectionCount: ids.length,
           selectedIds: ids
@@ -445,6 +452,45 @@ async function init() {
         renderAll();
       } else {
         showToast('No external edges on this selection');
+      }
+    },
+    onSetAsContainer(nodeId, asContainer) {
+      if (!nodeId) return;
+      if (doSetAsContainer(nodeId, asContainer !== false)) {
+        showToast(asContainer !== false ? 'Marked as container' : 'Container flag removed');
+        renderAll();
+      }
+    },
+    onToggleApplyIndentation(nodeId) {
+      if (!nodeId) return;
+      if (doToggleApplyIndentation(nodeId)) {
+        const node = getState().nodes.find(n => n.id === nodeId);
+        showToast(
+          node && node.applyIndentation !== false
+            ? 'Apply indentation: on'
+            : 'Apply indentation: off'
+        );
+        renderAll();
+      }
+    },
+    onGroupSelection() {
+      const ids = window._contextSelectedIds || getSelectedIds();
+      const container = doGroupSelection(ids);
+      if (container) {
+        showToast('Grouped into container');
+        renderAll();
+      } else {
+        showToast('Could not group selection');
+      }
+    },
+    onSelectionToFile() {
+      const ids = window._contextSelectedIds || getSelectedIds();
+      const head = doSelectionToFile(ids);
+      if (head) {
+        showToast('Wrapped as new File Head');
+        renderAll();
+      } else {
+        showToast('Could not create file from selection');
       }
     }
   });

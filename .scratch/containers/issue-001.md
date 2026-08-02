@@ -1,8 +1,7 @@
 ---
 title: "Container flag + drag-onto parenting + visual expansion"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "2.1"
 phase: 2
 depends_on:
@@ -33,12 +32,12 @@ Introduce **containers as structure**:
 
 ## Acceptance criteria (from v0.1 AC §3)
 
-- [ ] Any node can be marked as a container (right-click or drag-onto).
-- [ ] Dragging a node onto another makes the target the parent and the dragged node a child.
-- [ ] Parent visually expands to encompass its children.
-- [ ] Normal containers receive complementary background color treatment.
-- [ ] Head can also be a container (flag combination allowed).
-- [ ] Hierarchy fields persist on the node objects (`parentId`, `children`, `isContainer`).
+- [x] Any node can be marked as a container (right-click or drag-onto).
+- [x] Dragging a node onto another makes the target the parent and the dragged node a child.
+- [x] Parent visually expands to encompass its children.
+- [x] Normal containers receive complementary background color treatment.
+- [x] Head can also be a container (flag combination allowed).
+- [x] Hierarchy fields persist on the node objects (`parentId`, `children`, `isContainer`).
 
 ## Implementation notes
 

@@ -1,8 +1,7 @@
 ---
 title: "Hierarchy rules + Apply indentation toggle"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "2.3"
 phase: 2
 depends_on:
@@ -35,10 +34,14 @@ Encode **structural hierarchy rules** and the per-container **Apply indentation*
 
 ## Acceptance criteria (from v0.1 AC §3)
 
-- [ ] Children only need connections among themselves at their level; parent owns external input/output.
-- [ ] Nesting is fully supported.
-- [ ] “Apply indentation” toggle exists per container (default on).
-- [ ] Toggle state is stored on the node and survives save/load of the project object.
+- [x] Children only need connections among themselves at their level; parent owns external input/output.
+- [x] Nesting is fully supported.
+- [x] “Apply indentation” toggle exists per container (default on).
+- [x] Toggle state is stored on the node and survives save/load of the project object.
+
+## Completion notes
+
+**Edge ownership policy:** When a node is parented (drag-onto, Group, To File), edges that cross the new parent boundary are rewired so the parent owns external I/O — the inside endpoint is replaced with the parent id. Self-loops, Head-as-target, and max-one in/out violations drop the edge. Internal edges among children are kept.
 
 ## Implementation notes
 

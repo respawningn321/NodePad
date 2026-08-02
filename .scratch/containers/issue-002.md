@@ -1,8 +1,7 @@
 ---
 title: "Container collapse/expand + File Head label"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "2.2"
 phase: 2
 depends_on:
@@ -30,11 +29,11 @@ issue: 2
 
 ## Acceptance criteria (from v0.1 AC §3)
 
-- [ ] Containers are collapsible (simple in-place expand/collapse).
-- [ ] Head can also be a container; collapsed state shows “File Head” label.
-- [ ] Collapsed container header remains fully visible.
-- [ ] Children are not interactive/visible on canvas while parent is collapsed (still exist in model).
-- [ ] Expand restores previous structural view without losing parent/child links.
+- [x] Containers are collapsible (simple in-place expand/collapse).
+- [x] Head can also be a container; collapsed state shows “File Head” label.
+- [x] Collapsed container header remains fully visible.
+- [x] Children are not interactive/visible on canvas while parent is collapsed (still exist in model).
+- [x] Expand restores previous structural view without losing parent/child links.
 
 ## Files expected to be touched
 

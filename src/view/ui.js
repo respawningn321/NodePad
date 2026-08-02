@@ -19,7 +19,11 @@ export function initUI(handlers) {
     onConnectSelection,
     onConnectSelectionOrder,
     onConnectSpatial,
-    onDisconnectSelection
+    onDisconnectSelection,
+    onSetAsContainer,
+    onToggleApplyIndentation,
+    onGroupSelection,
+    onSelectionToFile
   } = handlers;
 
   // ── Top bar ──
@@ -182,6 +186,35 @@ export function initUI(handlers) {
       label: 'Set as active',
       action: () => onSetActiveHead && onSetActiveHead(window._contextNodeId),
       id: 'ctx-set-active'
+    },
+    {
+      label: 'Set as container',
+      action: () =>
+        onSetAsContainer && onSetAsContainer(window._contextNodeId, true),
+      id: 'ctx-set-container'
+    },
+    {
+      label: 'Unset container',
+      action: () =>
+        onSetAsContainer && onSetAsContainer(window._contextNodeId, false),
+      id: 'ctx-unset-container'
+    },
+    {
+      label: 'Apply indentation',
+      action: () =>
+        onToggleApplyIndentation &&
+        onToggleApplyIndentation(window._contextNodeId),
+      id: 'ctx-apply-indent'
+    },
+    {
+      label: 'Group',
+      action: () => onGroupSelection && onGroupSelection(),
+      id: 'ctx-group'
+    },
+    {
+      label: 'To File',
+      action: () => onSelectionToFile && onSelectionToFile(),
+      id: 'ctx-to-file'
     },
     {
       label: 'Connect',
@@ -347,8 +380,8 @@ export function initUI(handlers) {
 
   function placeMenu(menu, x, y) {
     menu.style.display = 'block';
-    menu.style.left = Math.min(x, window.innerWidth - 220) + 'px';
-    menu.style.top = Math.min(y, window.innerHeight - 180) + 'px';
+    menu.style.left = Math.min(x, window.innerWidth - 240) + 'px';
+    menu.style.top = Math.min(y, window.innerHeight - 360) + 'px';
   }
 
   function markSpacingActive(spacing) {
@@ -370,6 +403,8 @@ export function initUI(handlers) {
     window._contextSelectedIds = options.selectedIds || [nodeId];
 
     const count = options.selectionCount || 1;
+    const isContainer = !!options.isContainer;
+    const applyIndentation = options.applyIndentation !== false;
 
     // "Set as active" only for an existing non-active Head (no promote-to-Head)
     const setActiveItem = ctxMenu.querySelector('#ctx-set-active');
@@ -382,6 +417,50 @@ export function initUI(handlers) {
         setActiveItem.style.pointerEvents = '';
         setActiveItem.title = 'Make this Head the active assembly root';
       }
+    }
+
+    // Container flag (single node)
+    const setContainerItem = ctxMenu.querySelector('#ctx-set-container');
+    const unsetContainerItem = ctxMenu.querySelector('#ctx-unset-container');
+    if (setContainerItem) {
+      const show = count === 1 && !isContainer;
+      setContainerItem.style.display = show ? 'block' : 'none';
+      setContainerItem.title = 'Mark this node as a structural container';
+    }
+    if (unsetContainerItem) {
+      const show = count === 1 && isContainer;
+      unsetContainerItem.style.display = show ? 'block' : 'none';
+      unsetContainerItem.title =
+        'Remove container flag (children move to parent / root)';
+    }
+
+    // Apply indentation toggle (containers only, single)
+    const indentItem = ctxMenu.querySelector('#ctx-apply-indent');
+    if (indentItem) {
+      const show = count === 1 && isContainer;
+      indentItem.style.display = show ? 'block' : 'none';
+      indentItem.textContent = applyIndentation
+        ? '✓ Apply indentation'
+        : 'Apply indentation';
+      indentItem.title =
+        'When on, this container contributes indentation in Code View (assembly)';
+    }
+
+    // Group / To File — selection ≥ 1
+    const groupItem = ctxMenu.querySelector('#ctx-group');
+    if (groupItem) {
+      groupItem.style.display = count >= 1 ? 'block' : 'none';
+      groupItem.textContent =
+        count > 1 ? `Group (${count})` : 'Group';
+      groupItem.title = 'Wrap selection in a normal container';
+    }
+    const toFileItem = ctxMenu.querySelector('#ctx-to-file');
+    if (toFileItem) {
+      toFileItem.style.display = count >= 1 ? 'block' : 'none';
+      toFileItem.textContent =
+        count > 1 ? `To File (${count})` : 'To File';
+      toFileItem.title =
+        'Wrap selection in a new Head container (new file) and activate it';
     }
 
     const connectItem = ctxMenu.querySelector('#ctx-connect');

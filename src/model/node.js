@@ -2,6 +2,8 @@
  * Node helpers
  */
 
+import { prepareNodeDeletion } from './hierarchy.js';
+
 let _nextId = 1;
 
 export function resetIdCounter(maxId = 0) {
@@ -63,6 +65,10 @@ export function createNode(project, x, y, title = '', content = '') {
     collapsed: false,
     isHead: false,
     documentType: 'plain',
+    isContainer: false,
+    parentId: null,
+    children: [],
+    applyIndentation: true,
     expandPushes: null
   };
 
@@ -96,8 +102,10 @@ export function findEligibleHead(project) {
   return null;
 }
 
-/** Delete a node and its edges */
+/** Delete a node and its edges. Hierarchy: children lift to grandparent. */
 export function deleteNode(project, nodeId) {
+  prepareNodeDeletion(project, nodeId);
+
   project.nodes = project.nodes.filter(n => n.id !== nodeId);
   project.edges = project.edges.filter(e => e.source !== nodeId && e.target !== nodeId);
   if (project.activeHeadId === nodeId) {
@@ -107,7 +115,7 @@ export function deleteNode(project, nodeId) {
   }
 }
 
-/** Duplicate a node (offset position, no edges copied). Copies are never Heads. */
+/** Duplicate a node (offset position, no edges/children copied). Copies are never Heads. */
 export function duplicateNode(project, nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
@@ -121,6 +129,11 @@ export function duplicateNode(project, nodeId) {
     collapsed: false,
     isHead: false,
     documentType: 'plain',
+    // Preserve container capability; children stay with the original
+    isContainer: !!node.isContainer,
+    parentId: null,
+    children: [],
+    applyIndentation: node.applyIndentation !== false,
     expandPushes: null
   };
   project.nodes.push(newNode);
