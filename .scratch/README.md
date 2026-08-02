@@ -62,6 +62,7 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 18 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
 | 19 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
 | 20 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
+| 21 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | open |
 
 ---
 
