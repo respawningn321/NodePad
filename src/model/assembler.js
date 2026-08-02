@@ -13,8 +13,11 @@ import { getHierarchyDepth, getChildIds } from './hierarchy.js';
 const INDENT_UNIT = '  ';
 
 /**
- * Nodes reachable from activeHeadId: edge BFS, then expand into children of
- * every reachable container (Architecture §5.1).
+ * Nodes reachable from activeHeadId: edge BFS, then expand into *connected*
+ * children of reachable containers.
+ *
+ * Orphan children (no edges to other siblings) stay inactive and out of Code
+ * View — except a sole child, which is treated as the container's content.
  */
 export function getReachableNodes(project) {
   const rootId = project.activeHeadId;
@@ -32,11 +35,11 @@ export function getReachableNodes(project) {
         queue.push(edge.target);
       }
     }
-    // Container expands the walk into dual-linked children
+    // Connected children of a reachable container join the active path
     const node = nodeMap.get(current);
     if (node && node.isContainer && Array.isArray(node.children)) {
-      for (const cid of node.children) {
-        if (!reachable.has(cid) && nodeMap.has(cid)) {
+      for (const cid of connectedChildrenOf(project, node, nodeMap)) {
+        if (!reachable.has(cid)) {
           reachable.add(cid);
           queue.push(cid);
         }
@@ -45,6 +48,27 @@ export function getReachableNodes(project) {
   }
 
   return reachable;
+}
+
+/**
+ * Children of a container that participate in the active path:
+ * - Sole child → always included (even with no edges)
+ * - Multiple children → only those linked by sibling edges (orphans excluded)
+ */
+function connectedChildrenOf(project, container, nodeMap) {
+  const kids = (container.children || []).filter(id => nodeMap.has(id));
+  if (kids.length === 0) return [];
+  if (kids.length === 1) return kids;
+
+  const kidSet = new Set(kids);
+  const linked = new Set();
+  for (const edge of project.edges) {
+    if (kidSet.has(edge.source) && kidSet.has(edge.target)) {
+      linked.add(edge.source);
+      linked.add(edge.target);
+    }
+  }
+  return kids.filter(id => linked.has(id));
 }
 
 /**

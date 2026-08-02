@@ -216,27 +216,74 @@
     }
     .node.container-expanded .container-children-well {
       flex: 1 1 auto;
-      min-height: 100px;
+      min-height: 122px;
       background: transparent;
-      /* dashed divider marks the children zone without covering edges */
       border-top: 1px dashed rgba(187, 154, 247, 0.35);
       pointer-events: none;
       position: relative;
+      display: flex;
+      flex-direction: column;
     }
-    .node.container-expanded .container-children-well::after {
-      content: 'children';
-      position: absolute;
-      top: 4px;
-      right: 8px;
+    /* Reserved strip — layout keeps child nodes below this height */
+    .node.container-expanded .container-children-label {
+      flex: 0 0 22px;
+      height: 22px;
+      line-height: 22px;
+      padding: 0 10px;
       font-size: 9px;
+      font-weight: 600;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: rgba(187, 154, 247, 0.45);
-      pointer-events: none;
+      color: rgba(187, 154, 247, 0.75);
+      text-align: right;
       user-select: none;
+      pointer-events: none;
+      background: linear-gradient(
+        to bottom,
+        rgba(42, 39, 64, 0.92) 0%,
+        rgba(42, 39, 64, 0.55) 70%,
+        transparent 100%
+      );
+      border-bottom: 1px solid rgba(187, 154, 247, 0.12);
+      z-index: 1;
     }
-    .node.container-expanded.has-children .container-children-well::after {
-      opacity: 0.55;
+
+    /* Resize grip — bottom-right corner of any expanded node */
+    .node-resize-handle {
+      position: absolute;
+      right: 2px;
+      bottom: 2px;
+      width: 12px;
+      height: 12px;
+      cursor: nwse-resize;
+      z-index: 5;
+      border-radius: 2px;
+      background:
+        linear-gradient(
+          135deg,
+          transparent 40%,
+          rgba(169, 177, 214, 0.35) 40%,
+          rgba(169, 177, 214, 0.35) 50%,
+          transparent 50%,
+          transparent 65%,
+          rgba(169, 177, 214, 0.55) 65%,
+          rgba(169, 177, 214, 0.55) 75%,
+          transparent 75%
+        );
+    }
+    .node-resize-handle:hover {
+      background:
+        linear-gradient(
+          135deg,
+          transparent 40%,
+          rgba(125, 207, 255, 0.55) 40%,
+          rgba(125, 207, 255, 0.55) 50%,
+          transparent 50%,
+          transparent 65%,
+          rgba(125, 207, 255, 0.85) 65%,
+          rgba(125, 207, 255, 0.85) 75%,
+          transparent 75%
+        );
     }
     .node-header.container-header {
       background: #322e48;

@@ -41,6 +41,8 @@ import {
   doToggleApplyIndentation,
   doGroupSelection,
   doSelectionToFile,
+  doRemoveFromContainer,
+  doResetNodeSize,
   toggleCodeView,
   toggleShowTitles,
   updateNodeField,
@@ -61,7 +63,10 @@ import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/node
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
 import { initCodeView, showCodeView, updateCodeView } from './view/codeView.js';
 import { initUI } from './view/ui.js';
-import { initPointerInteractions } from './interaction/pointer.js';
+import {
+  initPointerInteractions,
+  startNodeResize
+} from './interaction/pointer.js';
 import { initKeyboard } from './interaction/keyboard.js';
 
 // ── Render ─────────────────────────────────────────────
@@ -245,6 +250,7 @@ async function init() {
           isHead: isHeadNode(project, nodeId),
           isActiveHead: project.activeHeadId === nodeId,
           isContainer: !!(ctxNode && ctxNode.isContainer),
+          isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
           codeSpacing: project.codeSpacing || 'double',
           selectionCount: ids.length,
@@ -272,6 +278,9 @@ async function init() {
           project.codeSpacing || 'double'
         );
       }
+    },
+    onResizeStart(nodeId, e) {
+      startNodeResize(nodeId, e);
     }
   });
 
@@ -491,6 +500,23 @@ async function init() {
         renderAll();
       } else {
         showToast('Could not create file from selection');
+      }
+    },
+    onRemoveFromContainer() {
+      const ids = window._contextSelectedIds || getSelectedIds();
+      const n = doRemoveFromContainer(ids);
+      if (n > 0) {
+        showToast(n === 1 ? 'Removed from container' : `Removed ${n} from container`);
+        renderAll();
+      } else {
+        showToast('Not inside a container');
+      }
+    },
+    onResetNodeSize(nodeId) {
+      const id = nodeId || window._contextNodeId;
+      if (doResetNodeSize(id)) {
+        showToast('Size reset');
+        renderAll();
       }
     }
   });

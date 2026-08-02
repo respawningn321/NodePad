@@ -25,11 +25,20 @@ export const CONTAINER_CONTENT_MIN_H = 72;
 export const CONTAINER_CONTENT_MAX_H = 120;
 /** Gap / separator between content band and children well */
 export const CONTAINER_WELL_GAP = 10;
+/**
+ * Reserved strip at the top of the children well for the "children" label.
+ * Child nodes are not allowed to overlap this strip.
+ */
+export const CONTAINER_WELL_LABEL_H = 22;
 /** Minimum empty well height so the frame still looks like a group */
 export const CONTAINER_WELL_MIN_H = 100;
 /** Minimum container size when empty / newly marked */
 export const CONTAINER_MIN_W = 300;
 export const CONTAINER_MIN_H = 200;
+
+/** Default free-node size (also used by Reset size) */
+export const DEFAULT_NODE_W = 320;
+export const DEFAULT_NODE_H = 160;
 
 /**
  * Height of the non-child chrome: header (+ head title) + content band + gap.
@@ -47,6 +56,49 @@ export function getContentBandHeight(container, isHead = false) {
 /** Canvas Y where the children well begins (below container content). */
 export function getChildrenWellTop(container, isHead = false) {
   return (container?.position?.y || 0) + getContentBandHeight(container, isHead);
+}
+
+/**
+ * Canvas Y where child *nodes* may start (below the reserved label strip).
+ */
+export function getChildrenContentTop(container, isHead = false) {
+  return getChildrenWellTop(container, isHead) + CONTAINER_WELL_LABEL_H;
+}
+
+/**
+ * True if point is outside the parent's bounds (for Ctrl/Shift-drag unparent).
+ */
+export function isOutsideParentBounds(project, childId, pad = 8) {
+  const child = getNode(project, childId);
+  if (!child || !child.parentId) return true;
+  const parent = getNode(project, child.parentId);
+  if (!parent) return true;
+  const pw = parent.width || CONTAINER_MIN_W;
+  const ph = parent.collapsed
+    ? parent.height || 36
+    : parent.height || CONTAINER_MIN_H;
+  // Use child center so a partial overlap still counts as "inside"
+  const cx = child.position.x + (child.width || DEFAULT_NODE_W) / 2;
+  const cy = child.position.y + (child.height || DEFAULT_NODE_H) / 2;
+  return (
+    cx < parent.position.x - pad ||
+    cy < parent.position.y - pad ||
+    cx > parent.position.x + pw + pad ||
+    cy > parent.position.y + ph + pad
+  );
+}
+
+/**
+ * Detach a child from its container parent (keeps the node; clears parentId).
+ * Refits the old parent. Returns previous parent id or null.
+ */
+export function removeFromContainer(project, nodeId) {
+  const node = getNode(project, nodeId);
+  if (!node || !node.parentId) return null;
+  const parentId = node.parentId;
+  detachFromParent(project, nodeId);
+  fitContainerAndAncestors(project, parentId);
+  return parentId;
 }
 
 /** Ensure hierarchy fields exist on a node (in-place). */
@@ -247,7 +299,8 @@ export function ensureChildInWell(project, parentId, childId) {
   if (!parent || !child) return;
 
   const isHead = !!parent.isHead;
-  const wellTop = getChildrenWellTop(parent, isHead);
+  // Sit below the reserved "children" label strip, not just the content band
+  const wellTop = getChildrenContentTop(parent, isHead);
   const wellLeft = parent.position.x + CONTAINER_PAD;
 
   let dx = 0;
@@ -290,22 +343,40 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
 
     // Fully internal among descendants (sibling chains) — keep as-is
     // Fully external — keep as-is
+    // Parent↔child edges are kept for now and converted to sibling links below
     if (srcIn === tgtIn) {
-      // But strip direct edges between the container and its children —
-      // hierarchy is dual-link, not a graph edge. Keeping parent↔child edges
-      // steals the single in/out slot so siblings cannot connect.
-      const touchesParent = edge.source === parentId || edge.target === parentId;
-      const other = edge.source === parentId ? edge.target : edge.source;
-      if (touchesParent && descendants.has(other)) continue;
       next.push(edge);
       continue;
     }
 
     // Cross boundary: parent owns external I/O — rewire inside end → parent
+    // when the parent still has a free in/out slot (counting edges already
+    // queued AND existing edges that remain fully external). Otherwise keep
+    // the edge on the child so sibling chains / head→parent are not clobbered.
     let source = edge.source;
     let target = edge.target;
-    if (srcIn && !tgtIn) source = parentId;
-    if (!srcIn && tgtIn) target = parentId;
+    if (srcIn && !tgtIn) {
+      const parentHasOut =
+        next.some(e => e.source === parentId) ||
+        project.edges.some(
+          e =>
+            e !== edge &&
+            e.source === parentId &&
+            !inside.has(e.target) // external out already
+        );
+      if (!parentHasOut) source = parentId;
+    }
+    if (!srcIn && tgtIn) {
+      const parentHasIn =
+        next.some(e => e.target === parentId) ||
+        project.edges.some(
+          e =>
+            e !== edge &&
+            e.target === parentId &&
+            !inside.has(e.source) // external in already (e.g. head→parent)
+        );
+      if (!parentHasIn) target = parentId;
+    }
 
     // Self-loop after rewire → drop
     if (source === target) continue;
@@ -320,13 +391,30 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
     next.push({ id: edge.id, source, target });
   }
 
-  // Drop any remaining parent↔descendant edges (from rewrites)
-  const filtered = next.filter(e => {
+  // Parent↔descendant edges are not hierarchy links — convert them back into
+  // sibling chains when possible so sequential nest of A→B does not destroy A→B.
+  const filtered = [];
+  for (const e of next) {
     const touchesParent = e.source === parentId || e.target === parentId;
-    if (!touchesParent) return true;
+    if (!touchesParent) {
+      filtered.push(e);
+      continue;
+    }
     const other = e.source === parentId ? e.target : e.source;
-    return !descendants.has(other);
-  });
+    if (!descendants.has(other)) {
+      filtered.push(e); // real external edge on the parent
+      continue;
+    }
+    // Try parent→child ⇒ sibling→child, or child→parent ⇒ child→sibling
+    const converted = convertParentChildEdgeToSibling(
+      filtered,
+      parentId,
+      e,
+      descendants
+    );
+    if (converted) filtered.push(converted);
+    // else drop (no free sibling slot)
+  }
 
   // Enforce max one outgoing / one incoming (linear chain rule)
   const outOf = new Map();
@@ -342,6 +430,41 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
 }
 
 /**
+ * When a rewired edge is parent↔child, re-home it onto a free sibling so
+ * chains nested one-at-a-time keep sibling connections for Code View.
+ */
+function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descendants) {
+  const hasOut = id => existingEdges.some(e => e.source === id);
+  const hasIn = id => existingEdges.some(e => e.target === id);
+
+  if (edge.source === parentId && descendants.has(edge.target)) {
+    // parent → child  ⇒  free sibling → child
+    for (const sid of descendants) {
+      if (sid === edge.target) continue;
+      if (hasOut(sid)) continue;
+      if (hasIn(edge.target) && edge.target !== edge.target) continue;
+      // target may already have in among existing — skip if so
+      if (hasIn(edge.target)) continue;
+      return { id: edge.id, source: sid, target: edge.target };
+    }
+    return null;
+  }
+
+  if (edge.target === parentId && descendants.has(edge.source)) {
+    // child → parent  ⇒  child → free sibling
+    if (hasOut(edge.source)) return null;
+    for (const tid of descendants) {
+      if (tid === edge.source) continue;
+      if (hasIn(tid)) continue;
+      return { id: edge.id, source: edge.source, target: tid };
+    }
+    return null;
+  }
+
+  return null;
+}
+
+/**
  * Expand container size to encompass children while keeping the container's
  * top-left anchor fixed. Children that overlap the content band are pushed
  * into the children well first — the container does not chase the first child.
@@ -354,21 +477,22 @@ export function fitContainerToChildren(project, containerId) {
 
   const isHead = !!container.isHead;
   const contentBand = getContentBandHeight(container, isHead);
-  const wellTop = container.position.y + contentBand;
+  const childrenTop = getChildrenContentTop(container, isHead);
   const wellLeft = container.position.x + CONTAINER_PAD;
 
   const childIds = container.children.filter(id => getNode(project, id));
 
   if (childIds.length === 0) {
+    // Respect manual resize when empty; only enforce minimums
     container.width = Math.max(container.width || CONTAINER_MIN_W, CONTAINER_MIN_W);
     container.height = Math.max(
-      contentBand + CONTAINER_WELL_MIN_H,
-      CONTAINER_MIN_H
+      container.height || CONTAINER_MIN_H,
+      contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H
     );
     return;
   }
 
-  // Keep children below the content band and inside left padding (as a group)
+  // Keep children below the label strip and inside left padding (as a group)
   let minX = Infinity;
   let minY = Infinity;
   for (const cid of childIds) {
@@ -380,7 +504,7 @@ export function fitContainerToChildren(project, containerId) {
 
   let groupDx = 0;
   let groupDy = 0;
-  if (Number.isFinite(minY) && minY < wellTop) groupDy = wellTop - minY;
+  if (Number.isFinite(minY) && minY < childrenTop) groupDy = childrenTop - minY;
   if (Number.isFinite(minX) && minX < wellLeft) groupDx = wellLeft - minX;
 
   if (groupDx || groupDy) {
@@ -389,22 +513,28 @@ export function fitContainerToChildren(project, containerId) {
     }
   }
 
-  // Expand width/height from the fixed top-left — never move container.position
-  let maxR = container.position.x + CONTAINER_MIN_W;
-  let maxB = wellTop + CONTAINER_WELL_MIN_H;
+  // Expand width/height from the fixed top-left — never move container.position.
+  // Do not shrink below a user-resized size when children still fit.
+  let maxR = container.position.x + (container.width || CONTAINER_MIN_W);
+  let maxB =
+    container.position.y +
+    Math.max(
+      container.height || CONTAINER_MIN_H,
+      contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H
+    );
 
   for (const cid of childIds) {
     const child = getNode(project, cid);
     if (!child) continue;
-    const w = child.width || 320;
-    const h = child.height || 160;
+    const w = child.width || DEFAULT_NODE_W;
+    const h = child.height || DEFAULT_NODE_H;
     maxR = Math.max(maxR, child.position.x + w + CONTAINER_PAD);
     maxB = Math.max(maxB, child.position.y + h + CONTAINER_PAD);
   }
 
   container.width = Math.max(CONTAINER_MIN_W, maxR - container.position.x);
   container.height = Math.max(
-    contentBand + CONTAINER_WELL_MIN_H,
+    contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H,
     maxB - container.position.y
   );
 }

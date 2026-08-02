@@ -17,6 +17,9 @@ import {
   tryConnect,
   doInsertNodeOnEdge,
   doReparentOntoInGesture,
+  doUnparentIfOutsideInGesture,
+  doResizeNode,
+  commitResizeNode,
   getExpandedDragIds,
   startEditing,
   stopEditing,
@@ -47,6 +50,7 @@ import { snapToGrid } from '../model/project.js';
 import { showToast } from '../view/toast.js';
 
 let isDragging = false;
+let isResizing = false;
 let isConnecting = false;
 let isMarquee = false;
 let currentDragIds = [];
@@ -59,6 +63,9 @@ let dragMoved = false;
 let gestureStarted = false;
 let marqueeStart = null; // canvas coords
 let marqueeEl = null;
+/** Resize gesture state */
+let resizeNodeId = null;
+let resizeStart = null; // { clientX, clientY, width, height }
 /**
  * When multi-selected and user presses on one of the selected nodes, keep the
  * group for a possible group-drag. If mouseup happens without a real drag,
@@ -74,8 +81,27 @@ let canvasElRef = null;
 
 function isOnNodeChrome(target) {
   return !!target?.closest?.(
-    '[data-node-id], .handle, .edge, .edge-hit, .edge-disconnect, .node, .context-menu, .node-settings-menu'
+    '[data-node-id], .handle, .edge, .edge-hit, .edge-disconnect, .node, .context-menu, .node-settings-menu, .node-resize-handle'
   );
+}
+
+/** Start resizing a node from the corner grip (called from nodeView). */
+export function startNodeResize(nodeId, e) {
+  const project = getState();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || node.collapsed) return;
+  isResizing = true;
+  resizeNodeId = nodeId;
+  resizeStart = {
+    clientX: e.clientX,
+    clientY: e.clientY,
+    width: node.width || 320,
+    height: node.height || 160
+  };
+  beginGesture();
+  selectNode(nodeId);
+  window._selectedNode = nodeId;
+  updateSelectionStyles([nodeId]);
 }
 
 /** Clear selection/edit when clicking empty canvas (works even if pan starts first) */
@@ -249,8 +275,8 @@ function onMouseDown(e) {
     return;
   }
 
-  // Collapse / settings — leave to their own handlers
-  if (e.target.closest('.collapse-btn, .node-settings-btn')) {
+  // Collapse / settings / resize — leave to their own handlers
+  if (e.target.closest('.collapse-btn, .node-settings-btn, .node-resize-handle')) {
     return;
   }
 
@@ -344,6 +370,29 @@ function onMouseMove(e) {
     return;
   }
 
+  if (isResizing && resizeNodeId && resizeStart) {
+    const project = getState();
+    const zoom = project.viewport?.zoom || 1;
+    const dw = (e.clientX - resizeStart.clientX) / zoom;
+    const dh = (e.clientY - resizeStart.clientY) / zoom;
+    doResizeNode(
+      resizeNodeId,
+      resizeStart.width + dw,
+      resizeStart.height + dh
+    );
+    // Live size update on DOM without full re-render
+    const nodeEl = document.querySelector(
+      `[data-node-id="${resizeNodeId}"] > .node`
+    );
+    const node = getState().nodes.find(n => n.id === resizeNodeId);
+    if (nodeEl && node) {
+      nodeEl.style.width = node.width + 'px';
+      nodeEl.style.height = node.height + 'px';
+    }
+    onRenderEdges();
+    return;
+  }
+
   if (isDragging && currentDragIds.length > 0 && dragAnchorId) {
     // Ignore tiny jitter so a click can still collapse multi-select
     if (dragStartClient && !dragMoved) {
@@ -413,12 +462,25 @@ function onMouseUp(e) {
     return;
   }
 
+  if (isResizing && resizeNodeId) {
+    const node = getState().nodes.find(n => n.id === resizeNodeId);
+    if (node) {
+      commitResizeNode(resizeNodeId, node.width, node.height);
+    }
+    isResizing = false;
+    resizeNodeId = null;
+    resizeStart = null;
+    onRender();
+    return;
+  }
+
   if (isDragging) {
     const dragIds = currentDragIds.slice();
     const didMove = dragMoved;
     const hadGesture = gestureStarted;
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
     const collapseTo = pendingSingleSelectId;
+    const unparentModifier = !!(e.ctrlKey || e.metaKey || e.shiftKey);
 
     if (dragIds.length > 0 && didMove) {
       const project = getState();
@@ -436,54 +498,71 @@ function onMouseUp(e) {
       let didStructural = false;
 
       // Single-node drag (anchor only — not a whole multi-select group):
-      // 1) Drop onto another node → reparent (container)
-      // 2) Else drop onto a connection → insert into chain
-      // Exclude descendants of the dragged anchor from drop targets.
+      // 1) Ctrl/Shift release outside parent → unparent
+      // 2) Drop onto another node → reparent (container)
+      // 3) Else drop onto a connection → insert into chain
       if (dragAnchorId && !collapseTo) {
         const selectionBefore = getSelectedIds();
         const isSingleLogicalDrag =
           selectionBefore.length <= 1 ||
           (selectionBefore.length === 1 && selectionBefore[0] === dragAnchorId);
 
-        // Treat as drop-onto when only one node was the intentional drag
-        // (plus its auto-expanded descendants).
         const intentional = selectionBefore.length > 0 ? selectionBefore : [dragAnchorId];
         const onlyOneIntentional = intentional.length === 1;
 
         if (onlyOneIntentional || isSingleLogicalDrag) {
           const draggedId = intentional[0] || dragAnchorId;
-          const exclude = new Set([
-            draggedId,
-            ...getDescendantIds(project, draggedId),
-            ...dragIds
-          ]);
-          const target = findNodeAtPoint(
-            getState(),
-            canvasPos.x,
-            canvasPos.y,
-            [...exclude]
-          );
-          if (target) {
+          const dragged = getState().nodes.find(n => n.id === draggedId);
+
+          // Modifier + drag out of container bounds → remove from parent
+          if (unparentModifier && dragged?.parentId) {
             if (!hadGesture) beginGesture();
-            const result = doReparentOntoInGesture(draggedId, target.id);
+            const result = doUnparentIfOutsideInGesture(draggedId);
             if (result.ok) {
-              showToast('Nested into container');
+              showToast('Removed from container');
               didStructural = true;
-            } else if (result.reason) {
-              showToast(result.reason);
             }
-          } else if (dragIds.length === 1 || onlyOneIntentional) {
-            const edgeId = findEdgeNearPoint(getState(), canvasPos.x, canvasPos.y, 22);
-            if (edgeId) {
+          }
+
+          if (!didStructural) {
+            const exclude = new Set([
+              draggedId,
+              ...getDescendantIds(getState(), draggedId),
+              ...dragIds
+            ]);
+            const target = findNodeAtPoint(
+              getState(),
+              canvasPos.x,
+              canvasPos.y,
+              [...exclude]
+            );
+            if (target) {
               if (!hadGesture) beginGesture();
-              const result = doInsertNodeOnEdge(draggedId, edgeId, {
-                withUndo: false
-              });
+              const result = doReparentOntoInGesture(draggedId, target.id);
               if (result.ok) {
-                showToast('Inserted into connection');
+                showToast('Nested into container');
                 didStructural = true;
               } else if (result.reason) {
                 showToast(result.reason);
+              }
+            } else if (dragIds.length === 1 || onlyOneIntentional) {
+              const edgeId = findEdgeNearPoint(
+                getState(),
+                canvasPos.x,
+                canvasPos.y,
+                22
+              );
+              if (edgeId) {
+                if (!hadGesture) beginGesture();
+                const result = doInsertNodeOnEdge(draggedId, edgeId, {
+                  withUndo: false
+                });
+                if (result.ok) {
+                  showToast('Inserted into connection');
+                  didStructural = true;
+                } else if (result.reason) {
+                  showToast(result.reason);
+                }
               }
             }
           }
@@ -650,6 +729,7 @@ function onContextClick(e) {
         isHead: isHeadNode(project, nodeId),
         isActiveHead: project.activeHeadId === nodeId,
         isContainer: !!(ctxNode && ctxNode.isContainer),
+        isChild: !!(ctxNode && ctxNode.parentId),
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
         codeSpacing: project.codeSpacing || 'double',
         selectionCount: ids.length,

@@ -14,7 +14,8 @@ import {
   getContentBandHeight,
   CONTAINER_CONTENT_MIN_H,
   CONTAINER_CONTENT_MAX_H,
-  CONTAINER_WELL_MIN_H
+  CONTAINER_WELL_MIN_H,
+  CONTAINER_WELL_LABEL_H
 } from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
 
@@ -195,20 +196,26 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
       contentBand.appendChild(body);
       nodeEl.appendChild(contentBand);
 
-      // Transparent well: reserves layout space; pointer-events none so sibling
-      // edges under the frame remain visible and clickable.
+      // Transparent well: label strip + content area. Label strip is reserved
+      // in layout (children cannot cover it). pointer-events none so edges work.
       const well = document.createElement('div');
       well.className = 'container-children-well';
       well.title = hasChildren
-        ? 'Child nodes sit in this area (drag onto container to nest)'
+        ? 'Child nodes sit below the label (drag onto container to nest)'
         : 'Drop nodes here to nest them in this container';
       const bandH = getContentBandHeight(node, head);
       const wellH = Math.max(
-        CONTAINER_WELL_MIN_H,
+        CONTAINER_WELL_MIN_H + CONTAINER_WELL_LABEL_H,
         (node.height || 200) - bandH
       );
       well.style.minHeight = wellH + 'px';
       well.style.flex = '1';
+
+      const wellLabel = document.createElement('div');
+      wellLabel.className = 'container-children-label';
+      wellLabel.textContent = 'children';
+      well.appendChild(wellLabel);
+
       nodeEl.appendChild(well);
     } else {
       const body = document.createElement('pre');
@@ -246,6 +253,20 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   bottomHandle.dataset.handleType = 'bottom';
   bottomHandle.title = 'Drag to connect (source)';
   nodeEl.appendChild(bottomHandle);
+
+  // Resize grip (bottom-right) — skip when collapsed
+  if (!isCollapsed) {
+    const resizeHandle = document.createElement('div');
+    resizeHandle.className = 'node-resize-handle';
+    resizeHandle.dataset.nodeId = node.id;
+    resizeHandle.title = 'Drag to resize';
+    resizeHandle.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      cb('onResizeStart', node.id, e);
+    });
+    nodeEl.appendChild(resizeHandle);
+  }
 
   nodeEl.addEventListener('contextmenu', (e) => {
     e.preventDefault();

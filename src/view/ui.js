@@ -23,7 +23,9 @@ export function initUI(handlers) {
     onSetAsContainer,
     onToggleApplyIndentation,
     onGroupSelection,
-    onSelectionToFile
+    onSelectionToFile,
+    onRemoveFromContainer,
+    onResetNodeSize
   } = handlers;
 
   // ── Top bar ──
@@ -200,11 +202,22 @@ export function initUI(handlers) {
       id: 'ctx-unset-container'
     },
     {
+      label: 'Remove from container',
+      action: () => onRemoveFromContainer && onRemoveFromContainer(),
+      id: 'ctx-remove-from-container'
+    },
+    {
       label: 'Apply indentation',
       action: () =>
         onToggleApplyIndentation &&
         onToggleApplyIndentation(window._contextNodeId),
       id: 'ctx-apply-indent'
+    },
+    {
+      label: 'Reset size',
+      action: () =>
+        onResetNodeSize && onResetNodeSize(window._contextNodeId),
+      id: 'ctx-reset-size'
     },
     {
       label: 'Group',
@@ -404,6 +417,7 @@ export function initUI(handlers) {
 
     const count = options.selectionCount || 1;
     const isContainer = !!options.isContainer;
+    const isChild = !!options.isChild;
     const applyIndentation = options.applyIndentation !== false;
 
     // "Set as active" only for an existing non-active Head (no promote-to-Head)
@@ -434,6 +448,14 @@ export function initUI(handlers) {
         'Remove container flag (children move to parent / root)';
     }
 
+    // Remove from container — only when the primary node is a child
+    const removeChildItem = ctxMenu.querySelector('#ctx-remove-from-container');
+    if (removeChildItem) {
+      removeChildItem.style.display = isChild ? 'block' : 'none';
+      removeChildItem.title =
+        'Detach from parent container (also: Ctrl/Shift-drag outside bounds)';
+    }
+
     // Apply indentation toggle (containers only, single)
     const indentItem = ctxMenu.querySelector('#ctx-apply-indent');
     if (indentItem) {
@@ -444,6 +466,14 @@ export function initUI(handlers) {
         : 'Apply indentation';
       indentItem.title =
         'When on, this container contributes indentation in Code View (assembly)';
+    }
+
+    // Reset size — any node
+    const resetSizeItem = ctxMenu.querySelector('#ctx-reset-size');
+    if (resetSizeItem) {
+      resetSizeItem.style.display = count === 1 ? 'block' : 'none';
+      resetSizeItem.title =
+        'Reset width/height to default (or fit container to children)';
     }
 
     // Group / To File — selection ≥ 1

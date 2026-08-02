@@ -42,7 +42,16 @@ import {
   wrapNodesInContainer,
   ensureHierarchyFields,
   getDescendantIds,
-  isHiddenByCollapse
+  isHiddenByCollapse,
+  removeFromContainer,
+  isOutsideParentBounds,
+  DEFAULT_NODE_W,
+  DEFAULT_NODE_H,
+  CONTAINER_MIN_W,
+  CONTAINER_MIN_H,
+  getContentBandHeight,
+  CONTAINER_WELL_LABEL_H,
+  CONTAINER_WELL_MIN_H
 } from './model/hierarchy.js';
 
 const MAX_UNDO = 50;
@@ -312,6 +321,98 @@ export function doReparentOntoInGesture(childId, parentId) {
   if (!ok) return { ok: false, reason: 'Could not reparent' };
   scheduleAutosave();
   return { ok: true };
+}
+
+/**
+ * Remove node(s) from their parent container (right-click or modifier-drag out).
+ * @param {string|string[]} [ids]
+ * @returns {number} count removed
+ */
+export function doRemoveFromContainer(ids) {
+  const list = resolveSelectionIds(
+    Array.isArray(ids) ? ids : ids ? [ids] : null
+  );
+  const toRemove = list.filter(id => {
+    const n = project.nodes.find(x => x.id === id);
+    return n && n.parentId;
+  });
+  if (toRemove.length === 0) return 0;
+  pushUndo();
+  for (const id of toRemove) {
+    removeFromContainer(project, id);
+  }
+  scheduleAutosave();
+  return toRemove.length;
+}
+
+/**
+ * During a drag gesture: if child was dragged outside parent bounds, unparent.
+ * No extra undo frame (gesture already captured).
+ */
+export function doUnparentIfOutsideInGesture(childId) {
+  const child = project.nodes.find(n => n.id === childId);
+  if (!child || !child.parentId) return { ok: false, reason: 'Not nested' };
+  if (!isOutsideParentBounds(project, childId)) {
+    return { ok: false, reason: 'Still inside container' };
+  }
+  const parentId = removeFromContainer(project, childId);
+  if (!parentId) return { ok: false, reason: 'Could not remove' };
+  scheduleAutosave();
+  return { ok: true, parentId };
+}
+
+/**
+ * Live-resize a node (no undo per frame; beginGesture at resize start).
+ */
+export function doResizeNode(nodeId, width, height) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  const minW = node.isContainer ? CONTAINER_MIN_W : 160;
+  const minH = node.isContainer
+    ? getContentBandHeight(node, !!node.isHead) +
+      CONTAINER_WELL_LABEL_H +
+      CONTAINER_WELL_MIN_H
+    : 80;
+  node.width = Math.max(minW, Math.round(width));
+  if (!node.collapsed) {
+    node.height = Math.max(minH, Math.round(height));
+  }
+  // Manual size — stop auto-shrinking content height tracking fights
+  if (node.isContainer) {
+    fitContainerAndAncestors(project, nodeId);
+  } else if (node.parentId) {
+    fitContainerAndAncestors(project, node.parentId);
+  }
+  return true;
+}
+
+/** Commit resize after gesture */
+export function commitResizeNode(nodeId, width, height) {
+  doResizeNode(nodeId, width, height);
+  scheduleAutosave();
+}
+
+/**
+ * Reset node/container to default size (right-click).
+ * Containers get a sensible default frame; free nodes get 320×160.
+ */
+export function doResetNodeSize(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  pushUndo();
+  if (node.isContainer) {
+    node.width = CONTAINER_MIN_W;
+    if (!node.collapsed) {
+      node.height = CONTAINER_MIN_H;
+      fitContainerAndAncestors(project, nodeId);
+    }
+  } else {
+    node.width = DEFAULT_NODE_W;
+    if (!node.collapsed) node.height = DEFAULT_NODE_H;
+    if (node.parentId) fitContainerAndAncestors(project, node.parentId);
+  }
+  scheduleAutosave();
+  return true;
 }
 
 /** Per-container Apply indentation toggle (default on). */
