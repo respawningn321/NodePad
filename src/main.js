@@ -59,6 +59,7 @@ import {
   toggleYamlIsSequence,
   setTitleType,
   setContentType,
+  setContainerType,
   getDocumentType,
   getJsonIsArray,
   getYamlIsSequence,
@@ -313,12 +314,15 @@ async function init() {
       setIndentSize(size, nodeId);
       renderAll();
     },
-    // Markdown per-node titleType / contentType (independent)
+    // Markdown per-node types (independent)
     onTitleType(nodeId, titleType) {
       if (setTitleType(nodeId, titleType) != null) renderAll();
     },
     onContentType(nodeId, contentType) {
       if (setContentType(nodeId, contentType) != null) renderAll();
+    },
+    onContainerType(nodeId, containerType) {
+      if (setContainerType(nodeId, containerType) != null) renderAll();
     },
     onResizeStart(nodeId, e) {
       startNodeResize(nodeId, e);

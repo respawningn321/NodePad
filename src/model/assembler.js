@@ -16,7 +16,8 @@ import { translateYaml } from './translators/yaml.js';
 import {
   translateMarkdown,
   normalizeTitleType,
-  normalizeContentType
+  normalizeContentType,
+  normalizeContainerType
 } from './translators/markdown.js';
 
 // Re-export indent helpers for callers that already import from assembler
@@ -316,6 +317,7 @@ export function buildAssemblyItems(project, orderedIds) {
       // Markdown (independent fields on the node)
       titleType: normalizeTitleType(node.titleType),
       contentType: normalizeContentType(node.contentType),
+      containerType: normalizeContainerType(node.containerType),
       parentId: node.parentId || null
     });
   }
@@ -407,10 +409,10 @@ export function assemble(project) {
     }
 
     case 'markdown': {
-      // Flat ordered list — titleType / contentType per node (not a tree)
-      const items = buildAssemblyItems(project, order);
-      if (items.length === 0) return '';
-      return translateMarkdown(items);
+      // Forest: list containers consume children; leaf ul/ol stay simple mode
+      const tree = buildAssemblyTree(project, order);
+      if (tree.length === 0) return '';
+      return translateMarkdown(tree);
     }
 
     default: {

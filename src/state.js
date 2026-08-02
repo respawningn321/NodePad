@@ -40,7 +40,8 @@ import {
 } from './model/assembler.js';
 import {
   normalizeTitleType,
-  normalizeContentType
+  normalizeContentType,
+  normalizeContainerType
 } from './model/translators/markdown.js';
 import {
   pushNodesForExpand,
@@ -1251,6 +1252,34 @@ export function getContentType(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return 'paragraph';
   return normalizeContentType(node.contentType);
+}
+
+/**
+ * Set Markdown containerType (none | ul | ol). Independent of title/content types.
+ * Meaningful when the node is a container; stored on all nodes for simplicity.
+ * @param {string} nodeId
+ * @param {string} containerType
+ * @returns {string|null}
+ */
+export function setContainerType(nodeId, containerType) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const next = normalizeContainerType(containerType);
+  if (normalizeContainerType(node.containerType) === next) return next;
+  pushUndo();
+  node.containerType = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {string}
+ */
+export function getContainerType(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return 'none';
+  return normalizeContainerType(node.containerType);
 }
 
 /** Store measured height after render */

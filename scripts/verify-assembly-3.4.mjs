@@ -15,13 +15,17 @@ import {
   translateMarkdown,
   normalizeTitleType,
   normalizeContentType,
+  normalizeContainerType,
   emitTitleMarkdown,
   emitContentMarkdown,
+  leafListFromLines,
   DEFAULT_TITLE_TYPE,
-  DEFAULT_CONTENT_TYPE
+  DEFAULT_CONTENT_TYPE,
+  DEFAULT_CONTAINER_TYPE,
+  LIST_INDENT
 } from '../src/model/translators/markdown.js';
 import { createProject } from '../src/model/project.js';
-import { createNode, createHeadNode } from '../src/model/node.js';
+import { createNode } from '../src/model/node.js';
 
 let failed = 0;
 
@@ -68,6 +72,7 @@ function node(id, opts = {}) {
     content: opts.content ?? '',
     titleType: opts.titleType ?? 'h1',
     contentType: opts.contentType ?? 'paragraph',
+    containerType: opts.containerType ?? 'none',
     position: opts.position || { x: 0, y: 0 },
     width: 320,
     height: 160,
@@ -89,8 +94,12 @@ function node(id, opts = {}) {
   eq(normalizeTitleType(undefined), 'h1', 'titleType unset → h1');
   eq(normalizeContentType('ul'), 'ul', 'contentType ul');
   eq(normalizeContentType('x'), 'paragraph', 'contentType invalid → paragraph');
+  eq(normalizeContainerType('ul'), 'ul', 'containerType ul');
+  eq(normalizeContainerType(''), 'none', 'containerType empty → none');
   eq(DEFAULT_TITLE_TYPE, 'h1', 'default titleType');
   eq(DEFAULT_CONTENT_TYPE, 'paragraph', 'default contentType');
+  eq(DEFAULT_CONTAINER_TYPE, 'none', 'default containerType');
+  eq(LIST_INDENT, '  ', 'list indent is 2 spaces');
 }
 
 // ── 2. Title rules ─────────────────────────────────────
@@ -323,13 +332,13 @@ function node(id, opts = {}) {
   );
 }
 
-// ── 8. New nodes default h1 + paragraph ────────────────
+// ── 8. New nodes default h1 + paragraph + container none ─
 {
   const project = createProject();
-  // clear default seed if any — createProject may add a head
   const n = createNode(project, 0, 0, 'Title', 'Body');
   eq(n.titleType, 'h1', 'createNode titleType default');
   eq(n.contentType, 'paragraph', 'createNode contentType default');
+  eq(n.containerType, 'none', 'createNode containerType default');
 }
 
 // ── 9. Switch documentType to markdown ─────────────────
@@ -415,6 +424,250 @@ function node(id, opts = {}) {
   const out = assemble(p);
   assert(out.includes('"k"'), 'JSON path still uses JSON translator');
   assert(!out.includes('- 1'), 'Markdown contentType ignored under JSON');
+}
+
+// ── 13. Leaf ul/ol ≡ container ul/ol (isomorphic) ──────
+{
+  const leafOut = leafListFromLines('apple\nbanana\ncherry', 'ul');
+  eq(leafOut, '- apple\n- banana\n- cherry', 'leaf ul lines');
+
+  const containerForest = [
+    {
+      id: 'list',
+      title: '',
+      content: '',
+      isContainer: true,
+      containerType: 'ul',
+      titleType: 'h1',
+      contentType: 'paragraph',
+      children: [
+        { id: 'a', content: 'apple', title: '', isContainer: false, children: [] },
+        { id: 'b', content: 'banana', title: '', isContainer: false, children: [] },
+        { id: 'c', content: 'cherry', title: '', isContainer: false, children: [] }
+      ]
+    }
+  ];
+  const containerOut = assembleMarkdown(containerForest);
+  eq(containerOut, leafOut, 'container ul ≡ leaf ul for same items');
+
+  const leafOl = leafListFromLines('a\nb', 'ol');
+  eq(leafOl, '1. a\n2. b', 'leaf ol');
+  const containerOl = assembleMarkdown([
+    {
+      id: 'list',
+      isContainer: true,
+      containerType: 'ol',
+      children: [
+        { content: 'a', isContainer: false, children: [] },
+        { content: 'b', isContainer: false, children: [] }
+      ]
+    }
+  ]);
+  eq(containerOl, leafOl, 'container ol ≡ leaf ol');
+}
+
+// ── 14. Nested list containers ─────────────────────────
+{
+  const nested = assembleMarkdown([
+    {
+      id: 'outer',
+      isContainer: true,
+      containerType: 'ul',
+      title: '',
+      content: '',
+      children: [
+        { id: 'a', content: 'outer-a', isContainer: false, children: [] },
+        {
+          id: 'inner',
+          isContainer: true,
+          containerType: 'ul',
+          title: '',
+          content: '',
+          children: [
+            { id: 'b', content: 'inner-b', isContainer: false, children: [] },
+            { id: 'c', content: 'inner-c', isContainer: false, children: [] }
+          ]
+        }
+      ]
+    }
+  ]);
+  eq(
+    nested,
+    '- outer-a\n-\n  - inner-b\n  - inner-c',
+    'nested ul containers indent with 2 spaces'
+  );
+
+  const nestedOl = assembleMarkdown([
+    {
+      id: 'outer',
+      isContainer: true,
+      containerType: 'ol',
+      children: [
+        { content: 'one', isContainer: false, children: [] },
+        {
+          id: 'inner',
+          isContainer: true,
+          containerType: 'ul',
+          children: [{ content: 'bullet', isContainer: false, children: [] }]
+        }
+      ]
+    }
+  ]);
+  eq(
+    nestedOl,
+    '1. one\n2.\n  - bullet',
+    'mixed ol parent + ul child nests correctly'
+  );
+}
+
+// ── 15. Multi-line list item body indentation ──────────
+{
+  const multi = assembleMarkdown([
+    {
+      id: 'list',
+      isContainer: true,
+      containerType: 'ul',
+      children: [
+        {
+          content: 'first line\nsecond line\nthird',
+          isContainer: false,
+          children: []
+        }
+      ]
+    }
+  ]);
+  eq(
+    multi,
+    '- first line\n  second line\n  third',
+    'multi-line list item continues with indent'
+  );
+}
+
+// ── 16. Full assemble() container path ─────────────────
+{
+  const p = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('list', {
+        title: 'Shopping',
+        titleType: 'h2',
+        isContainer: true,
+        containerType: 'ul',
+        children: ['a', 'b'],
+        position: { x: 0, y: 10 }
+      }),
+      node('a', {
+        content: 'milk',
+        parentId: 'list',
+        position: { x: 0, y: 20 }
+      }),
+      node('b', {
+        content: 'eggs',
+        parentId: 'list',
+        position: { x: 0, y: 30 }
+      })
+    ],
+    edges: [
+      { id: 'e1', source: 'h1', target: 'list' },
+      { id: 'e2', source: 'a', target: 'b' }
+    ]
+  });
+  eq(
+    assemble(p),
+    '## Shopping\n- milk\n- eggs',
+    'assemble: list container + title + children'
+  );
+
+  // Same content as leaf path
+  const pLeaf = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('leaf', {
+        title: 'Shopping',
+        titleType: 'h2',
+        content: 'milk\neggs',
+        contentType: 'ul',
+        position: { x: 0, y: 10 }
+      })
+    ],
+    edges: [{ id: 'e1', source: 'h1', target: 'leaf' }]
+  });
+  eq(assemble(pLeaf), assemble(p), 'full assemble leaf path ≡ container path');
+}
+
+// ── 17. Empty list container emits no junk ─────────────
+{
+  eq(
+    assembleMarkdown([
+      {
+        id: 'empty',
+        isContainer: true,
+        containerType: 'ul',
+        title: '',
+        content: '',
+        children: []
+      }
+    ]),
+    '',
+    'empty ul container → empty'
+  );
+  eq(
+    assembleMarkdown([
+      {
+        id: 'empty',
+        isContainer: true,
+        containerType: 'ul',
+        title: 'Still',
+        titleType: 'h3',
+        content: '',
+        children: []
+      }
+    ]),
+    '### Still',
+    'empty ul container with title → title only'
+  );
+}
+
+// ── 18. Nested via full project assemble ───────────────
+{
+  const p = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('outer', {
+        isContainer: true,
+        containerType: 'ul',
+        children: ['a', 'inner'],
+        position: { x: 0, y: 10 }
+      }),
+      node('a', {
+        content: 'top',
+        parentId: 'outer',
+        position: { x: 0, y: 20 }
+      }),
+      node('inner', {
+        isContainer: true,
+        containerType: 'ul',
+        parentId: 'outer',
+        children: ['b'],
+        position: { x: 0, y: 30 }
+      }),
+      node('b', {
+        content: 'nested',
+        parentId: 'inner',
+        position: { x: 0, y: 40 }
+      })
+    ],
+    edges: [
+      { id: 'e1', source: 'h1', target: 'outer' },
+      // Multi-child containers only include linked siblings
+      { id: 'e2', source: 'a', target: 'inner' }
+    ]
+  });
+  eq(
+    assemble(p),
+    '- top\n-\n  - nested',
+    'project assemble nested lists'
+  );
 }
 
 console.log('\n' + (failed === 0 ? 'ALL PASSED' : `${failed} FAILED`));

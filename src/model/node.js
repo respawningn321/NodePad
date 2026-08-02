@@ -6,8 +6,10 @@ import { prepareNodeDeletion } from './hierarchy.js';
 import {
   DEFAULT_TITLE_TYPE,
   DEFAULT_CONTENT_TYPE,
+  DEFAULT_CONTAINER_TYPE,
   normalizeTitleType,
-  normalizeContentType
+  normalizeContentType,
+  normalizeContainerType
 } from './translators/markdown.js';
 
 let _nextId = 1;
@@ -68,6 +70,7 @@ export function createNode(project, x, y, title = '', content = '') {
     // Markdown structure (independent; used when active Head is Markdown)
     titleType: DEFAULT_TITLE_TYPE,
     contentType: DEFAULT_CONTENT_TYPE,
+    containerType: DEFAULT_CONTAINER_TYPE,
     position: { x, y },
     width: 320,
     height: 160,
@@ -135,6 +138,7 @@ export function duplicateNode(project, nodeId) {
     content: node.content,
     titleType: normalizeTitleType(node.titleType),
     contentType: normalizeContentType(node.contentType),
+    containerType: normalizeContainerType(node.containerType),
     position: { x: node.position.x + 40, y: node.position.y + 40 },
     width: node.width,
     height: node.height,

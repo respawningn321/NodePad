@@ -15,8 +15,10 @@ import { isHeadNode } from '../model/node.js';
 import {
   TITLE_TYPES,
   CONTENT_TYPES,
+  CONTAINER_TYPES,
   normalizeTitleType,
-  normalizeContentType
+  normalizeContentType,
+  normalizeContainerType
 } from '../model/translators/markdown.js';
 import {
   isHiddenByCollapse,
@@ -47,6 +49,12 @@ const CONTENT_TYPE_LABELS = {
   ol: 'Numbered',
   code: 'Code',
   plain: 'Plain'
+};
+
+const CONTAINER_TYPE_LABELS = {
+  none: 'Group',
+  ul: 'List •',
+  ol: 'List 1.'
 };
 
 const DOC_TYPE_OPTIONS = [
@@ -186,9 +194,9 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   nodeEl.appendChild(header);
 
-  // ── Markdown titleType / contentType (non-Head, when active Head is Markdown) ──
+  // ── Markdown type controls (non-Head, when active Head is Markdown) ──
   if (!head && !isCollapsed && isActiveMarkdownDoc(project)) {
-    nodeEl.appendChild(buildMdTypeRow(node));
+    nodeEl.appendChild(buildMdTypeRow(node, isContainer));
   }
 
   // ── Title under header for Head (always visible, including collapsed) ──
@@ -564,9 +572,9 @@ function buildHeadStructurePanel(project, node) {
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
     stub.textContent =
-      'Per-node: title type + content type (independent)';
+      'Leaves: title + content type · Containers: list type for children';
     stub.title =
-      'Each node has Title type (H1–H6, quote, HR, plain) and Content type (paragraph, list, code, plain). Code View shows assembled Markdown source.';
+      'Leaf ul/ol splits content lines. Container ul/ol treats each child as a list item (nestable). Both paths emit the same Markdown.';
     panel.appendChild(stub);
   }
 
@@ -582,10 +590,14 @@ function isActiveMarkdownDoc(project) {
 }
 
 /**
- * Compact dual-dropdown row: titleType and contentType (independent).
+ * Compact controls for Markdown structure.
+ * Leaves: titleType + contentType.
+ * Containers: titleType + containerType (ul/ol/none); contentType only when not a list container.
+ *
  * @param {object} node
+ * @param {boolean} isContainer
  */
-function buildMdTypeRow(node) {
+function buildMdTypeRow(node, isContainer) {
   const row = document.createElement('div');
   row.className = 'node-md-type-row';
   row.dataset.nodeId = node.id;
@@ -597,6 +609,7 @@ function buildMdTypeRow(node) {
 
   const titleType = normalizeTitleType(node.titleType);
   const contentType = normalizeContentType(node.contentType);
+  const containerType = normalizeContainerType(node.containerType);
 
   const titleSelect = document.createElement('select');
   titleSelect.className = 'node-md-type-select';
@@ -613,10 +626,45 @@ function buildMdTypeRow(node) {
     e.stopPropagation();
     cb('onTitleType', node.id, titleSelect.value);
   });
+  row.appendChild(titleSelect);
 
+  if (isContainer) {
+    const containerSelect = document.createElement('select');
+    containerSelect.className = 'node-md-type-select';
+    containerSelect.title =
+      'Container list type: children become list items (ul/ol), or plain group';
+    containerSelect.setAttribute('aria-label', 'Container list type');
+    for (const val of CONTAINER_TYPES) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = CONTAINER_TYPE_LABELS[val] || val;
+      if (val === containerType) o.selected = true;
+      containerSelect.appendChild(o);
+    }
+    containerSelect.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onContainerType', node.id, containerSelect.value);
+    });
+    row.appendChild(containerSelect);
+
+    // Content type only when container is a plain group (not structured list)
+    if (containerType === 'none') {
+      const contentSelect = makeContentTypeSelect(node, contentType);
+      row.appendChild(contentSelect);
+    }
+  } else {
+    const contentSelect = makeContentTypeSelect(node, contentType);
+    row.appendChild(contentSelect);
+  }
+
+  return row;
+}
+
+function makeContentTypeSelect(node, contentType) {
   const contentSelect = document.createElement('select');
   contentSelect.className = 'node-md-type-select';
-  contentSelect.title = 'Content type (Markdown)';
+  contentSelect.title =
+    'Content type (Markdown). Leaf ul/ol: one list item per non-empty line.';
   contentSelect.setAttribute('aria-label', 'Content type');
   for (const val of CONTENT_TYPES) {
     const o = document.createElement('option');
@@ -629,10 +677,7 @@ function buildMdTypeRow(node) {
     e.stopPropagation();
     cb('onContentType', node.id, contentSelect.value);
   });
-
-  row.appendChild(titleSelect);
-  row.appendChild(contentSelect);
-  return row;
+  return contentSelect;
 }
 
 function placeCaretAtEnd(el) {
