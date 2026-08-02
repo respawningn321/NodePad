@@ -53,14 +53,15 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 
 ### `hardening-polish` (Phase 4)
 
-| Order | File | Legacy | Title |
-|------:|------|--------|-------|
-| 14 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured |
-| 15 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans |
-| 16 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration |
-| 17 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators |
-| 18 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states |
-| 19 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs |
+| Order | File | Legacy | Title | Status |
+|------:|------|--------|-------|--------|
+| 14 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured | open |
+| 15 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | open |
+| 16 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | open |
+| 17 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | open |
+| 18 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
+| 19 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
+| 20 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
 
 ---
 
