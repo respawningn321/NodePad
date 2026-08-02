@@ -22,6 +22,35 @@ export function syncIdCounterFromProject(project) {
   resetIdCounter(max);
 }
 
+/**
+ * True if this node is a Head (isHead flag or is the active assembly root).
+ * Heads are pure config: no top handle, never assembled into Code View.
+ */
+export function isHeadNode(project, nodeOrId) {
+  if (!project || nodeOrId == null) return false;
+  const node =
+    typeof nodeOrId === 'string'
+      ? project.nodes.find(n => n.id === nodeOrId)
+      : nodeOrId;
+  if (!node) return false;
+  return !!(node.isHead || project.activeHeadId === node.id);
+}
+
+/**
+ * Create a Head node (pure config root). Does not auto-activate unless
+ * `makeActive` is true (or there is no active Head yet).
+ * Temporary multi-Head create path until UI lands in 1.2b.
+ */
+export function createHeadNode(project, x, y, title = '', makeActive = true) {
+  const node = createNode(project, x, y, title, '');
+  node.isHead = true;
+  node.documentType = node.documentType || 'plain';
+  if (makeActive || !project.activeHeadId) {
+    project.activeHeadId = node.id;
+  }
+  return node;
+}
+
 /** Create a new node at position */
 export function createNode(project, x, y, title = '', content = '') {
   const node = {
@@ -32,13 +61,10 @@ export function createNode(project, x, y, title = '', content = '') {
     width: 320,
     height: 160,
     collapsed: false,
+    isHead: false,
+    documentType: 'plain',
     expandPushes: null
   };
-
-  // First node becomes HEAD
-  if (project.headId === null && project.nodes.length === 0) {
-    project.headId = node.id;
-  }
 
   project.nodes.push(node);
   return node;
@@ -61,7 +87,7 @@ export function toggleCollapse(project, nodeId) {
   }
 }
 
-/** Find a node with zero incoming edges to use as HEAD */
+/** Find a node with zero incoming edges that could become a Head */
 export function findEligibleHead(project) {
   for (const node of project.nodes) {
     const hasIncoming = project.edges.some(e => e.target === node.id);
@@ -74,12 +100,14 @@ export function findEligibleHead(project) {
 export function deleteNode(project, nodeId) {
   project.nodes = project.nodes.filter(n => n.id !== nodeId);
   project.edges = project.edges.filter(e => e.source !== nodeId && e.target !== nodeId);
-  if (project.headId === nodeId) {
-    project.headId = findEligibleHead(project);
+  if (project.activeHeadId === nodeId) {
+    // Prefer another existing Head as the new active root; otherwise null
+    const otherHead = project.nodes.find(n => n.isHead);
+    project.activeHeadId = otherHead ? otherHead.id : null;
   }
 }
 
-/** Duplicate a node (offset position, no edges copied) */
+/** Duplicate a node (offset position, no edges copied). Copies are never Heads. */
 export function duplicateNode(project, nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
@@ -91,6 +119,8 @@ export function duplicateNode(project, nodeId) {
     width: node.width,
     height: node.height,
     collapsed: false,
+    isHead: false,
+    documentType: 'plain',
     expandPushes: null
   };
   project.nodes.push(newNode);

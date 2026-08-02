@@ -3,6 +3,7 @@
  */
 
 import { getReachableNodes } from '../model/assembler.js';
+import { isHeadNode } from '../model/node.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 
 const COLORS = {
@@ -46,7 +47,7 @@ export function renderEdges(project) {
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
 
-    const from = getBottomHandle(sourceNode, project.headId === sourceNode.id);
+    const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = getTopHandle(targetNode);
     const isActive = reachable.has(edge.source) && reachable.has(edge.target);
     const d = createConnectionPath(from, to);
@@ -120,7 +121,7 @@ export function renderEdges(project) {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
       if (sourceNode && targetNode) {
-        const from = getBottomHandle(sourceNode, project.headId === sourceNode.id);
+        const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
         const to = getTopHandle(targetNode);
         const mid = cubicBezierPoint(from, to, 0.5);
         const isActive = reachable.has(edge.source) && reachable.has(edge.target);
@@ -232,7 +233,7 @@ export function findEdgeNearPoint(project, x, y, threshold = 20) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
-    const from = getBottomHandle(sourceNode, project.headId === sourceNode.id);
+    const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = getTopHandle(targetNode);
 
     // Dense sample along the curve

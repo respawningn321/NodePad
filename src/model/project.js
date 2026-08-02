@@ -8,12 +8,12 @@ import { syncEdgeIdCounterFromProject } from './edge.js';
 const GRID = 20;
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 
-/** Create an empty project */
+/** Create an empty v0.1 project (multi-Head, activeHeadId) */
 export function createProject() {
   return {
-    version: 1,
+    version: 2,
     name: 'untitled',
-    headId: null,
+    activeHeadId: null,
     showTitlesInCodeView: true,
     /** 'single' = one newline between nodes; 'double' = blank line between */
     codeSpacing: 'double',
@@ -35,29 +35,86 @@ export function loadProject(json) {
     throw new Error('Invalid project: nodes and edges arrays required');
   }
 
-  const project = {
-    version: data.version ?? 1,
-    name: data.name || 'untitled',
-    headId: data.headId ?? null,
-    showTitlesInCodeView: data.showTitlesInCodeView !== false,
-    codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
-    codeViewOpen: !!data.codeViewOpen,
-    viewport: {
-      x: data.viewport?.x ?? 0,
-      y: data.viewport?.y ?? 0,
-      zoom: data.viewport?.zoom ?? 1
-    },
-    nodes: data.nodes.map(normalizeNode),
-    edges: data.edges.map(normalizeEdge)
-  };
+  // Missing version, version < 2, or legacy headId-only payloads are v0.
+  const rawVersion = data.version;
+  const isLegacy =
+    rawVersion == null ||
+    Number(rawVersion) < 2 ||
+    (data.headId != null && data.activeHeadId == null && rawVersion == null);
+
+  let project;
+
+  if (isLegacy) {
+    // v0 → v0.1 migration: promote headId → activeHeadId, mark that node isHead
+    const legacyHeadId = data.activeHeadId ?? data.headId ?? null;
+    project = {
+      version: 2,
+      name: data.name || 'untitled',
+      activeHeadId: legacyHeadId,
+      showTitlesInCodeView: data.showTitlesInCodeView !== false,
+      codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
+      codeViewOpen: !!data.codeViewOpen,
+      viewport: {
+        x: data.viewport?.x ?? 0,
+        y: data.viewport?.y ?? 0,
+        zoom: data.viewport?.zoom ?? 1
+      },
+      nodes: (data.nodes || []).map(n =>
+        normalizeNode({
+          ...n,
+          isHead: !!n.isHead,
+          documentType: n.documentType || 'plain'
+        })
+      ),
+      edges: (data.edges || []).map(normalizeEdge)
+    };
+    if (legacyHeadId) {
+      const headNode = project.nodes.find(n => n.id === legacyHeadId);
+      if (headNode) {
+        headNode.isHead = true;
+        headNode.documentType = headNode.documentType || 'plain';
+      }
+    }
+  } else {
+    project = {
+      version: Number(data.version) || 2,
+      name: data.name || 'untitled',
+      activeHeadId: data.activeHeadId ?? null,
+      showTitlesInCodeView: data.showTitlesInCodeView !== false,
+      codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
+      codeViewOpen: !!data.codeViewOpen,
+      viewport: {
+        x: data.viewport?.x ?? 0,
+        y: data.viewport?.y ?? 0,
+        zoom: data.viewport?.zoom ?? 1
+      },
+      nodes: (data.nodes || []).map(normalizeNode),
+      edges: (data.edges || []).map(normalizeEdge)
+    };
+  }
 
   const nodeIds = new Set(project.nodes.map(n => n.id));
   project.edges = project.edges.filter(
     e => nodeIds.has(e.source) && nodeIds.has(e.target)
   );
 
-  if (project.headId && !nodeIds.has(project.headId)) {
-    project.headId = null;
+  if (project.activeHeadId && !nodeIds.has(project.activeHeadId)) {
+    project.activeHeadId = null;
+  }
+
+  // Active root must be a Head (defensive consistency for hand-edited JSON)
+  if (project.activeHeadId) {
+    const active = project.nodes.find(n => n.id === project.activeHeadId);
+    if (active) {
+      active.isHead = true;
+      active.documentType = active.documentType || 'plain';
+    }
+  }
+
+  // Heads never accept incoming edges
+  const headIds = new Set(project.nodes.filter(n => n.isHead).map(n => n.id));
+  if (headIds.size > 0) {
+    project.edges = project.edges.filter(e => !headIds.has(e.target));
   }
 
   syncIdCounterFromProject(project);
@@ -78,6 +135,8 @@ function normalizeNode(n) {
     width: n.width ?? 320,
     height: n.height ?? 160,
     collapsed: !!n.collapsed,
+    isHead: !!n.isHead,
+    documentType: n.documentType || 'plain',
     // Layout bookkeeping for expand/collapse gap restore
     expandPushes: Array.isArray(n.expandPushes) ? n.expandPushes : null
   };
@@ -97,7 +156,7 @@ export function serializeProject(project) {
     {
       version: project.version,
       name: project.name,
-      headId: project.headId,
+      activeHeadId: project.activeHeadId,
       showTitlesInCodeView: project.showTitlesInCodeView,
       codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
       codeViewOpen: project.codeViewOpen,
@@ -110,6 +169,8 @@ export function serializeProject(project) {
         width: n.width,
         height: n.height,
         collapsed: n.collapsed,
+        isHead: !!n.isHead,
+        documentType: n.documentType || 'plain',
         expandPushes: n.expandPushes || null
       })),
       edges: project.edges

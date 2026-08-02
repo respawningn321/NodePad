@@ -7,7 +7,8 @@
  */
 
 import { getReachableNodes } from '../model/assembler.js';
-import { COLLAPSED_HEIGHT, HEAD_COLLAPSED_HEIGHT, getCollapsedHeight } from '../utils.js';
+import { isHeadNode } from '../model/node.js';
+import { getCollapsedHeight } from '../utils.js';
 
 let wrapperEl = null;
 let callbacks = {};
@@ -24,8 +25,10 @@ function cb(name, ...args) {
 
 /** Build DOM for a single node. selectedIds: string | string[] | Set | null */
 export function createNodeElement(project, node, selectedIds, reachable, editingId) {
-  const isHead = project.headId === node.id;
-  const isActive = reachable.has(node.id);
+  const head = isHeadNode(project, node);
+  const isActiveHead = project.activeHeadId === node.id;
+  // Active path highlighting follows reachability from activeHeadId only
+  const onActivePath = reachable.has(node.id);
   const isSelected = isIdSelected(selectedIds, node.id);
   const isEditing = editingId === node.id;
   const isCollapsed = node.collapsed;
@@ -36,8 +39,9 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   const nodeEl = document.createElement('div');
   nodeEl.className = 'node';
-  if (isHead) nodeEl.classList.add('head', 'active');
-  else if (isActive) nodeEl.classList.add('active');
+  if (head) nodeEl.classList.add('head');
+  if (isActiveHead) nodeEl.classList.add('active-head');
+  if (onActivePath) nodeEl.classList.add('active');
   else nodeEl.classList.add('inactive');
   if (isSelected) nodeEl.classList.add('selected');
   if (isEditing) nodeEl.classList.add('editing');
@@ -46,28 +50,31 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   nodeEl.style.top = node.position.y + 'px';
   nodeEl.style.width = node.width + 'px';
   if (isCollapsed) {
-    const ch = getCollapsedHeight(isHead);
+    const ch = getCollapsedHeight(head);
     nodeEl.style.height = ch + 'px';
     nodeEl.style.overflow = 'hidden';
-    if (isHead) nodeEl.classList.add('head-collapsed');
+    if (head) nodeEl.classList.add('head-collapsed');
   }
 
   // ── Header ──
   const header = document.createElement('div');
   header.className = 'node-header';
-  if (isHead) header.classList.add('head-header');
+  if (head) header.classList.add('head-header');
 
-  if (isHead) {
+  if (head) {
     const badge = document.createElement('span');
     badge.className = 'head-badge';
     badge.textContent = 'HEAD';
+    badge.title = isActiveHead
+      ? 'Active Head (assembly root)'
+      : 'Head (not active — right-click Set as HEAD to activate)';
     header.appendChild(badge);
 
-    // Settings gear for code spacing
+    // Settings gear for code spacing (project-level for now)
     const gear = document.createElement('button');
     gear.type = 'button';
     gear.className = 'node-settings-btn';
-    gear.title = 'HEAD settings (code spacing)';
+    gear.title = 'Head settings (code spacing)';
     gear.textContent = '⚙';
     gear.addEventListener('mousedown', (e) => e.stopPropagation());
     gear.addEventListener('click', (e) => {
@@ -108,8 +115,8 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   nodeEl.appendChild(header);
 
-  // ── Title under header for HEAD (always visible, including collapsed) ──
-  if (isHead) {
+  // ── Title under header for Head (always visible, including collapsed) ──
+  if (head) {
     const titleBody = document.createElement('div');
     titleBody.className = 'node-body-title head-title-edit';
     if (isCollapsed) titleBody.classList.add('head-title-collapsed');
@@ -130,6 +137,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   }
 
   // ── Body ──
+  // Heads still show body in the canvas for identity/notes, but assembler never includes it.
   if (!isCollapsed) {
     const body = document.createElement('pre');
     body.className = 'node-body';
@@ -149,7 +157,8 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   }
 
   // ── Handles ──
-  if (!isHead) {
+  // Heads have bottom handle only (source). No top handle (cannot be targets).
+  if (!head) {
     const topHandle = document.createElement('div');
     topHandle.className = 'handle top-handle';
     topHandle.dataset.nodeId = node.id;
@@ -288,9 +297,9 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
   }
 
   for (const node of project.nodes) {
-    const isHead = project.headId === node.id;
+    const head = isHeadNode(project, node);
     if (node.collapsed) {
-      node.height = getCollapsedHeight(isHead);
+      node.height = getCollapsedHeight(head);
       continue;
     }
     const nodeEl = wrapperEl.querySelector(`[data-node-id="${node.id}"] > .node`);

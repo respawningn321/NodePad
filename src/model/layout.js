@@ -3,6 +3,7 @@
  */
 
 import { snapToGrid, GRID } from './project.js';
+import { isHeadNode } from './node.js';
 import { getNodeVisualHeight } from '../utils.js';
 
 const GAP = GRID; // 20px breathing room between nodes
@@ -44,7 +45,7 @@ export function pushNodesForExpand(project, nodeId) {
       if (a.id !== nodeId && a.position.y < node.position.y) continue;
       if (a.id !== nodeId && !overlapsX(node, a)) continue;
 
-      const aIsHead = project.headId === a.id;
+      const aIsHead = isHeadNode(project, a);
       const aBottom = a.position.y + getNodeVisualHeight(a, aIsHead) + GAP;
 
       for (let j = 0; j < sorted.length; j++) {
@@ -55,7 +56,7 @@ export function pushNodesForExpand(project, nodeId) {
         // Only push nodes at or below the expanded node
         if (b.position.y < node.position.y) continue;
 
-        const bIsHead = project.headId === b.id;
+        const bIsHead = isHeadNode(project, b);
         if (b.position.y < aBottom && b.position.y + getNodeVisualHeight(b, bIsHead) > a.position.y) {
           const targetY = snapToGrid(aBottom);
           if (targetY > b.position.y) {

@@ -2,6 +2,8 @@
  * Edge helpers + validation
  */
 
+import { isHeadNode } from './node.js';
+
 let _nextEdgeId = 1;
 
 export function resetEdgeIdCounter(maxId = 0) {
@@ -24,7 +26,7 @@ export function syncEdgeIdCounterFromProject(project) {
 
 /**
  * Why a connection would fail, or null if allowed.
- * Rules: bottom→top, max one incoming, max one outgoing, no HEAD target,
+ * Rules: bottom→top, max one incoming, max one outgoing, no Head target,
  * no cycles, no duplicates. Linear chain topology.
  */
 export function getConnectError(project, sourceId, targetId) {
@@ -48,9 +50,9 @@ export function getConnectError(project, sourceId, targetId) {
     return 'Target already has an incoming connection';
   }
 
-  // HEAD cannot be a connection target (no top handle)
-  if (project.headId === targetId) {
-    return 'HEAD cannot receive connections';
+  // Head nodes cannot be connection targets (no top handle)
+  if (isHeadNode(project, targetNode)) {
+    return 'Head cannot receive connections';
   }
 
   if (wouldCreateCycle(project, sourceId, targetId)) {
@@ -79,7 +81,7 @@ export function deleteEdge(project, edgeId) {
 
 /**
  * Insert a free node onto an existing edge: A→B becomes A→node→B.
- * Node must not already have input/output edges. HEAD cannot be inserted.
+ * Node must not already have input/output edges. Head cannot be inserted.
  * @returns {{ ok: boolean, reason?: string }}
  */
 export function insertNodeOnEdge(project, nodeId, edgeId) {
@@ -93,8 +95,8 @@ export function insertNodeOnEdge(project, nodeId, edgeId) {
     return { ok: false, reason: 'Node is already on this connection' };
   }
 
-  if (project.headId === nodeId) {
-    return { ok: false, reason: 'HEAD cannot be inserted mid-chain' };
+  if (isHeadNode(project, node)) {
+    return { ok: false, reason: 'Head cannot be inserted mid-chain' };
   }
 
   if (project.edges.some(e => e.target === nodeId)) {
@@ -155,7 +157,7 @@ export function outgoingCount(project, nodeId) {
   return project.edges.filter(e => e.source === nodeId).length;
 }
 
-/** Check if node can be HEAD (zero incoming edges) */
+/** Check if node can be a Head (zero incoming edges) */
 export function isEligibleAsHead(project, nodeId) {
   return incomingCount(project, nodeId) === 0;
 }

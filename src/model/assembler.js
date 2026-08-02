@@ -2,12 +2,13 @@
  * Reachability + topological sort + code assembly
  */
 
-/** Get all nodes reachable from headId */
+/** Get all nodes reachable from activeHeadId (BFS following source→target) */
 export function getReachableNodes(project) {
-  if (!project.headId) return new Set();
+  const rootId = project.activeHeadId;
+  if (!rootId) return new Set();
 
-  const reachable = new Set([project.headId]);
-  const queue = [project.headId];
+  const reachable = new Set([rootId]);
+  const queue = [rootId];
 
   while (queue.length > 0) {
     const current = queue.shift();
@@ -73,7 +74,7 @@ export function topologicalSort(project, reachable) {
   return result;
 }
 
-/** Assemble code from the reachable path */
+/** Assemble code from the reachable path (excludes Head nodes from output) */
 export function assemble(project) {
   const reachable = getReachableNodes(project);
   if (reachable.size === 0) return '';
@@ -84,7 +85,8 @@ export function assemble(project) {
 
   for (const id of order) {
     const node = nodeMap.get(id);
-    if (!node) continue;
+    // Head nodes are pure config — never contribute title/body to Code View
+    if (!node || node.isHead || id === project.activeHeadId) continue;
 
     if (project.showTitlesInCodeView && node.title) {
       parts.push(`// ${node.title}`);

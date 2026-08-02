@@ -122,5 +122,5 @@ export function updateCodeView(project) {
   const code = assemble(project);
   codeEl.textContent =
     code ||
-    '// No active path.\n// Create a node (it becomes HEAD) and connect others below it.';
+    '// No active path.\n// Right-click a root node → Set as HEAD, then connect nodes below it.';
 }

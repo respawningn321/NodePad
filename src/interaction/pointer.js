@@ -21,6 +21,7 @@ import {
   getEditing
 } from '../state.js';
 import { isEligibleAsHead } from '../model/edge.js';
+import { isHeadNode } from '../model/node.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
 import {
@@ -387,7 +388,7 @@ function onMouseMove(e) {
       const handle =
         connectHandleType === 'top'
           ? getTopHandle(sourceNode)
-          : getBottomHandle(sourceNode, project.headId === sourceNode.id);
+          : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
       createTempLine(handle.x, handle.y, canvasPos.x, canvasPos.y);
     }
   }
@@ -487,7 +488,8 @@ function updateInsertHover(canvasX, canvasY, nodeId) {
     clearInsertTargetHighlight();
     return;
   }
-  if (project.headId === nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (node && isHeadNode(project, node)) {
     clearInsertTargetHighlight();
     return;
   }
@@ -536,7 +538,7 @@ function startConnection(handleEl) {
   const project = getState();
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return;
-  if (project.headId === nodeId && handleType === 'top') return;
+  if (isHeadNode(project, node) && handleType === 'top') return;
 
   isConnecting = true;
   currentConnectId = nodeId;
@@ -590,7 +592,8 @@ function onContextClick(e) {
       const ids = getSelectedIds();
       window._showContextMenu(e.clientX, e.clientY, nodeId, {
         canSetHead: isEligibleAsHead(project, nodeId),
-        isHead: project.headId === nodeId,
+        isHead: isHeadNode(project, nodeId),
+        isActiveHead: project.activeHeadId === nodeId,
         codeSpacing: project.codeSpacing || 'double',
         selectionCount: ids.length,
         selectedIds: ids
