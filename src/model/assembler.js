@@ -12,6 +12,7 @@
 import { getHierarchyDepth, getChildIds, getNode } from './hierarchy.js';
 import { translatePlain } from './translators/plain.js';
 import { translateJson } from './translators/json.js';
+import { translateYaml } from './translators/yaml.js';
 
 // Re-export indent helpers for callers that already import from assembler
 export { indentText, firstLineIndent } from './translators/plain.js';
@@ -306,6 +307,7 @@ export function buildAssemblyItems(project, orderedIds) {
       isContainer: !!node.isContainer,
       indentDepth: getNodeIndentDepth(project, id),
       jsonIsArray: settings.jsonIsArray === true,
+      yamlIsSequence: settings.yamlIsSequence === true,
       parentId: node.parentId || null
     });
   }
@@ -344,7 +346,8 @@ export function buildAssemblyTree(project, orderedIds) {
  * Dispatches by documentType:
  * - plain (3.1 + 3.6)
  * - json (3.2)
- * YAML / Markdown fall back to plain until their tickets (3.3–3.4).
+ * - yaml (3.3)
+ * Markdown falls back to plain until ticket 3.4.
  */
 export function assemble(project) {
   const reachable = getReachableNodes(project);
@@ -372,6 +375,10 @@ export function assemble(project) {
     layout: headSettings.jsonLayout
   };
 
+  const yamlOptions = {
+    indentSize: headSettings.indentSize
+  };
+
   switch (docType) {
     case 'plain': {
       const items = buildAssemblyItems(project, order);
@@ -385,11 +392,10 @@ export function assemble(project) {
       return translateJson(tree, jsonOptions);
     }
 
-    // TODO 3.3 — YAML translator (translators/yaml.js)
     case 'yaml': {
-      const items = buildAssemblyItems(project, order);
-      if (items.length === 0) return '';
-      return translatePlain(items, plainOptions);
+      const tree = buildAssemblyTree(project, order);
+      if (tree.length === 0) return '';
+      return translateYaml(tree, yamlOptions);
     }
 
     // TODO 3.4 — Markdown translator (translators/markdown.js)

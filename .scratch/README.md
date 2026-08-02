@@ -48,7 +48,7 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 9 | [issue-001.md](./document-assembly/issue-001.md) | 3.1 | Shared assembly pipeline | **done** |
 | 10 | [issue-006.md](./document-assembly/issue-006.md) | 3.6 | Plain Head indent gate + Head inline document chrome | **done** |
 | 11 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator | **done** |
-| 12 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | open |
+| 12 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator | **done** |
 | 13 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator | open |
 | 14 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings | open |
 

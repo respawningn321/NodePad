@@ -56,8 +56,10 @@ import {
   setPlainIndentHelp,
   setJsonLayout,
   toggleJsonIsArray,
+  toggleYamlIsSequence,
   getDocumentType,
   getJsonIsArray,
+  getYamlIsSequence,
   getHeadAssemblySettings,
   tryRestoreAutosave,
   flushAutosave,
@@ -263,6 +265,7 @@ async function init() {
           codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
           activeDocumentType: getDocumentType(project.activeHeadId),
           jsonIsArray: getJsonIsArray(nodeId),
+          yamlIsSequence: getYamlIsSequence(nodeId),
           selectionCount: ids.length,
           selectedIds: ids
         });
@@ -563,6 +566,14 @@ async function init() {
       const next = toggleJsonIsArray(id);
       if (next == null) return;
       showToast(next ? 'JSON array []' : 'JSON object {}');
+      renderAll();
+    },
+    onToggleYamlIsSequence(nodeId) {
+      const id = nodeId || window._contextNodeId;
+      if (!id) return;
+      const next = toggleYamlIsSequence(id);
+      if (next == null) return;
+      showToast(next ? 'YAML sequence' : 'YAML mapping');
       renderAll();
     }
   });

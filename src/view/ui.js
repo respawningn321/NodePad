@@ -27,7 +27,8 @@ export function initUI(handlers) {
     onSelectionToFile,
     onRemoveFromContainer,
     onResetNodeSize,
-    onToggleJsonIsArray
+    onToggleJsonIsArray,
+    onToggleYamlIsSequence
   } = handlers;
 
   // ── Top bar ──
@@ -220,6 +221,13 @@ export function initUI(handlers) {
       action: () =>
         onToggleJsonIsArray && onToggleJsonIsArray(window._contextNodeId),
       id: 'ctx-json-array'
+    },
+    {
+      label: 'Swap mapping ↔ sequence',
+      action: () =>
+        onToggleYamlIsSequence &&
+        onToggleYamlIsSequence(window._contextNodeId),
+      id: 'ctx-yaml-sequence'
     },
     {
       label: 'Reset size',
@@ -518,10 +526,10 @@ export function initUI(handlers) {
 
     // JSON {} ↔ [] quick action (any node under a JSON Head)
     const jsonArrayItem = ctxMenu.querySelector('#ctx-json-array');
+    const activeDocType = (options.activeDocumentType || 'plain')
+      .toString()
+      .toLowerCase();
     if (jsonArrayItem) {
-      const activeDocType = (options.activeDocumentType || 'plain')
-        .toString()
-        .toLowerCase();
       const showJson = count === 1 && activeDocType === 'json';
       jsonArrayItem.style.display = showJson ? 'block' : 'none';
       const isArr = !!options.jsonIsArray;
@@ -531,6 +539,22 @@ export function initUI(handlers) {
       jsonArrayItem.title =
         'Toggle this node between JSON object {} and array [] (node.settings.jsonIsArray)';
       jsonArrayItem.classList.toggle('checked', isArr);
+    }
+
+    // YAML mapping ↔ sequence quick action (any node under a YAML Head)
+    const yamlSeqItem = ctxMenu.querySelector('#ctx-yaml-sequence');
+    if (yamlSeqItem) {
+      const showYaml =
+        count === 1 &&
+        (activeDocType === 'yaml' || activeDocType === 'yml');
+      yamlSeqItem.style.display = showYaml ? 'block' : 'none';
+      const isSeq = !!options.yamlIsSequence;
+      yamlSeqItem.textContent = isSeq
+        ? 'Swap to mapping'
+        : 'Swap to sequence';
+      yamlSeqItem.title =
+        'Toggle this node between YAML mapping and sequence (node.settings.yamlIsSequence)';
+      yamlSeqItem.classList.toggle('checked', isSeq);
     }
 
     // Reset size — any node

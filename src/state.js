@@ -1152,6 +1152,49 @@ export function getJsonIsArray(nodeId) {
   return node.settings.jsonIsArray === true;
 }
 
+/**
+ * Toggle YAML mapping ↔ sequence on a node (ticket 3.3).
+ * Stored as node.settings.yamlIsSequence.
+ * @param {string} nodeId
+ * @returns {boolean|null}
+ */
+export function toggleYamlIsSequence(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  pushUndo();
+  settings.yamlIsSequence = settings.yamlIsSequence !== true;
+  scheduleAutosave();
+  return settings.yamlIsSequence === true;
+}
+
+/**
+ * @param {string} nodeId
+ * @param {boolean} isSequence
+ * @returns {boolean|null}
+ */
+export function setYamlIsSequence(nodeId, isSequence) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const settings = ensureNodeSettings(node);
+  const next = isSequence === true;
+  if (settings.yamlIsSequence === next) return next;
+  pushUndo();
+  settings.yamlIsSequence = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {boolean}
+ */
+export function getYamlIsSequence(nodeId) {
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.settings) return false;
+  return node.settings.yamlIsSequence === true;
+}
+
 /** Store measured height after render */
 export function doSetNodeHeight(nodeId, height) {
   setNodeHeight(project, nodeId, height);

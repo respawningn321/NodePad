@@ -1,8 +1,7 @@
 ---
 title: "YAML translator + mapping ↔ sequence"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "3.3"
 phase: 3
 depends_on:
@@ -30,10 +29,18 @@ issue: 3
 
 ## Acceptance criteria (from v0.1 AC §4)
 
-- [ ] YAML translator follows parallel rules with correct significant whitespace.
-- [ ] Quick action to swap mapping ↔ sequence under YAML.
-- [ ] Free-form content inside a node is left alone.
-- [ ] Active Head with `documentType: "yaml"` uses this translator in Code View.
+- [x] YAML translator follows parallel rules with correct significant whitespace.
+- [x] Quick action to swap mapping ↔ sequence under YAML.
+- [x] Free-form content inside a node is left alone.
+- [x] Active Head with `documentType: "yaml"` uses this translator in Code View.
+
+## Completion notes
+
+- `src/model/translators/yaml.js` — mapping / sequence emission with indent; free-form content left alone.
+- Assembler dispatches `translateYaml` when Head `documentType` is yaml/yml.
+- Quick action: context menu “Swap to sequence” / “Swap to mapping” when active Head is YAML (`node.settings.yamlIsSequence`).
+- Head chrome: indent size + stub for mapping↔sequence.
+- Verify: `node scripts/verify-assembly-3.3.mjs`
 
 ## Files expected to be touched
 

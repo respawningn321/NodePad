@@ -492,9 +492,42 @@ function buildHeadStructurePanel(project, node) {
       'JSON assembly uses node titles as keys and content as values. Right-click any node to toggle object {} vs array [].';
     panel.appendChild(stub);
   } else if (docType === 'yaml') {
+    // Indent size for significant whitespace
+    const sizeRow = document.createElement('div');
+    sizeRow.className = 'head-structure-row';
+    const sizeLabel = document.createElement('label');
+    sizeLabel.className = 'head-structure-label';
+    sizeLabel.textContent = 'Indent';
+    const sizeSelect = document.createElement('select');
+    sizeSelect.className = 'head-structure-select';
+    sizeSelect.title = 'Spaces per YAML indent level';
+    for (const size of [2, 4]) {
+      const o = document.createElement('option');
+      o.value = String(size);
+      o.textContent = `${size} spaces`;
+      if (size === headSettings.indentSize) o.selected = true;
+      sizeSelect.appendChild(o);
+    }
+    if (headSettings.indentSize !== 2 && headSettings.indentSize !== 4) {
+      const o = document.createElement('option');
+      o.value = String(headSettings.indentSize);
+      o.textContent = `${headSettings.indentSize} spaces`;
+      o.selected = true;
+      sizeSelect.appendChild(o);
+    }
+    sizeSelect.addEventListener('change', e => {
+      e.stopPropagation();
+      cb('onIndentSize', node.id, Number(sizeSelect.value));
+    });
+    sizeRow.appendChild(sizeLabel);
+    sizeRow.appendChild(sizeSelect);
+    panel.appendChild(sizeRow);
+
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'YAML structure via graph (translator)';
+    stub.textContent = 'Right-click nodes: mapping ↔ sequence';
+    stub.title =
+      'YAML assembly uses titles as keys and content as values. Right-click any node to toggle mapping vs sequence.';
     panel.appendChild(stub);
   } else if (docType === 'markdown') {
     const stub = document.createElement('div');

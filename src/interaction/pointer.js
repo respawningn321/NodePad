@@ -27,7 +27,8 @@ import {
   getEditing,
   getHeadAssemblySettings,
   getDocumentType,
-  getJsonIsArray
+  getJsonIsArray,
+  getYamlIsSequence
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
 import {
@@ -772,6 +773,7 @@ function onContextClick(e) {
         codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
         activeDocumentType: getDocumentType(project.activeHeadId),
         jsonIsArray: getJsonIsArray(nodeId),
+        yamlIsSequence: getYamlIsSequence(nodeId),
         selectionCount: ids.length,
         selectedIds: ids
       });
