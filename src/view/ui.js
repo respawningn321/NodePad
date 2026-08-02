@@ -10,10 +10,11 @@ export function initUI(handlers) {
     onLoadProject,
     onSaveProject,
     onNewNodeAtCenter,
-    onSetHead,
+    onSetActiveHead,
     onDuplicate,
     onDelete,
     onCreateNodeAt,
+    onCreateHeadAt,
     onCodeSpacing,
     onConnectSelection,
     onConnectSelectionOrder,
@@ -145,7 +146,11 @@ export function initUI(handlers) {
 
   const tools = [
     { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },
-    { icon: '◈', title: 'Set as HEAD — right-click a root node', action: null },
+    {
+      icon: '◈',
+      title: 'New Head / New File — right-click empty canvas',
+      action: null
+    },
     {
       icon: '⇔',
       title: 'Connect — drag handles, or select nodes → right-click Connect',
@@ -174,9 +179,9 @@ export function initUI(handlers) {
 
   const nodeItems = [
     {
-      label: 'Set as HEAD',
-      action: () => onSetHead && onSetHead(window._contextNodeId),
-      id: 'ctx-set-head'
+      label: 'Set as active',
+      action: () => onSetActiveHead && onSetActiveHead(window._contextNodeId),
+      id: 'ctx-set-active'
     },
     {
       label: 'Connect',
@@ -313,6 +318,17 @@ export function initUI(handlers) {
     if (onCreateNodeAt) onCreateNodeAt(canvasMenuPos.x, canvasMenuPos.y);
   });
   canvasMenu.appendChild(newNodeItem);
+
+  const newHeadItem = document.createElement('div');
+  newHeadItem.className = 'context-menu-item';
+  newHeadItem.textContent = 'New Head / New File';
+  newHeadItem.title = 'Create a Head config node (assembly root)';
+  newHeadItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCreateHeadAt) onCreateHeadAt(canvasMenuPos.x, canvasMenuPos.y);
+  });
+  canvasMenu.appendChild(newHeadItem);
   document.body.appendChild(canvasMenu);
 
   function hideMenus() {
@@ -355,18 +371,16 @@ export function initUI(handlers) {
 
     const count = options.selectionCount || 1;
 
-    const setHeadItem = ctxMenu.querySelector('#ctx-set-head');
-    if (setHeadItem) {
-      // Set HEAD only makes sense for single selection
-      const showSetHead = count === 1;
-      setHeadItem.style.display = showSetHead ? 'block' : 'none';
-      if (showSetHead) {
-        const eligible = options.canSetHead !== false;
-        setHeadItem.style.opacity = eligible ? '1' : '0.4';
-        setHeadItem.style.pointerEvents = eligible ? '' : 'none';
-        setHeadItem.title = eligible
-          ? 'Make this the assembly root'
-          : 'Node has an incoming connection — disconnect first';
+    // "Set as active" only for an existing non-active Head (no promote-to-Head)
+    const setActiveItem = ctxMenu.querySelector('#ctx-set-active');
+    if (setActiveItem) {
+      const showSetActive =
+        count === 1 && !!options.isHead && !options.isActiveHead;
+      setActiveItem.style.display = showSetActive ? 'block' : 'none';
+      if (showSetActive) {
+        setActiveItem.style.opacity = '1';
+        setActiveItem.style.pointerEvents = '';
+        setActiveItem.title = 'Make this Head the active assembly root';
       }
     }
 

@@ -41,8 +41,10 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   nodeEl.className = 'node';
   if (head) nodeEl.classList.add('head');
   if (isActiveHead) nodeEl.classList.add('active-head');
+  // Active path highlighting from activeHeadId only.
+  // Non-active Heads stay full opacity (findable) — never dimmed as "inactive".
   if (onActivePath) nodeEl.classList.add('active');
-  else nodeEl.classList.add('inactive');
+  else if (!head) nodeEl.classList.add('inactive');
   if (isSelected) nodeEl.classList.add('selected');
   if (isEditing) nodeEl.classList.add('editing');
 
@@ -67,7 +69,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     badge.textContent = 'HEAD';
     badge.title = isActiveHead
       ? 'Active Head (assembly root)'
-      : 'Head (not active — right-click Set as HEAD to activate)';
+      : 'Head (not active — right-click Set as active)';
     header.appendChild(badge);
 
     // Settings gear for code spacing (project-level for now)

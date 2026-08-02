@@ -1,5 +1,5 @@
 /**
- * Code View — toggleable read-only assembly panel
+ * Code View — toggleable read-only assembly panel + browser-style Head tabs
  */
 
 import { assemble } from '../model/assembler.js';
@@ -7,12 +7,17 @@ import { assemble } from '../model/assembler.js';
 let panelEl = null;
 let codeEl = null;
 let titleCheckbox = null;
+let tabStripEl = null;
 let open = false;
 let onToggleTitles = null;
+let onSelectTab = null;
+let onCloseTab = null;
 
 /** Create panel and return it for mounting into the shell */
 export function initCodeView(options = {}) {
   onToggleTitles = options.onToggleTitles || null;
+  onSelectTab = options.onSelectTab || null;
+  onCloseTab = options.onCloseTab || null;
 
   panelEl = document.createElement('div');
   panelEl.className = 'code-view-panel';
@@ -57,6 +62,12 @@ export function initCodeView(options = {}) {
   header.appendChild(settings);
   panelEl.appendChild(header);
 
+  // Browser-style tab strip for open Heads
+  tabStripEl = document.createElement('div');
+  tabStripEl.className = 'code-view-tabs';
+  tabStripEl.setAttribute('role', 'tablist');
+  panelEl.appendChild(tabStripEl);
+
   codeEl = document.createElement('pre');
   codeEl.className = 'code-view-content';
   // Read-only: no contentEditable
@@ -98,6 +109,70 @@ export function initCodeView(options = {}) {
   return panelEl;
 }
 
+function tabLabelForHead(node) {
+  if (!node) return 'Head';
+  const t = (node.title || '').trim();
+  return t || 'untitled';
+}
+
+function renderTabs(project) {
+  if (!tabStripEl) return;
+  tabStripEl.innerHTML = '';
+
+  const openIds = Array.isArray(project.openTabIds) ? project.openTabIds : [];
+  const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
+
+  if (openIds.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'code-view-tabs-empty';
+    empty.textContent = 'No open files — create a Head or set one active';
+    tabStripEl.appendChild(empty);
+    return;
+  }
+
+  for (const id of openIds) {
+    const node = nodeMap.get(id);
+    if (!node || !node.isHead) continue;
+
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'code-view-tab';
+    tab.setAttribute('role', 'tab');
+    tab.dataset.headId = id;
+    if (project.activeHeadId === id) {
+      tab.classList.add('active');
+      tab.setAttribute('aria-selected', 'true');
+    } else {
+      tab.setAttribute('aria-selected', 'false');
+    }
+
+    const label = document.createElement('span');
+    label.className = 'code-view-tab-label';
+    label.textContent = tabLabelForHead(node);
+    label.title = tabLabelForHead(node);
+    tab.appendChild(label);
+
+    const closeBtn = document.createElement('span');
+    closeBtn.className = 'code-view-tab-close';
+    closeBtn.textContent = '×';
+    closeBtn.title = 'Close tab (Head stays on canvas)';
+    closeBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (onCloseTab) onCloseTab(id);
+    });
+    tab.appendChild(closeBtn);
+
+    tab.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (e.target === closeBtn) return;
+      if (onSelectTab) onSelectTab(id);
+    });
+
+    tabStripEl.appendChild(tab);
+  }
+}
+
 /** Show or hide the Code View */
 export function showCodeView(show) {
   if (!panelEl) return;
@@ -112,15 +187,17 @@ export function isCodeViewOpen() {
   return open;
 }
 
-/** Update the Code View content from project */
+/** Update the Code View content + tabs from project */
 export function updateCodeView(project) {
   if (!codeEl) return;
   if (titleCheckbox) titleCheckbox.checked = !!project.showTitlesInCodeView;
   if (!open && !project.codeViewOpen) return;
   if (project.codeViewOpen && !open) showCodeView(true);
 
+  renderTabs(project);
+
   const code = assemble(project);
   codeEl.textContent =
     code ||
-    '// No active path.\n// Right-click a root node → Set as HEAD, then connect nodes below it.';
+    '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
 }

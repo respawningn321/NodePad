@@ -8,12 +8,14 @@ import { syncEdgeIdCounterFromProject } from './edge.js';
 const GRID = 20;
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 
-/** Create an empty v0.1 project (multi-Head, activeHeadId) */
+/** Create an empty v0.1 project (multi-Head, activeHeadId, no auto-Head) */
 export function createProject() {
   return {
     version: 2,
     name: 'untitled',
     activeHeadId: null,
+    /** Ordered Head ids open as Code View tabs (1.3) */
+    openTabIds: [],
     showTitlesInCodeView: true,
     /** 'single' = one newline between nodes; 'double' = blank line between */
     codeSpacing: 'double',
@@ -51,6 +53,7 @@ export function loadProject(json) {
       version: 2,
       name: data.name || 'untitled',
       activeHeadId: legacyHeadId,
+      openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
       showTitlesInCodeView: data.showTitlesInCodeView !== false,
       codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
       codeViewOpen: !!data.codeViewOpen,
@@ -80,6 +83,7 @@ export function loadProject(json) {
       version: Number(data.version) || 2,
       name: data.name || 'untitled',
       activeHeadId: data.activeHeadId ?? null,
+      openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
       showTitlesInCodeView: data.showTitlesInCodeView !== false,
       codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
       codeViewOpen: !!data.codeViewOpen,
@@ -92,6 +96,8 @@ export function loadProject(json) {
       edges: (data.edges || []).map(normalizeEdge)
     };
   }
+
+  if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
 
   const nodeIds = new Set(project.nodes.map(n => n.id));
   project.edges = project.edges.filter(
@@ -115,6 +121,14 @@ export function loadProject(json) {
   const headIds = new Set(project.nodes.filter(n => n.isHead).map(n => n.id));
   if (headIds.size > 0) {
     project.edges = project.edges.filter(e => !headIds.has(e.target));
+  }
+
+  // openTabIds: only existing Heads; ensure active Head is listed when set
+  project.openTabIds = project.openTabIds.filter(id => headIds.has(id));
+  if (project.activeHeadId && headIds.has(project.activeHeadId)) {
+    if (!project.openTabIds.includes(project.activeHeadId)) {
+      project.openTabIds.push(project.activeHeadId);
+    }
   }
 
   syncIdCounterFromProject(project);
@@ -157,6 +171,7 @@ export function serializeProject(project) {
       version: project.version,
       name: project.name,
       activeHeadId: project.activeHeadId,
+      openTabIds: Array.isArray(project.openTabIds) ? project.openTabIds : [],
       showTitlesInCodeView: project.showTitlesInCodeView,
       codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
       codeViewOpen: project.codeViewOpen,

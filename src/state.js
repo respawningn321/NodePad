@@ -26,7 +26,6 @@ import {
   deleteEdge,
   getConnectError,
   insertNodeOnEdge,
-  isEligibleAsHead,
   syncEdgeIdCounterFromProject
 } from './model/edge.js';
 import { assemble, getReachableNodes } from './model/assembler.js';
@@ -286,6 +285,9 @@ export function doDeleteSelected(ids) {
   if (list.length === 0) return false;
   pushUndo();
   for (const id of list) deleteNode(project, id);
+  pruneOpenTabs();
+  // If active was reassigned to another Head, keep a tab open for it
+  if (project.activeHeadId) openTab(project.activeHeadId);
   selectedIds = [];
   editingNodeId = null;
   editingField = null;
@@ -355,47 +357,114 @@ export function doDisconnectSelection(ids) {
   return true;
 }
 
-/**
- * Promote a node to Head (isHead) and make it the active assembly root.
- * Requires zero incoming edges (Heads are roots). Temporary path until 1.2b UI.
- * Alias: doSetActiveHead
- */
-export function doSetHead(nodeId) {
-  if (!nodeId) return false;
-  const node = project.nodes.find(n => n.id === nodeId);
-  if (!node) return false;
-  if (project.activeHeadId === nodeId && node.isHead) return true;
-  if (!isEligibleAsHead(project, nodeId)) return false;
+function ensureOpenTabIds() {
+  if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
+}
 
+/** Keep openTabIds limited to existing Head nodes. */
+function pruneOpenTabs() {
+  ensureOpenTabIds();
+  const headIds = new Set(project.nodes.filter(n => n.isHead).map(n => n.id));
+  project.openTabIds = project.openTabIds.filter(id => headIds.has(id));
+}
+
+/**
+ * Add a Head id to the Code View tab list (no-op if already open).
+ * Does not change activeHeadId by itself.
+ */
+export function openTab(headId) {
+  if (!headId) return false;
+  const node = project.nodes.find(n => n.id === headId);
+  if (!node || !node.isHead) return false;
+  ensureOpenTabIds();
+  if (!project.openTabIds.includes(headId)) {
+    project.openTabIds.push(headId);
+    scheduleAutosave();
+  }
+  return true;
+}
+
+/**
+ * Close a Code View tab. Head stays on the canvas.
+ * If the closed tab was active, activate another open tab (or null).
+ */
+export function closeTab(headId) {
+  if (!headId) return false;
+  ensureOpenTabIds();
+  const idx = project.openTabIds.indexOf(headId);
+  if (idx < 0) return false;
   pushUndo();
-  // Defensive: Heads cannot have incoming edges
-  project.edges = project.edges.filter(e => e.target !== nodeId);
-  node.isHead = true;
-  node.documentType = node.documentType || 'plain';
-  project.activeHeadId = nodeId;
+  project.openTabIds.splice(idx, 1);
+  if (project.activeHeadId === headId) {
+    const next =
+      project.openTabIds[idx] ||
+      project.openTabIds[idx - 1] ||
+      project.openTabIds[project.openTabIds.length - 1] ||
+      null;
+    project.activeHeadId = next;
+  }
   scheduleAutosave();
   return true;
 }
 
-/** Set which Head is the active assembly root (same as doSetHead). */
+/**
+ * Set the active assembly root. Only existing Heads (isHead) may be activated.
+ * Does NOT promote content nodes to Head (1.2b: no promote-to-Head).
+ * Also opens a Code View tab for that Head (1.3).
+ */
 export function doSetActiveHead(nodeId) {
-  return doSetHead(nodeId);
+  if (!nodeId) return false;
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.isHead) return false;
+
+  ensureOpenTabIds();
+  const alreadyActive = project.activeHeadId === nodeId;
+  const alreadyOpen = project.openTabIds.includes(nodeId);
+  if (alreadyActive && alreadyOpen) return true;
+
+  pushUndo();
+  project.activeHeadId = nodeId;
+  if (!project.openTabIds.includes(nodeId)) {
+    project.openTabIds.push(nodeId);
+  }
+  scheduleAutosave();
+  return true;
 }
 
 /**
- * Create a Head node programmatically (multi-Head data path for 1.2a).
- * UI “New Head” menu is ticket 1.2b.
+ * @deprecated Promote-to-Head removed in 1.2b. Use doSetActiveHead / doCreateHead.
+ * Kept as alias that only activates existing Heads (never promotes).
+ */
+export function doSetHead(nodeId) {
+  return doSetActiveHead(nodeId);
+}
+
+/**
+ * Create a new Head (pure config) at canvas position — "New Head / New File".
+ * Makes it active and opens a Code View tab by default.
  */
 export function doCreateHead(x, y, title = '', makeActive = true) {
   pushUndo();
   const sx = snapToGrid(x);
   const sy = snapToGrid(y);
   const node = createHeadNode(project, sx, sy, title, makeActive);
+  ensureOpenTabIds();
+  if (!project.openTabIds.includes(node.id)) {
+    project.openTabIds.push(node.id);
+  }
+  if (makeActive || !project.activeHeadId) {
+    project.activeHeadId = node.id;
+  }
   selectedIds = [node.id];
   editingNodeId = null;
   editingField = null;
   scheduleAutosave();
   return node;
+}
+
+/** Alias used by some UI call sites */
+export function addHead(x, y, title = '') {
+  return doCreateHead(x, y, title, true);
 }
 
 /**

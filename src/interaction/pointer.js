@@ -20,7 +20,6 @@ import {
   stopEditing,
   getEditing
 } from '../state.js';
-import { isEligibleAsHead } from '../model/edge.js';
 import { isHeadNode } from '../model/node.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
@@ -591,7 +590,6 @@ function onContextClick(e) {
       const project = getState();
       const ids = getSelectedIds();
       window._showContextMenu(e.clientX, e.clientY, nodeId, {
-        canSetHead: isEligibleAsHead(project, nodeId),
         isHead: isHeadNode(project, nodeId),
         isActiveHead: project.activeHeadId === nodeId,
         codeSpacing: project.codeSpacing || 'double',

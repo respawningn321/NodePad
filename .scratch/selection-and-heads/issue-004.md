@@ -1,8 +1,7 @@
 ---
 title: "Code View browser-style tabs"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "1.3"
 phase: 1
 depends_on:
@@ -33,12 +32,18 @@ Add a browser-style **tab strip** to the Code View panel for open Heads/files:
 
 ## Acceptance criteria (from v0.1 AC §2 Code View tabs)
 
-- [ ] Browser-style tab strip appears in Code View.
-- [ ] Setting a Head active adds it to the tab list.
-- [ ] Closing a tab only removes it from the open list; the Head stays on the canvas.
-- [ ] Clicking a tab switches the active Head and refreshes Code View.
-- [ ] Code View still shows only the active Head’s assembled reachable content (Head content itself excluded per 1.2a).
-- [ ] Tabs persist across save/load of the project object fields (basic round-trip; full migration polish in 4.3).
+- [x] Browser-style tab strip appears in Code View.
+- [x] Setting a Head active adds it to the tab list.
+- [x] Closing a tab only removes it from the open list; the Head stays on the canvas.
+- [x] Clicking a tab switches the active Head and refreshes Code View.
+- [x] Code View still shows only the active Head’s assembled reachable content (Head content itself excluded per 1.2a).
+- [x] Tabs persist across save/load of the project object fields (basic round-trip; full migration polish in 4.3).
+
+## Implementation notes
+
+- Project field `openTabIds: string[]` on create/load/serialize.
+- `doSetActiveHead` / `doCreateHead` open tabs; `closeTab` removes tab only.
+- Code View tab strip in `codeView.js` with click + close handlers.
 
 ## UX notes
 

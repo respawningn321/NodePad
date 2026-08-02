@@ -13,7 +13,6 @@ import {
   getBoundFileName,
   supportsInPlaceSave
 } from './model/fileStore.js';
-import { isEligibleAsHead } from './model/edge.js';
 import { isHeadNode } from './model/node.js';
 import {
   getState,
@@ -31,7 +30,9 @@ import {
   doDuplicateSelected,
   doDeleteSelected,
   doDisconnectSelection,
-  doSetHead,
+  doSetActiveHead,
+  doCreateHead,
+  closeTab,
   doDeleteEdge,
   tryConnect,
   tryConnectChain,
@@ -236,7 +237,6 @@ async function init() {
         const project = getState();
         const ids = getSelectedIds();
         window._showContextMenu(e.clientX, e.clientY, nodeId, {
-          canSetHead: isEligibleAsHead(project, nodeId),
           isHead: isHeadNode(project, nodeId),
           isActiveHead: project.activeHeadId === nodeId,
           codeSpacing: project.codeSpacing || 'double',
@@ -272,6 +272,12 @@ async function init() {
     onToggleTitles() {
       toggleShowTitles();
       updateCodeView(getState());
+    },
+    onSelectTab(headId) {
+      if (doSetActiveHead(headId)) renderAll();
+    },
+    onCloseTab(headId) {
+      if (closeTab(headId)) renderAll();
     }
   });
   main.appendChild(codePanel);
@@ -347,13 +353,26 @@ async function init() {
       addNode(snapToGrid(center.x - 160), snapToGrid(center.y - 80));
       renderAll();
     },
-    onSetHead(nodeId) {
+    onSetActiveHead(nodeId) {
       if (!nodeId) return;
-      if (!isEligibleAsHead(getState(), nodeId)) {
-        alert('Only nodes with no incoming connections can be set as HEAD.');
+      const project = getState();
+      const node = project.nodes.find(n => n.id === nodeId);
+      if (!node || !node.isHead) {
+        showToast('Only Head nodes can be set as active');
         return;
       }
-      doSetHead(nodeId);
+      if (doSetActiveHead(nodeId)) {
+        showToast('Active Head updated');
+        renderAll();
+      }
+    },
+    onCreateHeadAt(x, y) {
+      doCreateHead(x, y, '', true);
+      showToast('New Head created');
+      renderAll();
+    },
+    onCreateNodeAt(x, y) {
+      addNode(x, y);
       renderAll();
     },
     onDuplicate(nodeId) {
@@ -374,10 +393,6 @@ async function init() {
       } else if (nodeId) {
         doDeleteNode(nodeId);
       }
-      renderAll();
-    },
-    onCreateNodeAt(x, y) {
-      addNode(x, y);
       renderAll();
     },
     onCodeSpacing(mode) {

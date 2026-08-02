@@ -29,8 +29,8 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 |------:|------|--------|-------|--------|
 | 1 | [issue-001.md](./selection-and-heads/issue-001.md) | 1.1 | Multi-select right-click actions | **done** |
 | 2 | [issue-002.md](./selection-and-heads/issue-002.md) | 1.2a | Head model refactor | **done** |
-| 3 | [issue-003.md](./selection-and-heads/issue-003.md) | 1.2b | Head visuals + New Head/New File | open |
-| 4 | [issue-004.md](./selection-and-heads/issue-004.md) | 1.3 | Code View browser-style tabs | open |
+| 3 | [issue-003.md](./selection-and-heads/issue-003.md) | 1.2b | Head visuals + New Head/New File | **done** |
+| 4 | [issue-004.md](./selection-and-heads/issue-004.md) | 1.3 | Code View browser-style tabs | **done** |
 
 ### `containers` (Phase 2)
 

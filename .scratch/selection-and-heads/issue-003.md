@@ -1,8 +1,7 @@
 ---
 title: "Head visuals + New Head/New File + remove promote-to-Head"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "1.2b"
 phase: 1
 depends_on:
@@ -36,13 +35,21 @@ Ship the **user-facing Head creation and visual language** on top of the 1.2a mo
 
 ## Acceptance criteria (from v0.1 AC §2)
 
-- [ ] Active Head keeps existing teal glow + path highlighting of reachable nodes.
-- [ ] Non-active Heads keep a Head tag but otherwise look like normal nodes (full opacity).
-- [ ] “Promote existing node to Head” is removed.
-- [ ] Canvas right-click offers “New Head / New File”.
-- [ ] New project starts with an empty canvas (no auto Head).
-- [ ] User can create multiple Heads and switch which one is active from the canvas.
-- [ ] Head nodes still cannot be connection targets (no top handle).
+- [x] Active Head keeps existing teal glow + path highlighting of reachable nodes.
+- [x] Non-active Heads keep a Head tag but otherwise look like normal nodes (full opacity).
+- [x] “Promote existing node to Head” is removed.
+- [x] Canvas right-click offers “New Head / New File”.
+- [x] New project starts with an empty canvas (no auto Head).
+- [x] User can create multiple Heads and switch which one is active from the canvas.
+- [x] Head nodes still cannot be connection targets (no top handle).
+
+## Implementation notes
+
+- Canvas menu: **New Head / New File** → `doCreateHead`.
+- Node menu: **Set as active** only for existing non-active Heads (no promote).
+- CSS: `.node.head.active-head` glow; non-active Heads full opacity, no cyan path glow.
+- `doSetActiveHead` / `doSetHead` only activate `isHead` nodes.
+- Local agent corruption of `state.js` restored from git before this work.
 
 ## Visual reference (Visual Design Spec §4)
 
