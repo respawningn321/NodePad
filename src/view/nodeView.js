@@ -434,7 +434,7 @@ function buildHeadStructurePanel(project, node) {
     const layoutSelect = document.createElement('select');
     layoutSelect.className = 'head-structure-select';
     layoutSelect.title =
-      'Pretty: multi-line objects/arrays. Compact: single-line for denser Code View.';
+      'Pretty: expand each object/array across lines. Compact: each object/array node stays one line (siblings still get their own lines).';
     for (const [val, lab] of [
       ['pretty', 'Pretty'],
       ['compact', 'Compact']

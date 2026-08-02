@@ -453,16 +453,16 @@ function node(id, opts = {}) {
   );
   eq(
     assemble(p),
-    '{ "user": { "name": "Ada", "role": "admin" } }',
-    'Compact layout: single-line objects'
+    '{\n  "user": { "name": "Ada", "role": "admin" }\n}',
+    'Compact: one line per root node; object value single-line'
   );
 
-  // Pretty remains multi-line (default)
+  // Pretty remains multi-line per structural node
   p.nodes[0].settings.jsonLayout = 'pretty';
   eq(
     assemble(p),
     '{\n  "user": {\n    "name": "Ada",\n    "role": "admin"\n  }\n}',
-    'Pretty layout: multi-line objects'
+    'Pretty: multi-line objects'
   );
 }
 
@@ -502,12 +502,12 @@ function node(id, opts = {}) {
   });
   eq(
     assemble(p),
-    '{ "items": [ 1, 2 ] }',
-    'Compact layout: single-line arrays'
+    '{\n  "items": [ 1, 2 ]\n}',
+    'Compact: array node is one line'
   );
 }
 
-// ── 17. translateJson compact pure ─────────────────────
+// ── 17. Compact: sibling nodes each on own line ────────
 {
   const text = translateJson(
     [
@@ -524,11 +524,68 @@ function node(id, opts = {}) {
         content: '2',
         isContainer: false,
         children: []
+      },
+      {
+        id: '3',
+        title: 'items',
+        content: '',
+        isContainer: true,
+        jsonIsArray: true,
+        children: [
+          {
+            id: '4',
+            title: 'x',
+            content: '9',
+            isContainer: false,
+            children: []
+          }
+        ]
       }
     ],
     { indentSize: 2, layout: 'compact' }
   );
-  eq(text, '{ "a": 1, "b": 2 }', 'translateJson compact standalone');
+  eq(
+    text,
+    '{\n  "a": 1,\n  "b": 2,\n  "items": [ 9 ]\n}',
+    'Compact: every sibling node on its own line; array still one line'
+  );
+}
+
+// ── 18. Pretty: array expands multi-line ───────────────
+{
+  const text = translateJson(
+    [
+      {
+        id: '3',
+        title: 'items',
+        content: '',
+        isContainer: true,
+        jsonIsArray: true,
+        children: [
+          {
+            id: '4',
+            title: 'x',
+            content: '1',
+            isContainer: false,
+            children: []
+          },
+          {
+            id: '5',
+            title: 'y',
+            content: '2',
+            isContainer: false,
+            children: []
+          }
+        ]
+      }
+    ],
+    { indentSize: 2, layout: 'pretty' }
+  );
+  eq(
+    text,
+    '{\n  "items": [\n    1,\n    2\n  ]\n}',
+    'Pretty: array node multi-line with one element per line'
+  );
 }
 
 console.log('\n' + (failed === 0 ? 'ALL PASSED' : `${failed} FAILED`));

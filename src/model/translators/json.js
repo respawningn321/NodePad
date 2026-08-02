@@ -11,9 +11,11 @@
  * - Empty container → "title": {} or "title": []
  *
  * node.settings.jsonIsArray swaps object {} ↔ array [] (any node/container).
+ *
  * Head.settings.jsonLayout: 'pretty' | 'compact' (global for that Head).
- *   - pretty  — multi-line objects/arrays with indentation (default)
- *   - compact — single-line objects/arrays
+ * - Sibling / root entries are always one node per line.
+ * - pretty  — each object/array node expands multi-line with indentation
+ * - compact — each object/array node is a single line (children folded inline)
  */
 
 /**
@@ -52,7 +54,7 @@ export function normalizeJsonLayout(layout) {
 
 /**
  * Translate a forest of assembly tree roots to JSON-like text.
- * Roots are wrapped in a top-level object.
+ * Roots are wrapped in a top-level object — always multi-line, one entry per node.
  *
  * @param {JsonAssemblyNode[]} roots
  * @param {JsonTranslateOptions} [options]
@@ -69,55 +71,57 @@ export function translateJson(roots, options = {}) {
   const compact = normalizeJsonLayout(options.layout) === 'compact';
   const ctx = { unit, compact };
 
-  const body = emitObjectEntries(roots, 1, ctx);
-  if (!body) return compact ? '{}' : '{\n}';
-  if (compact) return `{ ${body} }`;
+  // Root document: always one node per line (never collapse whole doc to one line)
+  const body = emitObjectEntries(roots, 1, ctx, /* inline */ false);
+  if (!body) return '{\n}';
   return `{\n${body}\n}`;
 }
 
 /**
- * Emit comma-separated object entries (key: value) at the given depth.
+ * Emit object entries (key: value).
  * @param {JsonAssemblyNode[]} nodes
- * @param {number} depth
+ * @param {number} depth indent depth when multi-line
  * @param {{ unit: string, compact: boolean }} ctx
+ * @param {boolean} inline true → single-line join (inside compact {} / [])
  */
-function emitObjectEntries(nodes, depth, ctx) {
+function emitObjectEntries(nodes, depth, ctx, inline) {
   if (!nodes || nodes.length === 0) return '';
   const parts = [];
   for (const node of nodes) {
     if (!node) continue;
     const key = jsonKey(node.title);
     const value = emitValue(node, depth, ctx);
-    if (ctx.compact) {
+    if (inline) {
       parts.push(`${key}: ${value}`);
     } else {
       const pad = ctx.unit.repeat(depth);
       parts.push(`${pad}${key}: ${value}`);
     }
   }
-  return parts.join(ctx.compact ? ', ' : ',\n');
+  return parts.join(inline ? ', ' : ',\n');
 }
 
 /**
- * Emit comma-separated array elements at the given depth.
+ * Emit array elements.
  * @param {JsonAssemblyNode[]} nodes
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
+ * @param {boolean} inline
  */
-function emitArrayElements(nodes, depth, ctx) {
+function emitArrayElements(nodes, depth, ctx, inline) {
   if (!nodes || nodes.length === 0) return '';
   const parts = [];
   for (const node of nodes) {
     if (!node) continue;
     const value = emitValue(node, depth, ctx);
-    if (ctx.compact) {
+    if (inline) {
       parts.push(value);
     } else {
       const pad = ctx.unit.repeat(depth);
       parts.push(`${pad}${value}`);
     }
   }
-  return parts.join(ctx.compact ? ', ' : ',\n');
+  return parts.join(inline ? ', ' : ',\n');
 }
 
 /**
@@ -149,11 +153,12 @@ function emitValue(node, depth, ctx) {
 
 /**
  * Regular node with jsonIsArray: `"key": [ value ]` where value is free-form.
+ * Compact → one line; pretty → multi-line when wrapping.
  */
 function emitScalarArray(content, depth, ctx) {
   if (!content) return '[]';
   if (ctx.compact) {
-    // Structural single-line wrap; free-form body left as-is (may contain newlines)
+    // One line for this array node; free-form body left as-is
     return `[ ${content} ]`;
   }
   const padInner = ctx.unit.repeat(depth + 1);
@@ -166,10 +171,12 @@ function emitScalarArray(content, depth, ctx) {
 }
 
 /**
- * Emit { … } or [ … ] block for containers.
- * Free-form content (if any) is placed first inside the block, then children.
- * Content is emitted verbatim in pretty mode — no indent prefix and no trailing
- * commas added to user text.
+ * Emit { … } or [ … ] for containers.
+ *
+ * compact → entire node on one line (children folded inline)
+ * pretty  → multi-line with indented children (one child node per line)
+ *
+ * Free-form content is left as-is (not re-parsed).
  *
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
@@ -187,16 +194,26 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
     return `${open}${close}`;
   }
 
+  // Compact: one line per structural node
   if (ctx.compact) {
-    return emitBracketBlockCompact(content, kids, depth, ctx, asArray);
+    const parts = [];
+    if (hasContent) parts.push(content);
+    if (hasKids) {
+      const childBlock = asArray
+        ? emitArrayElements(kids, depth + 1, ctx, /* inline */ true)
+        : emitObjectEntries(kids, depth + 1, ctx, /* inline */ true);
+      if (childBlock) parts.push(childBlock);
+    }
+    if (parts.length === 0) return `${open}${close}`;
+    return `${open} ${parts.join(', ')} ${close}`;
   }
 
+  // Pretty: multi-line node with one child entry per line
   const innerDepth = depth + 1;
   const padClose = ctx.unit.repeat(depth);
   const lines = [open];
 
   if (hasContent) {
-    // Verbatim free-form body — do not re-indent or mutate user text
     for (const line of content.split('\n')) {
       lines.push(line);
     }
@@ -204,37 +221,11 @@ function emitBracketBlock(content, kids, depth, ctx, asArray) {
 
   if (hasKids) {
     const childBlock = asArray
-      ? emitArrayElements(kids, innerDepth, ctx)
-      : emitObjectEntries(kids, innerDepth, ctx);
-    if (childBlock) {
-      lines.push(childBlock);
-    }
+      ? emitArrayElements(kids, innerDepth, ctx, /* inline */ false)
+      : emitObjectEntries(kids, innerDepth, ctx, /* inline */ false);
+    if (childBlock) lines.push(childBlock);
   }
 
   lines.push(padClose + close);
   return lines.join('\n');
-}
-
-/**
- * Compact: single-line structural wrappers (keys, braces, commas, children).
- * Free-form content is left as-is (including any newlines the user typed).
- */
-function emitBracketBlockCompact(content, kids, depth, ctx, asArray) {
-  const open = asArray ? '[' : '{';
-  const close = asArray ? ']' : '}';
-  const parts = [];
-
-  if (content.length > 0) {
-    parts.push(content);
-  }
-
-  if (kids && kids.length > 0) {
-    const childBlock = asArray
-      ? emitArrayElements(kids, depth + 1, ctx)
-      : emitObjectEntries(kids, depth + 1, ctx);
-    if (childBlock) parts.push(childBlock);
-  }
-
-  if (parts.length === 0) return `${open}${close}`;
-  return `${open} ${parts.join(', ')} ${close}`;
 }
