@@ -536,6 +536,72 @@ function node(id, opts = {}) {
     edges: [{ id: 'e1', source: 'h1', target: 'a' }]
   });
   assert(assemble(yaml).includes('k:'), 'YAML unchanged');
+
+  const md = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('a', {
+        title: 'Title',
+        content: 'body',
+        position: { x: 0, y: 10 }
+      })
+    ],
+    edges: [{ id: 'e1', source: 'h1', target: 'a' }]
+  });
+  md.nodes[1].titleType = 'h1';
+  md.nodes[1].contentType = 'paragraph';
+  const mdOut = assemble(md);
+  assert(mdOut.includes('# Title') || mdOut.includes('body'), 'Markdown unchanged');
+}
+
+// ── 15. Padded child content ≡ leaf trimmed line ───────
+{
+  const leaf = translateJson(
+    [
+      {
+        id: 'a',
+        title: 'items',
+        content: '1\n2',
+        isContainer: false,
+        jsonIsArray: true,
+        children: []
+      }
+    ],
+    { indentSize: 2, layout: 'pretty' }
+  );
+  const container = translateJson(
+    [
+      {
+        id: 'a',
+        title: 'items',
+        content: '',
+        isContainer: true,
+        jsonIsArray: true,
+        children: [
+          {
+            id: 'c1',
+            title: 'x',
+            content: '  1  ',
+            isContainer: false,
+            children: []
+          },
+          {
+            id: 'c2',
+            title: 'y',
+            content: '  2  ',
+            isContainer: false,
+            children: []
+          }
+        ]
+      }
+    ],
+    { indentSize: 2, layout: 'pretty' }
+  );
+  eq(
+    leaf,
+    container,
+    'Array dual-path: padded child content trims to match leaf lines'
+  );
 }
 
 console.log('\n' + (failed === 0 ? 'ALL PASSED' : `${failed} FAILED`));

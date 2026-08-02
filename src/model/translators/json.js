@@ -207,26 +207,6 @@ function isJunkObjectEntry(node) {
 }
 
 /**
- * Emit array elements from child nodes (container structured mode).
- * Empty scalar children are skipped (no junk). Nested containers always emit.
- * @param {JsonAssemblyNode[]} nodes
- * @param {number} depth
- * @param {{ unit: string, compact: boolean }} ctx
- * @param {boolean} inline
- */
-function emitArrayElements(nodes, depth, ctx, inline) {
-  if (!nodes || nodes.length === 0) return '';
-  const pieces = [];
-  for (const node of nodes) {
-    if (!node) continue;
-    if (isEmptyArrayElement(node)) continue;
-    pieces.push(emitValue(node, depth, ctx));
-  }
-  if (pieces.length === 0) return '';
-  return formatElementList(pieces, depth, ctx, inline);
-}
-
-/**
  * Scalar child with no content and no nested structure → skip in arrays.
  * @param {JsonAssemblyNode} node
  */
@@ -240,6 +220,32 @@ function isEmptyArrayElement(node) {
   const content = node.content ?? '';
   const kids = Array.isArray(node.children) ? node.children : [];
   return content.trim() === '' && kids.length === 0;
+}
+
+/**
+ * One array element from a child node.
+ * Plain scalars use the same non-empty-line text as leaf array lines (trim),
+ * so container children ≡ leaf lines for the same element texts.
+ * Nested arrays/containers still go through full emitValue.
+ *
+ * @param {JsonAssemblyNode} node
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
+ * @returns {string|null} null → skip
+ */
+function emitArrayElementFromNode(node, depth, ctx) {
+  if (!node || isEmptyArrayElement(node)) return null;
+
+  // Plain scalar: match leaf splitNonEmptyLines text (dual-path isomorphism)
+  if (!node.isContainer && !node.jsonIsArray) {
+    const lines = splitNonEmptyLines(node.content ?? '');
+    if (lines.length === 0) return null;
+    if (lines.length === 1) return lines[0];
+    // Multi-line body on one child → one free-form element with smart commas
+    return emitScalarValue(node.content ?? '', ctx);
+  }
+
+  return emitValue(node, depth, ctx);
 }
 
 /**
@@ -438,11 +444,11 @@ function emitArrayContainer(content, kids, depth, ctx) {
     pieces.push(line);
   }
 
-  // Structured children
+  // Structured children (same element text rules as leaf lines)
   if (kids && kids.length > 0) {
     for (const node of kids) {
-      if (!node || isEmptyArrayElement(node)) continue;
-      pieces.push(emitValue(node, depth + 1, ctx));
+      const el = emitArrayElementFromNode(node, depth + 1, ctx);
+      if (el !== null) pieces.push(el);
     }
   }
 

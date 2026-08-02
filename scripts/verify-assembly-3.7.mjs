@@ -497,6 +497,24 @@ function node(id, opts = {}) {
   const yOut = assemble(yaml);
   assert(yOut.includes('k:'), 'YAML still emits key');
   assert(yOut.includes('v'), 'YAML still emits value');
+
+  const md = baseProject({
+    nodes: [
+      node('h1', { isHead: true, documentType: 'markdown' }),
+      node('a', {
+        title: 'Title',
+        content: 'body',
+        position: { x: 0, y: 10 },
+        extra: { titleType: 'h1', contentType: 'paragraph' }
+      })
+    ],
+    edges: [{ id: 'e1', source: 'h1', target: 'a' }]
+  });
+  // node() spreads opts.extra last — set markdown fields explicitly
+  md.nodes[1].titleType = 'h1';
+  md.nodes[1].contentType = 'paragraph';
+  const mdOut = assemble(md);
+  assert(mdOut.includes('# Title') || mdOut.includes('body'), 'Markdown still assembles');
 }
 
 console.log('\n' + (failed === 0 ? 'ALL PASSED' : `${failed} FAILED`));
