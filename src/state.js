@@ -451,7 +451,16 @@ export function finishExpandLayout(nodeId) {
     if (measured) node.height = measured;
   }
 
+  // Push only same-parent peers (nested children move with their container)
   pushNodesForExpand(project, nodeId);
+
+  // If we expanded inside a container, grow the parent well after peer shifts
+  if (node.parentId) {
+    fitContainerAndAncestors(project, node.parentId);
+  } else if (node.isContainer) {
+    fitContainerAndAncestors(project, nodeId);
+  }
+
   scheduleAutosave();
 }
 

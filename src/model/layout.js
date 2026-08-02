@@ -1,10 +1,15 @@
 /**
- * Expand / collapse layout — push nodes apart on expand, restore on collapse
+ * Expand / collapse layout — push nodes apart on expand, restore on collapse.
+ *
+ * Hierarchy-aware: only same-parent peers are layout participants. Nested
+ * children are never shoved independently (that ejected them from containers).
+ * When a peer moves, its whole subtree moves with translateSubtree.
  */
 
 import { snapToGrid, GRID } from './project.js';
 import { isHeadNode } from './node.js';
 import { getNodeVisualHeight } from '../utils.js';
+import { getDescendantIds, translateSubtree } from './hierarchy.js';
 
 const GAP = GRID; // 20px breathing room between nodes
 
@@ -15,8 +20,12 @@ function overlapsX(a, b) {
   );
 }
 
+function parentKey(node) {
+  return node.parentId || null;
+}
+
 /**
- * After expanding a node (collapsed → open), push overlapping nodes down
+ * After expanding a node (collapsed → open), push overlapping peer nodes down
  * and remember the deltas so collapse can reverse them.
  */
 export function pushNodesForExpand(project, nodeId) {
@@ -26,41 +35,55 @@ export function pushNodesForExpand(project, nodeId) {
   // Reverse any previous push first (re-expand / re-layout)
   reverseExpandPushes(project, node);
 
-  const expandedH = node.height || 160;
+  const myParent = parentKey(node);
+  const myDescendants = new Set(getDescendantIds(project, nodeId));
+
+  /** Peers share the same parent; never include self or nested descendants. */
+  function isPeer(n) {
+    if (!n || n.id === nodeId) return false;
+    if (myDescendants.has(n.id)) return false;
+    return parentKey(n) === myParent;
+  }
+
   const beforeY = new Map(project.nodes.map(n => [n.id, n.position.y]));
 
-  // Multi-pass: keep pushing Y-overlapping, X-overlapping nodes that sit below
-  // the expanded node until the column is stable.
+  // Multi-pass among peers only until the column is stable
   let changed = true;
   let guard = 0;
   while (changed && guard++ < 40) {
     changed = false;
-    const sorted = [...project.nodes].sort(
+
+    const peers = project.nodes.filter(n => n.id === nodeId || isPeer(n));
+    peers.sort(
       (a, b) => a.position.y - b.position.y || a.position.x - b.position.x
     );
 
-    for (let i = 0; i < sorted.length; i++) {
-      const a = sorted[i];
-      // Only propagate from the expanded node and nodes below it in the same column
+    for (let i = 0; i < peers.length; i++) {
+      const a = peers[i];
+      // Only propagate from the expanded node and peers below it in the same column
       if (a.id !== nodeId && a.position.y < node.position.y) continue;
       if (a.id !== nodeId && !overlapsX(node, a)) continue;
 
       const aIsHead = isHeadNode(project, a);
       const aBottom = a.position.y + getNodeVisualHeight(a, aIsHead) + GAP;
 
-      for (let j = 0; j < sorted.length; j++) {
+      for (let j = 0; j < peers.length; j++) {
         if (i === j) continue;
-        const b = sorted[j];
+        const b = peers[j];
         if (b.id === nodeId) continue;
+        if (!isPeer(b)) continue;
         if (!overlapsX(a, b)) continue;
-        // Only push nodes at or below the expanded node
+        // Only push peers at or below the expanded node
         if (b.position.y < node.position.y) continue;
 
         const bIsHead = isHeadNode(project, b);
-        if (b.position.y < aBottom && b.position.y + getNodeVisualHeight(b, bIsHead) > a.position.y) {
+        const bH = getNodeVisualHeight(b, bIsHead);
+        if (b.position.y < aBottom && b.position.y + bH > a.position.y) {
           const targetY = snapToGrid(aBottom);
-          if (targetY > b.position.y) {
-            b.position.y = targetY;
+          const dy = targetY - b.position.y;
+          if (dy > 0) {
+            // Move peer + its nested children together so containers stay intact
+            translateSubtree(project, b.id, 0, dy);
             changed = true;
           }
         }
@@ -68,7 +91,7 @@ export function pushNodesForExpand(project, nodeId) {
     }
   }
 
-  // Record net Y deltas for collapse restore
+  // Record net Y deltas for collapse restore (every node that moved, incl. nested)
   const pushes = [];
   for (const other of project.nodes) {
     if (other.id === nodeId) continue;
@@ -82,6 +105,7 @@ export function pushNodesForExpand(project, nodeId) {
 
 /**
  * When collapsing, reverse the pushes recorded on expand (close the gap).
+ * Applies per-node recorded dy (already includes nested moves from expand).
  */
 export function reverseExpandPushes(project, nodeOrId) {
   const node =

@@ -1,13 +1,16 @@
 /**
  * Reachability + topological sort + code assembly
  *
- * Hierarchy (Phase 2): reachable containers expand into their children so
- * nested structure stays on the active path after parent-owned I/O rewiring.
- * Full plain-text *indentation* lands in ticket 3.1 — assemble() still joins
- * with project codeSpacing, but order is hierarchy-aware.
+ * Hierarchy: reachable containers expand into their children so nested
+ * structure stays on the active path. Plain-text assembly indents by
+ * container depth when applyIndentation is on (format-specific translators
+ * refine this further in Phase 3).
  */
 
 import { getHierarchyDepth, getChildIds } from './hierarchy.js';
+
+/** Spaces per hierarchy level for plain-text indent */
+const INDENT_UNIT = '  ';
 
 /**
  * Nodes reachable from activeHeadId: edge BFS, then expand into children of
@@ -176,6 +179,21 @@ export function orderNodesForAssembly(project, reachable) {
   return out;
 }
 
+/**
+ * Prefix each non-empty line with `depth` indent units.
+ * Empty lines stay empty so double-spacing still reads cleanly.
+ */
+export function indentText(text, depth) {
+  if (!depth || depth < 1) return text ?? '';
+  const prefix = INDENT_UNIT.repeat(depth);
+  const src = text ?? '';
+  if (!src) return src;
+  return src
+    .split('\n')
+    .map(line => (line.length > 0 ? prefix + line : line))
+    .join('\n');
+}
+
 /** Assemble code from the reachable path (excludes Head nodes from output) */
 export function assemble(project) {
   const reachable = getReachableNodes(project);
@@ -190,15 +208,16 @@ export function assemble(project) {
     // Head nodes are pure config — never contribute title/body to Code View
     if (!node || node.isHead || id === project.activeHeadId) continue;
 
+    const depth = getNodeIndentDepth(project, id);
+
     if (project.showTitlesInCodeView && node.title) {
-      parts.push(`// ${node.title}`);
+      parts.push(indentText(`// ${node.title}`, depth));
     }
 
-    parts.push(node.content || '');
+    parts.push(indentText(node.content || '', depth));
   }
 
   // Spacing between nodes: single = one newline, double = blank line
-  // Indentation from applyIndentation is ticket 3.1
   const joiner = project.codeSpacing === 'single' ? '\n' : '\n\n';
   return parts.join(joiner);
 }
