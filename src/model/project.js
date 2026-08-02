@@ -159,6 +159,8 @@ function normalizeNode(n) {
     parentId: n.parentId ?? null,
     children: Array.isArray(n.children) ? n.children.slice() : [],
     applyIndentation: n.applyIndentation !== false,
+    contentBandHeight:
+      typeof n.contentBandHeight === 'number' ? n.contentBandHeight : null,
     // Layout bookkeeping for expand/collapse gap restore
     expandPushes: Array.isArray(n.expandPushes) ? n.expandPushes : null
   };
@@ -198,6 +200,7 @@ export function serializeProject(project) {
         parentId: n.parentId ?? null,
         children: Array.isArray(n.children) ? n.children : [],
         applyIndentation: n.applyIndentation !== false,
+        contentBandHeight: n.contentBandHeight || null,
         expandPushes: n.expandPushes || null
       })),
       edges: project.edges

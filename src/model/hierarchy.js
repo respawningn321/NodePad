@@ -14,13 +14,40 @@ function snapToGrid(value) {
   return Math.round(value / GRID) * GRID;
 }
 
-/** Padding around children when fitting a container frame */
-export const CONTAINER_PAD = 20;
-/** Extra top inset so header + optional body area remain usable */
-export const CONTAINER_TOP_INSET = 36;
+/** Padding around children inside the children well */
+export const CONTAINER_PAD = 16;
+/** Header strip height (matches CSS) */
+export const CONTAINER_HEADER_H = 28;
+/** Extra title row under header for Head containers */
+export const CONTAINER_HEAD_TITLE_H = 24;
+/** Own content band (title/body of the container) — kept clear of children */
+export const CONTAINER_CONTENT_MIN_H = 72;
+export const CONTAINER_CONTENT_MAX_H = 120;
+/** Gap / separator between content band and children well */
+export const CONTAINER_WELL_GAP = 10;
+/** Minimum empty well height so the frame still looks like a group */
+export const CONTAINER_WELL_MIN_H = 100;
 /** Minimum container size when empty / newly marked */
-export const CONTAINER_MIN_W = 280;
-export const CONTAINER_MIN_H = 120;
+export const CONTAINER_MIN_W = 300;
+export const CONTAINER_MIN_H = 200;
+
+/**
+ * Height of the non-child chrome: header (+ head title) + content band + gap.
+ * Children must sit strictly below this so they never cover container content.
+ */
+export function getContentBandHeight(container, isHead = false) {
+  const stored = Number(container?.contentBandHeight);
+  const contentH = Number.isFinite(stored) && stored > 0
+    ? Math.min(CONTAINER_CONTENT_MAX_H, Math.max(CONTAINER_CONTENT_MIN_H, stored))
+    : CONTAINER_CONTENT_MIN_H;
+  const headExtra = isHead ? CONTAINER_HEAD_TITLE_H : 0;
+  return CONTAINER_HEADER_H + headExtra + contentH + CONTAINER_WELL_GAP;
+}
+
+/** Canvas Y where the children well begins (below container content). */
+export function getChildrenWellTop(container, isHead = false) {
+  return (container?.position?.y || 0) + getContentBandHeight(container, isHead);
+}
 
 /** Ensure hierarchy fields exist on a node (in-place). */
 export function ensureHierarchyFields(node) {
@@ -202,8 +229,32 @@ export function attachChild(project, parentId, childId, opts = {}) {
   if (!parent.children.includes(childId)) parent.children.push(childId);
 
   if (rewireEdges) rewireExternalEdgesToParent(project, parentId, [childId]);
-  if (fit) fitContainerToChildren(project, parentId);
+  if (fit) {
+    // Place new child into the children well if it still overlaps content
+    ensureChildInWell(project, parentId, childId);
+    fitContainerToChildren(project, parentId);
+  }
   return true;
+}
+
+/**
+ * If a child overlaps the parent's content band (or sits above/left of the
+ * well), shift that child's subtree into the well without moving the parent.
+ */
+export function ensureChildInWell(project, parentId, childId) {
+  const parent = getNode(project, parentId);
+  const child = getNode(project, childId);
+  if (!parent || !child) return;
+
+  const isHead = !!parent.isHead;
+  const wellTop = getChildrenWellTop(parent, isHead);
+  const wellLeft = parent.position.x + CONTAINER_PAD;
+
+  let dx = 0;
+  let dy = 0;
+  if (child.position.y < wellTop) dy = wellTop - child.position.y;
+  if (child.position.x < wellLeft) dx = wellLeft - child.position.x;
+  if (dx || dy) translateSubtree(project, childId, dx, dy);
 }
 
 /**
@@ -227,17 +278,25 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
   const parent = getNode(project, parentId);
   if (!parent) return;
 
-  const inside = new Set([parentId, ...getDescendantIds(project, parentId)]);
-  // memberIds may already be attached; ensure included
-  for (const id of memberIds || []) inside.add(id);
+  const descendants = new Set(getDescendantIds(project, parentId));
+  for (const id of memberIds || []) descendants.add(id);
+
+  const inside = new Set([parentId, ...descendants]);
 
   const next = [];
   for (const edge of project.edges) {
     const srcIn = inside.has(edge.source);
     const tgtIn = inside.has(edge.target);
 
-    // Fully internal or fully external — keep as-is
+    // Fully internal among descendants (sibling chains) — keep as-is
+    // Fully external — keep as-is
     if (srcIn === tgtIn) {
+      // But strip direct edges between the container and its children —
+      // hierarchy is dual-link, not a graph edge. Keeping parent↔child edges
+      // steals the single in/out slot so siblings cannot connect.
+      const touchesParent = edge.source === parentId || edge.target === parentId;
+      const other = edge.source === parentId ? edge.target : edge.source;
+      if (touchesParent && descendants.has(other)) continue;
       next.push(edge);
       continue;
     }
@@ -261,11 +320,19 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
     next.push({ id: edge.id, source, target });
   }
 
+  // Drop any remaining parent↔descendant edges (from rewrites)
+  const filtered = next.filter(e => {
+    const touchesParent = e.source === parentId || e.target === parentId;
+    if (!touchesParent) return true;
+    const other = e.source === parentId ? e.target : e.source;
+    return !descendants.has(other);
+  });
+
   // Enforce max one outgoing / one incoming (linear chain rule)
   const outOf = new Map();
   const inOf = new Map();
   const cleaned = [];
-  for (const e of next) {
+  for (const e of filtered) {
     if (outOf.has(e.source) || inOf.has(e.target)) continue;
     outOf.set(e.source, e.id);
     inOf.set(e.target, e.id);
@@ -275,49 +342,71 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
 }
 
 /**
- * Expand container position/size to encompass all direct children (recursive
- * fit walks from leaves up via fitContainerAndAncestors).
+ * Expand container size to encompass children while keeping the container's
+ * top-left anchor fixed. Children that overlap the content band are pushed
+ * into the children well first — the container does not chase the first child.
  */
 export function fitContainerToChildren(project, containerId) {
   const container = getNode(project, containerId);
   if (!container || !container.isContainer) return;
   ensureHierarchyFields(container);
+  if (container.collapsed) return;
+
+  const isHead = !!container.isHead;
+  const contentBand = getContentBandHeight(container, isHead);
+  const wellTop = container.position.y + contentBand;
+  const wellLeft = container.position.x + CONTAINER_PAD;
 
   const childIds = container.children.filter(id => getNode(project, id));
-  if (childIds.length === 0) return;
 
+  if (childIds.length === 0) {
+    container.width = Math.max(container.width || CONTAINER_MIN_W, CONTAINER_MIN_W);
+    container.height = Math.max(
+      contentBand + CONTAINER_WELL_MIN_H,
+      CONTAINER_MIN_H
+    );
+    return;
+  }
+
+  // Keep children below the content band and inside left padding (as a group)
   let minX = Infinity;
   let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  for (const cid of childIds) {
+    const child = getNode(project, cid);
+    if (!child) continue;
+    minX = Math.min(minX, child.position.x);
+    minY = Math.min(minY, child.position.y);
+  }
+
+  let groupDx = 0;
+  let groupDy = 0;
+  if (Number.isFinite(minY) && minY < wellTop) groupDy = wellTop - minY;
+  if (Number.isFinite(minX) && minX < wellLeft) groupDx = wellLeft - minX;
+
+  if (groupDx || groupDy) {
+    for (const cid of childIds) {
+      translateSubtree(project, cid, groupDx, groupDy);
+    }
+  }
+
+  // Expand width/height from the fixed top-left — never move container.position
+  let maxR = container.position.x + CONTAINER_MIN_W;
+  let maxB = wellTop + CONTAINER_WELL_MIN_H;
 
   for (const cid of childIds) {
     const child = getNode(project, cid);
     if (!child) continue;
-    // If child is a collapsed container, use its collapsed box; else full box
     const w = child.width || 320;
     const h = child.height || 160;
-    minX = Math.min(minX, child.position.x);
-    minY = Math.min(minY, child.position.y);
-    maxX = Math.max(maxX, child.position.x + w);
-    maxY = Math.max(maxY, child.position.y + h);
+    maxR = Math.max(maxR, child.position.x + w + CONTAINER_PAD);
+    maxB = Math.max(maxB, child.position.y + h + CONTAINER_PAD);
   }
 
-  if (!Number.isFinite(minX)) return;
-
-  const pad = CONTAINER_PAD;
-  const topInset = CONTAINER_TOP_INSET;
-  const newX = minX - pad;
-  const newY = minY - topInset;
-  const newW = Math.max(CONTAINER_MIN_W, maxX - minX + pad * 2);
-  const newH = Math.max(CONTAINER_MIN_H, maxY - minY + topInset + pad);
-
-  container.position.x = newX;
-  container.position.y = newY;
-  container.width = newW;
-  if (!container.collapsed) {
-    container.height = newH;
-  }
+  container.width = Math.max(CONTAINER_MIN_W, maxR - container.position.x);
+  container.height = Math.max(
+    contentBand + CONTAINER_WELL_MIN_H,
+    maxB - container.position.y
+  );
 }
 
 /** Fit this container then walk up ancestors. */
@@ -446,11 +535,16 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
   }
 
   const pad = CONTAINER_PAD;
-  const topInset = CONTAINER_TOP_INSET;
+  // Reserve content band above the selection so Group/To File has a clear
+  // content section and children sit in the well below.
+  const contentBand = getContentBandHeight(
+    { contentBandHeight: CONTAINER_CONTENT_MIN_H },
+    asHead
+  );
   const cx = snapToGrid(minX - pad);
-  const cy = snapToGrid(minY - topInset);
+  const cy = snapToGrid(minY - contentBand);
   const cw = Math.max(CONTAINER_MIN_W, maxX - minX + pad * 2);
-  const ch = Math.max(CONTAINER_MIN_H, maxY - minY + topInset + pad);
+  const ch = Math.max(CONTAINER_MIN_H, maxY - minY + contentBand + pad);
 
   // Shared grandparent if all top-level share one; else root
   const parentIds = new Set(topLevel.map(n => n.parentId || null));
@@ -471,6 +565,7 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     parentId: null,
     children: [],
     applyIndentation: true,
+    contentBandHeight: CONTAINER_CONTENT_MIN_H,
     expandPushes: null
   };
   project.nodes.push(container);

@@ -8,7 +8,14 @@
 
 import { getReachableNodes } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
-import { isHiddenByCollapse, ensureHierarchyFields } from '../model/hierarchy.js';
+import {
+  isHiddenByCollapse,
+  ensureHierarchyFields,
+  getContentBandHeight,
+  CONTAINER_CONTENT_MIN_H,
+  CONTAINER_CONTENT_MAX_H,
+  CONTAINER_WELL_MIN_H
+} from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
 
 let wrapperEl = null;
@@ -57,16 +64,19 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   nodeEl.style.left = node.position.x + 'px';
   nodeEl.style.top = node.position.y + 'px';
   nodeEl.style.width = node.width + 'px';
+  const hasChildren =
+    isContainer && Array.isArray(node.children) && node.children.length > 0;
   if (isCollapsed) {
     const ch = getCollapsedHeight(head);
     nodeEl.style.height = ch + 'px';
     nodeEl.style.overflow = 'hidden';
     if (head) nodeEl.classList.add('head-collapsed');
     if (isContainer) nodeEl.classList.add('container-collapsed');
-  } else if (isContainer && Array.isArray(node.children) && node.children.length > 0) {
-    // Expanded container frame uses model size (fit to children)
-    nodeEl.style.height = (node.height || 160) + 'px';
+  } else if (isContainer) {
+    // Expanded container: fixed frame with content band + transparent children well
+    nodeEl.style.height = (node.height || 200) + 'px';
     nodeEl.classList.add('container-expanded');
+    if (hasChildren) nodeEl.classList.add('has-children');
   }
 
   // ── Header ──
@@ -159,26 +169,64 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     nodeEl.appendChild(titleBody);
   }
 
-  // ── Body ──
+  // ── Body / content band ──
   // Heads still show body in the canvas for identity/notes, but assembler never includes it.
-  // Expanded containers: body sits in the top content strip; children render as siblings on canvas.
+  // Containers: content band is a dedicated top section; children live in a well below
+  // (separate absolute nodes on the canvas — never stacked on top of this content).
   if (!isCollapsed) {
-    const body = document.createElement('pre');
-    body.className = 'node-body';
-    if (isContainer) body.classList.add('container-body');
-    body.spellcheck = false;
-    body.textContent = node.content || '';
-    applyEditable(body, isEditing, () => {
-      cb('onContentChange', node.id, body.textContent);
-    });
-    body.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      cb('onStartEdit', node.id, 'body');
-    });
-    if (!isEditing) {
-      body.title = 'Double-click to edit';
+    if (isContainer) {
+      const contentBand = document.createElement('div');
+      contentBand.className = 'container-content-band';
+
+      const body = document.createElement('pre');
+      body.className = 'node-body container-body';
+      body.spellcheck = false;
+      body.textContent = node.content || '';
+      applyEditable(body, isEditing, () => {
+        cb('onContentChange', node.id, body.textContent);
+      });
+      body.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        cb('onStartEdit', node.id, 'body');
+      });
+      if (!isEditing) {
+        body.title = 'Double-click to edit container content';
+      }
+      contentBand.appendChild(body);
+      nodeEl.appendChild(contentBand);
+
+      // Transparent well: reserves layout space; pointer-events none so sibling
+      // edges under the frame remain visible and clickable.
+      const well = document.createElement('div');
+      well.className = 'container-children-well';
+      well.title = hasChildren
+        ? 'Child nodes sit in this area (drag onto container to nest)'
+        : 'Drop nodes here to nest them in this container';
+      const bandH = getContentBandHeight(node, head);
+      const wellH = Math.max(
+        CONTAINER_WELL_MIN_H,
+        (node.height || 200) - bandH
+      );
+      well.style.minHeight = wellH + 'px';
+      well.style.flex = '1';
+      nodeEl.appendChild(well);
+    } else {
+      const body = document.createElement('pre');
+      body.className = 'node-body';
+      body.spellcheck = false;
+      body.textContent = node.content || '';
+      applyEditable(body, isEditing, () => {
+        cb('onContentChange', node.id, body.textContent);
+      });
+      body.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        cb('onStartEdit', node.id, 'body');
+      });
+      if (!isEditing) {
+        body.title = 'Double-click to edit';
+      }
+      nodeEl.appendChild(body);
     }
-    nodeEl.appendChild(body);
   }
 
   // ── Handles ──
@@ -354,7 +402,20 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
       continue;
     }
     // Expanded containers keep fitted height from hierarchy (don't shrink to content)
-    if (node.isContainer && Array.isArray(node.children) && node.children.length > 0) {
+    if (node.isContainer) {
+      // Measure content band so layout math matches rendered chrome
+      const bandEl = wrapperEl.querySelector(
+        `[data-node-id="${node.id}"] .container-content-band`
+      );
+      if (bandEl) {
+        const h = bandEl.offsetHeight;
+        if (h > 0) {
+          node.contentBandHeight = Math.min(
+            CONTAINER_CONTENT_MAX_H,
+            Math.max(CONTAINER_CONTENT_MIN_H, h)
+          );
+        }
+      }
       continue;
     }
     const nodeEl = wrapperEl.querySelector(`[data-node-id="${node.id}"] > .node`);

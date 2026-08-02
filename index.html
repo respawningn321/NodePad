@@ -164,17 +164,79 @@
     .node.normal-container.selected {
       outline-color: var(--purple);
     }
+
+    /*
+     * Expanded container layout:
+     *  [header] [content band — own text] [transparent children well]
+     * Children are separate canvas nodes sitting in the well; the well is
+     * transparent + pointer-events:none so sibling edges remain visible/clickable.
+     */
     .node.container-expanded {
-      /* Frame wraps children; body sits in top strip */
-      background-clip: padding-box;
+      display: flex;
+      flex-direction: column;
+      background: transparent;
+      overflow: hidden;
+      border-color: #5a5278;
+      box-shadow:
+        inset 0 0 0 1px rgba(187, 154, 247, 0.18),
+        0 0 0 1px rgba(90, 82, 120, 0.35);
+    }
+    .node.container-expanded.normal-container {
+      background: transparent;
+    }
+    .node.container-expanded.head-container {
+      background: transparent;
+    }
+    .node.container-expanded .node-header {
+      flex-shrink: 0;
+      border-radius: 7px 7px 0 0;
+    }
+    .node.container-expanded .head-title-edit,
+    .node.container-expanded .node-body-title {
+      flex-shrink: 0;
+      background: #1e2a3a;
+    }
+    .node.container-expanded .container-content-band {
+      flex-shrink: 0;
+      background: #2a2740;
+      border-bottom: 1px solid rgba(187, 154, 247, 0.28);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+    }
+    .node.container-expanded.head-container .container-content-band {
+      background: #24283b;
     }
     .node.container-expanded .container-body {
-      max-height: 72px;
-      min-height: 24px;
+      max-height: 120px;
+      min-height: 72px;
       overflow: auto;
-      background: rgba(26, 27, 38, 0.45);
+      background: transparent;
       border-radius: 0;
       pointer-events: auto;
+      margin: 0;
+    }
+    .node.container-expanded .container-children-well {
+      flex: 1 1 auto;
+      min-height: 100px;
+      background: transparent;
+      /* dashed divider marks the children zone without covering edges */
+      border-top: 1px dashed rgba(187, 154, 247, 0.35);
+      pointer-events: none;
+      position: relative;
+    }
+    .node.container-expanded .container-children-well::after {
+      content: 'children';
+      position: absolute;
+      top: 4px;
+      right: 8px;
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(187, 154, 247, 0.45);
+      pointer-events: none;
+      user-select: none;
+    }
+    .node.container-expanded.has-children .container-children-well::after {
+      opacity: 0.55;
     }
     .node-header.container-header {
       background: #322e48;
