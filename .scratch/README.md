@@ -53,7 +53,7 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 14 | [issue-007.md](./document-assembly/issue-007.md) | 3.7 | JSON array dual-path (leaf ≡ container) | **done** |
 | 15 | [issue-008.md](./document-assembly/issue-008.md) | 3.8 | JSON object dual-path (title=key, content values) | **done** |
 | 16 | [issue-009.md](./document-assembly/issue-009.md) | 3.9 | YAML sequence dual-path (leaf ≡ container) | **done** |
-| 17 | [issue-010.md](./document-assembly/issue-010.md) | 3.10 | YAML mapping dual-path (title=key, content values) | open (**high**) |
+| 17 | [issue-010.md](./document-assembly/issue-010.md) | 3.10 | YAML mapping dual-path (title=key, content values) | **done** |
 | 18 | [issue-011.md](./document-assembly/issue-011.md) | 3.11 | JSON always-visible structural selectors | open (**high**, after 3.7–3.8) |
 | 19 | [issue-012.md](./document-assembly/issue-012.md) | 3.12 | YAML always-visible structural selectors | open (**high**, after 3.9–3.10) |
 | 20 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific settings cleanup (chrome parity) | open (**required** for feature complete; after 3.11–3.12) |
