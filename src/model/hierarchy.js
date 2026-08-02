@@ -7,6 +7,10 @@
  */
 
 import { nextId } from './node.js';
+import {
+  disconnectFromFamily,
+  connectChildToChainTail
+} from './edge.js';
 
 // Local snap avoids circular import with project.js (which loads hierarchy on load).
 const GRID = 20;
@@ -117,12 +121,20 @@ export function isOutsideParentBounds(project, childId, pad = 4, dropPoint = nul
 
 /**
  * Detach a child from its container parent (keeps the node; clears parentId).
+ * Disconnects edges to the old container family and bridges the remaining chain
+ * so siblings rejoin (A→B→C unparent B ⇒ A→C).
  * Refits the old parent. Returns previous parent id or null.
  */
 export function removeFromContainer(project, nodeId) {
   const node = getNode(project, nodeId);
   if (!node || !node.parentId) return null;
   const parentId = node.parentId;
+
+  // Family before detach (parent + all current descendants including this node)
+  const family = [parentId, ...getDescendantIds(project, parentId)];
+  const leaving = [nodeId, ...getDescendantIds(project, nodeId)];
+  disconnectFromFamily(project, leaving, family);
+
   detachFromParent(project, nodeId);
   fitContainerAndAncestors(project, parentId);
   return parentId;
@@ -308,6 +320,8 @@ export function attachChild(project, parentId, childId, opts = {}) {
   if (!parent.children.includes(childId)) parent.children.push(childId);
 
   if (rewireEdges) rewireExternalEdgesToParent(project, parentId, [childId]);
+  // Append to the bottom of the sibling chain when the new child is free
+  connectChildToChainTail(project, parentId, childId);
   if (fit) {
     // Place new child into the children well if it still overlaps content
     ensureChildInWell(project, parentId, childId);

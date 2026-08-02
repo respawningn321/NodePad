@@ -457,7 +457,12 @@ async function init() {
       // Use the selection captured when the menu opened (not live state)
       const ids = window._contextSelectedIds || getSelectedIds();
       if (doDisconnectSelection(ids)) {
-        showToast('Removed edges leaving the selection');
+        const bridged = doDisconnectSelection._lastBridged || 0;
+        showToast(
+          bridged > 0
+            ? `Disconnected outside; rejoined ${bridged} link${bridged > 1 ? 's' : ''}`
+            : 'Removed edges leaving the selection'
+        );
         renderAll();
       } else {
         showToast('No external edges on this selection');

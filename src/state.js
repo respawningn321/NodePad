@@ -26,6 +26,8 @@ import {
   deleteEdge,
   getConnectError,
   insertNodeOnEdge,
+  disconnectBoundaryEdges,
+  connectChildToChainTail,
   syncEdgeIdCounterFromProject
 } from './model/edge.js';
 import { assemble, getReachableNodes } from './model/assembler.js';
@@ -332,10 +334,16 @@ export function doReparentOntoInGesture(childId, parentId) {
   if (descendants.has(parentId)) {
     return { ok: false, reason: 'Cannot parent a node into its own descendant' };
   }
-  if (child.parentId === parentId) return { ok: true };
+  if (child.parentId === parentId) {
+    // Already nested — still try to append to chain if free
+    connectChildToChainTail(project, parentId, childId);
+    scheduleAutosave();
+    return { ok: true };
+  }
 
   const ok = reparentOnto(project, childId, parentId);
   if (!ok) return { ok: false, reason: 'Could not reparent' };
+  // reparentOnto → attachChild already calls connectChildToChainTail
   scheduleAutosave();
   return { ok: true };
 }
@@ -664,23 +672,25 @@ export function doDuplicateNode(nodeId) {
 /**
  * Remove only edges that leave the selection (one end inside, one outside).
  * Edges entirely inside the selection are kept.
+ * Bridges the gap when possible so the outer chain rejoins (A→[sel]→C ⇒ A→C)
+ * and nested container children are not left as permanent orphans.
  * @param {string[]} [ids] optional override (menu-captured selection)
+ * @returns {boolean}
  */
 export function doDisconnectSelection(ids) {
   const list = resolveSelectionIds(ids);
   if (list.length === 0) return false;
-  const set = new Set(list);
-  // Boundary edges only: exactly one endpoint in the selection
-  const toRemove = project.edges.filter(e => {
-    const sourceIn = set.has(e.source);
-    const targetIn = set.has(e.target);
-    return (sourceIn && !targetIn) || (!sourceIn && targetIn);
-  });
-  if (toRemove.length === 0) return false;
   pushUndo();
-  const removeIds = new Set(toRemove.map(e => e.id));
-  project.edges = project.edges.filter(e => !removeIds.has(e.id));
+  const { removed, bridged } = disconnectBoundaryEdges(project, list, {
+    bridge: true
+  });
+  if (removed === 0) {
+    undoStack.pop();
+    return false;
+  }
   scheduleAutosave();
+  // Stash last bridge count for toast (optional consumers)
+  doDisconnectSelection._lastBridged = bridged;
   return true;
 }
 
@@ -882,6 +892,19 @@ export function doInsertNodeOnEdge(nodeId, edgeId, opts = {}) {
   if (!result.ok) {
     if (withUndo) undoStack.pop();
     return result;
+  }
+  // If the edge was between siblings (or parent+child share a container),
+  // nest the inserted node into that container as well.
+  const src = project.nodes.find(n => n.id === result.sourceId);
+  const tgt = project.nodes.find(n => n.id === result.targetId);
+  const sharedParent =
+    src && tgt && src.parentId && src.parentId === tgt.parentId
+      ? src.parentId
+      : src?.isContainer
+        ? src.id
+        : tgt?.parentId || null;
+  if (sharedParent) {
+    reparentOnto(project, nodeId, sharedParent);
   }
   scheduleAutosave();
   return result;

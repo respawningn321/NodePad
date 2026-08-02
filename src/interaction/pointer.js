@@ -548,40 +548,21 @@ function onMouseUp(e) {
         }
       }
 
-      // Drop onto another node → reparent, or insert on edge (if not unparented)
+      // Prefer edge-insert, then nest into container (if not unparented)
       if (
         !didStructural &&
         dragAnchorId &&
         !collapseTo &&
         onlyOneIntentional
       ) {
-        const exclude = new Set([
-          draggedId,
-          ...getDescendantIds(getState(), draggedId),
-          ...dragIds
-        ]);
-        const target = findNodeAtPoint(
-          getState(),
-          canvasPos.x,
-          canvasPos.y,
-          [...exclude]
-        );
-        if (target) {
-          if (!hadGesture) beginGesture();
-          const result = doReparentOntoInGesture(draggedId, target.id);
-          if (result.ok) {
-            showToast('Nested into container');
-            didStructural = true;
-          } else if (result.reason) {
-            showToast(result.reason);
-          }
-        } else if (dragIds.length === 1 || onlyOneIntentional) {
-          const edgeId = findEdgeNearPoint(
-            getState(),
-            canvasPos.x,
-            canvasPos.y,
-            22
-          );
+        const proj = getState();
+        const freeForInsert =
+          !!dragged &&
+          !proj.edges.some(e => e.source === draggedId || e.target === draggedId);
+
+        // 1) Drop onto a connection → insert into chain (works for sibling edges too)
+        if (freeForInsert) {
+          const edgeId = findEdgeNearPoint(proj, canvasPos.x, canvasPos.y, 22);
           if (edgeId) {
             if (!hadGesture) beginGesture();
             const result = doInsertNodeOnEdge(draggedId, edgeId, {
@@ -589,6 +570,31 @@ function onMouseUp(e) {
             });
             if (result.ok) {
               showToast('Inserted into connection');
+              didStructural = true;
+            } else if (result.reason) {
+              showToast(result.reason);
+            }
+          }
+        }
+
+        // 2) Drop onto a node → nest; auto-appends to child chain
+        if (!didStructural) {
+          const exclude = new Set([
+            draggedId,
+            ...getDescendantIds(getState(), draggedId),
+            ...dragIds
+          ]);
+          const target = findNodeAtPoint(
+            getState(),
+            canvasPos.x,
+            canvasPos.y,
+            [...exclude]
+          );
+          if (target) {
+            if (!hadGesture) beginGesture();
+            const result = doReparentOntoInGesture(draggedId, target.id);
+            if (result.ok) {
+              showToast('Nested into container');
               didStructural = true;
             } else if (result.reason) {
               showToast(result.reason);

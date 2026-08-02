@@ -86,6 +86,8 @@
       width: 0;
       height: 0;
       overflow: visible;
+      /* Let clicks pass through empty wrapper chrome to the SVG edge layer */
+      pointer-events: none;
     }
 
     .node {
@@ -97,6 +99,7 @@
       transition: box-shadow 0.15s, opacity 0.15s, border-color 0.15s;
       min-width: 200px;
       opacity: 1;
+      pointer-events: auto;
     }
 
     /* Non-active Head: badge only, full opacity, no path glow (1.2b) */
@@ -180,6 +183,22 @@
       box-shadow:
         inset 0 0 0 1px rgba(187, 154, 247, 0.18),
         0 0 0 1px rgba(90, 82, 120, 0.35);
+      /*
+       * Well area must not steal clicks from sibling edges (scissor / cut).
+       * Only chrome + handles receive pointer events; empty well passes through
+       * to the connection layer underneath.
+       */
+      pointer-events: none;
+    }
+    .node.container-expanded .node-header,
+    .node.container-expanded .container-content-band,
+    .node.container-expanded .head-title-edit,
+    .node.container-expanded .node-body-title,
+    .node.container-expanded .handle,
+    .node.container-expanded .node-resize-handle,
+    .node.container-expanded .collapse-btn,
+    .node.container-expanded .node-settings-btn {
+      pointer-events: auto;
     }
     .node.container-expanded.normal-container {
       background: transparent;
@@ -518,6 +537,16 @@
       pointer-events: none;
       z-index: 1;
       overflow: visible;
+    }
+
+    /* Hit targets re-enable events so scissor works (incl. inside container wells) */
+    .connection-layer .edge-hit {
+      pointer-events: stroke;
+      cursor: pointer;
+    }
+    .connection-layer .edge-disconnect {
+      pointer-events: all;
+      cursor: pointer;
     }
 
     .edge {

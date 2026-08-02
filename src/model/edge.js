@@ -82,7 +82,7 @@ export function deleteEdge(project, edgeId) {
 /**
  * Insert a free node onto an existing edge: A→B becomes A→node→B.
  * Node must not already have input/output edges. Head cannot be inserted.
- * @returns {{ ok: boolean, reason?: string }}
+ * @returns {{ ok: boolean, reason?: string, sourceId?: string, targetId?: string }}
  */
 export function insertNodeOnEdge(project, nodeId, edgeId) {
   const edge = project.edges.find(e => e.id === edgeId);
@@ -124,7 +124,166 @@ export function insertNodeOnEdge(project, nodeId, edgeId) {
     target: targetId
   });
 
-  return { ok: true };
+  return { ok: true, sourceId, targetId };
+}
+
+/**
+ * Remove boundary edges for a selection and optionally bridge the gap so the
+ * remaining chain reconnects (outside→outside) instead of leaving orphans.
+ *
+ * @param {string[]} ids
+ * @param {{ bridge?: boolean }} [opts] bridge defaults true
+ * @returns {{ removed: number, bridged: number }}
+ */
+export function disconnectBoundaryEdges(project, ids, opts = {}) {
+  const bridge = opts.bridge !== false;
+  const set = new Set((ids || []).filter(Boolean));
+  if (set.size === 0) return { removed: 0, bridged: 0 };
+
+  const boundary = project.edges.filter(e => {
+    const s = set.has(e.source);
+    const t = set.has(e.target);
+    return (s && !t) || (!s && t);
+  });
+  if (boundary.length === 0) return { removed: 0, bridged: 0 };
+
+  // Entry sources (outside → selection) and exit targets (selection → outside)
+  const entries = []; // { source, target in set }
+  const exits = []; // { source in set, target }
+  for (const e of boundary) {
+    if (!set.has(e.source) && set.has(e.target)) {
+      entries.push({ source: e.source, target: e.target, id: e.id });
+    } else if (set.has(e.source) && !set.has(e.target)) {
+      exits.push({ source: e.source, target: e.target, id: e.id });
+    }
+  }
+
+  const removeIds = new Set(boundary.map(e => e.id));
+  project.edges = project.edges.filter(e => !removeIds.has(e.id));
+
+  let bridged = 0;
+  if (bridge) {
+    // Pair entry sources with exit targets (linear chain: usually 1+1)
+    for (const ent of entries) {
+      for (const ex of exits) {
+        if (!getConnectError(project, ent.source, ex.target)) {
+          project.edges.push({
+            id: nextEdgeId(),
+            source: ent.source,
+            target: ex.target
+          });
+          bridged += 1;
+          // One out from entry source, one in to exit target — stop for this pair set
+          // After first success from this entry, break inner (source used)
+          break;
+        }
+      }
+    }
+  }
+
+  return { removed: boundary.length, bridged };
+}
+
+/**
+ * Bridge around a single node within a family set, then drop edges between
+ * `leavingIds` and `familyIds` (used on unparent so the leftover chain rejoins).
+ */
+export function disconnectFromFamily(project, leavingIds, familyIds) {
+  const leaving = new Set(leavingIds || []);
+  const family = new Set(familyIds || []);
+  if (leaving.size === 0) return { removed: 0, bridged: 0 };
+
+  // Bridge mid-chain: pred (in family, not leaving) → node → succ (in family, not leaving)
+  let bridged = 0;
+  for (const id of leaving) {
+    const preds = project.edges
+      .filter(e => e.target === id && family.has(e.source) && !leaving.has(e.source))
+      .map(e => e.source);
+    const succs = project.edges
+      .filter(e => e.source === id && family.has(e.target) && !leaving.has(e.target))
+      .map(e => e.target);
+
+    // Remove this node's edges into/out of the family first (so slots free for bridge)
+    project.edges = project.edges.filter(e => {
+      if (e.source !== id && e.target !== id) return true;
+      const other = e.source === id ? e.target : e.source;
+      // Keep edges that stay entirely outside the family
+      if (!family.has(other) && !leaving.has(other)) return true;
+      // Drop edges involving family or other leaving nodes (rebuilt via bridge)
+      if (family.has(other) || leaving.has(other)) return false;
+      return true;
+    });
+
+    for (const p of preds) {
+      for (const s of succs) {
+        if (!getConnectError(project, p, s)) {
+          project.edges.push({ id: nextEdgeId(), source: p, target: s });
+          bridged += 1;
+        }
+      }
+    }
+  }
+
+  // Final sweep: any remaining cross edges leaving ↔ family
+  let removed = 0;
+  const before = project.edges.length;
+  project.edges = project.edges.filter(e => {
+    const aL = leaving.has(e.source);
+    const bL = leaving.has(e.target);
+    const aF = family.has(e.source);
+    const bF = family.has(e.target);
+    if ((aL && bF && !bL) || (bL && aF && !aL)) {
+      removed += 1;
+      return false;
+    }
+    return true;
+  });
+  // removed already counted in filter; also edges removed before bridge
+  removed += Math.max(0, before - project.edges.length - bridged);
+
+  return { removed, bridged };
+}
+
+/**
+ * Among children of parentId, find a chain "tail" (free outgoing) to append to.
+ * Prefers bottom-most free-out sibling (Y then X).
+ */
+export function findChildChainTail(project, parentId, excludeId = null) {
+  const parent = project.nodes.find(n => n.id === parentId);
+  if (!parent || !Array.isArray(parent.children)) return null;
+  const kids = parent.children.filter(
+    id => id !== excludeId && project.nodes.some(n => n.id === id)
+  );
+  if (kids.length === 0) return null;
+
+  const freeOut = kids.filter(
+    id => !project.edges.some(e => e.source === id)
+  );
+  if (freeOut.length === 0) return null;
+
+  freeOut.sort((a, b) => {
+    const na = project.nodes.find(n => n.id === a);
+    const nb = project.nodes.find(n => n.id === b);
+    if (!na || !nb) return 0;
+    if (na.position.y !== nb.position.y) return nb.position.y - na.position.y;
+    return nb.position.x - na.position.x;
+  });
+  return freeOut[0];
+}
+
+/**
+ * Connect childId to the bottom of the sibling chain inside parentId.
+ * No-op if child already has an incoming edge or is a Head.
+ * @returns {boolean} true if an edge was created
+ */
+export function connectChildToChainTail(project, parentId, childId) {
+  const child = project.nodes.find(n => n.id === childId);
+  if (!child || isHeadNode(project, child)) return false;
+  if (project.edges.some(e => e.target === childId)) return false;
+
+  const tail = findChildChainTail(project, parentId, childId);
+  if (!tail) return false;
+  return createEdge(project, tail, childId);
 }
 
 /** Check if connecting source→target would create a cycle */
