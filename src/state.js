@@ -12,12 +12,14 @@ import {
 } from './model/project.js';
 import {
   createNode,
+  createHeadNode,
   moveNode,
   toggleCollapse,
   deleteNode,
   duplicateNode,
   setNodeHeight,
-  syncIdCounterFromProject
+  syncIdCounterFromProject,
+  isHeadNode
 } from './model/node.js';
 import {
   createEdge,
@@ -235,9 +237,8 @@ export function doToggleCollapse(nodeId) {
   // Collapsing — restore positions first, then collapse
   reverseExpandPushes(project, node);
   node.collapsed = true;
-  // HEAD keeps a taller collapsed height so the note/title stays visible
-  const isHead = project.headId === nodeId;
-  node.height = isHead ? 58 : 36;
+  // Heads keep a taller collapsed height so the note/title stays visible
+  node.height = isHeadNode(project, node) ? 58 : 36;
   scheduleAutosave();
   return { expanded: false, nodeId };
 }
@@ -257,12 +258,34 @@ export function finishExpandLayout(nodeId) {
   scheduleAutosave();
 }
 
-/** Delete all selected nodes */
-export function doDeleteSelected() {
-  if (selectedIds.length === 0) return false;
+/**
+ * Resolve the id list for bulk selection actions.
+ * Prefer an explicit list (e.g. captured at context-menu open).
+ */
+function resolveSelectionIds(ids) {
+  if (ids && ids.length) {
+    const seen = new Set();
+    const list = [];
+    for (const id of ids) {
+      if (!id || seen.has(id)) continue;
+      if (!project.nodes.some(n => n.id === id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+    return list;
+  }
+  return selectedIds.slice();
+}
+
+/**
+ * Delete all selected nodes (and their incident edges).
+ * @param {string[]} [ids] optional override (menu-captured selection)
+ */
+export function doDeleteSelected(ids) {
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return false;
   pushUndo();
-  const ids = selectedIds.slice();
-  for (const id of ids) deleteNode(project, id);
+  for (const id of list) deleteNode(project, id);
   selectedIds = [];
   editingNodeId = null;
   editingField = null;
@@ -273,23 +296,22 @@ export function doDeleteSelected() {
 /** Delete a specific node */
 export function doDeleteNode(nodeId) {
   if (!nodeId) return false;
-  pushUndo();
-  deleteNode(project, nodeId);
-  selectedIds = selectedIds.filter(id => id !== nodeId);
-  if (editingNodeId === nodeId) {
-    editingNodeId = null;
-    editingField = null;
-  }
-  scheduleAutosave();
-  return true;
+  return doDeleteSelected([nodeId]);
 }
 
-/** Duplicate all selected nodes; selects the copies (same relative layout) */
-export function doDuplicateSelected() {
-  if (selectedIds.length === 0) return null;
+/**
+ * Duplicate all selected nodes; preserve relative layout; select the copies.
+ * Copies are offset +40,+40 from each source (relative geometry kept).
+ * Edges are not copied (same as single-node duplicate).
+ * @param {string[]} [ids] optional override (menu-captured selection)
+ * @returns {object|object[]|null}
+ */
+export function doDuplicateSelected(ids) {
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return null;
   pushUndo();
   const copies = [];
-  for (const id of selectedIds) {
+  for (const id of list) {
     const copy = duplicateNode(project, id);
     if (copy) copies.push(copy);
   }
@@ -307,24 +329,17 @@ export function doDuplicateSelected() {
 /** Duplicate a specific node */
 export function doDuplicateNode(nodeId) {
   if (!nodeId) return null;
-  pushUndo();
-  const copy = duplicateNode(project, nodeId);
-  if (copy) {
-    selectedIds = [copy.id];
-    editingNodeId = null;
-  }
-  scheduleAutosave();
-  return copy;
+  return doDuplicateSelected([nodeId]);
 }
 
 /**
  * Remove only edges that leave the selection (one end inside, one outside).
- * Edges entirely inside the selection are kept. Optional `ids` overrides
- * the live selection (use the set captured when the context menu opened).
+ * Edges entirely inside the selection are kept.
+ * @param {string[]} [ids] optional override (menu-captured selection)
  */
 export function doDisconnectSelection(ids) {
-  const list = ids && ids.length ? ids : selectedIds;
-  if (!list || list.length === 0) return false;
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return false;
   const set = new Set(list);
   // Boundary edges only: exactly one endpoint in the selection
   const toRemove = project.edges.filter(e => {
@@ -340,16 +355,47 @@ export function doDisconnectSelection(ids) {
   return true;
 }
 
-/** Set head node (must have zero incoming edges) */
+/**
+ * Promote a node to Head (isHead) and make it the active assembly root.
+ * Requires zero incoming edges (Heads are roots). Temporary path until 1.2b UI.
+ * Alias: doSetActiveHead
+ */
 export function doSetHead(nodeId) {
-  if (!nodeId || !isEligibleAsHead(project, nodeId)) return false;
-  if (project.headId === nodeId) return true;
+  if (!nodeId) return false;
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  if (project.activeHeadId === nodeId && node.isHead) return true;
+  if (!isEligibleAsHead(project, nodeId)) return false;
+
   pushUndo();
-  // Drop edges into the new HEAD (it cannot have a top handle)
+  // Defensive: Heads cannot have incoming edges
   project.edges = project.edges.filter(e => e.target !== nodeId);
-  project.headId = nodeId;
+  node.isHead = true;
+  node.documentType = node.documentType || 'plain';
+  project.activeHeadId = nodeId;
   scheduleAutosave();
   return true;
+}
+
+/** Set which Head is the active assembly root (same as doSetHead). */
+export function doSetActiveHead(nodeId) {
+  return doSetHead(nodeId);
+}
+
+/**
+ * Create a Head node programmatically (multi-Head data path for 1.2a).
+ * UI “New Head” menu is ticket 1.2b.
+ */
+export function doCreateHead(x, y, title = '', makeActive = true) {
+  pushUndo();
+  const sx = snapToGrid(x);
+  const sy = snapToGrid(y);
+  const node = createHeadNode(project, sx, sy, title, makeActive);
+  selectedIds = [node.id];
+  editingNodeId = null;
+  editingField = null;
+  scheduleAutosave();
+  return node;
 }
 
 /**

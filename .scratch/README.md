@@ -1,0 +1,96 @@
+# NodeCode — local issue tracker (`.scratch/`)
+
+Layout follows [`docs/agents/issue-tracker.md`](../docs/agents/issue-tracker.md):
+
+```
+.scratch/
+├── <feature-name>/          # kebab-case feature area
+│   ├── issue-001.md
+│   ├── issue-002.md
+│   └── ...
+├── v0.1-reference/          # product specs (not issues)
+└── README.md                # this file
+```
+
+**Statuses:** `open` | `in-progress` | `done` | `wontfix`  
+**Labels:** see [`docs/agents/triage-labels.md`](../docs/agents/triage-labels.md)
+
+Each issue front-matter includes: `title`, `status`, `labels`, plus project fields (`legacy_id`, `phase`, `depends_on`, `feature`, `issue`).
+
+---
+
+## Execution order (v0.1)
+
+Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete and committed (no issue files).
+
+### `selection-and-heads` (Phase 1)
+
+| Order | File | Legacy | Title | Status |
+|------:|------|--------|-------|--------|
+| 1 | [issue-001.md](./selection-and-heads/issue-001.md) | 1.1 | Multi-select right-click actions | **done** |
+| 2 | [issue-002.md](./selection-and-heads/issue-002.md) | 1.2a | Head model refactor | **done** |
+| 3 | [issue-003.md](./selection-and-heads/issue-003.md) | 1.2b | Head visuals + New Head/New File | open |
+| 4 | [issue-004.md](./selection-and-heads/issue-004.md) | 1.3 | Code View browser-style tabs | open |
+
+### `containers` (Phase 2)
+
+| Order | File | Legacy | Title |
+|------:|------|--------|-------|
+| 5 | [issue-001.md](./containers/issue-001.md) | 2.1 | Container flag + parenting |
+| 6 | [issue-002.md](./containers/issue-002.md) | 2.2 | Collapse/expand + File Head |
+| 7 | [issue-003.md](./containers/issue-003.md) | 2.3 | Hierarchy rules + indentation |
+| 8 | [issue-004.md](./containers/issue-004.md) | 2.4 | Group + To File |
+
+### `document-assembly` (Phase 3)
+
+| Order | File | Legacy | Title |
+|------:|------|--------|-------|
+| 9 | [issue-001.md](./document-assembly/issue-001.md) | 3.1 | Shared assembly pipeline |
+| 10 | [issue-002.md](./document-assembly/issue-002.md) | 3.2 | JSON translator |
+| 11 | [issue-003.md](./document-assembly/issue-003.md) | 3.3 | YAML translator |
+| 12 | [issue-004.md](./document-assembly/issue-004.md) | 3.4 | Markdown translator |
+| 13 | [issue-005.md](./document-assembly/issue-005.md) | 3.5 | Type-specific container settings |
+
+### `hardening-polish` (Phase 4)
+
+| Order | File | Legacy | Title |
+|------:|------|--------|-------|
+| 14 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured |
+| 15 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans |
+| 16 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration |
+| 17 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators |
+| 18 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states |
+| 19 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs |
+
+---
+
+## How to use an issue
+
+1. Open the next incomplete issue (status not `done` / `wontfix`).
+2. Read **Hard Constraints**, **Goal**, **Acceptance criteria**, and **Do not**.
+3. Implement only that issue.
+4. Set `status: done` in front-matter when ACs are met; clear open triage labels.
+5. Commit before starting the next issue.
+
+`depends_on` still uses **legacy IDs** (`1.2a`, `2.1`, …) for stable cross-references.
+
+## Reference specs
+
+Product / architecture docs for agents live under [`v0.1-reference/`](./v0.1-reference/).  
+Definition of Done for v0.1: every item in `NodeCode_v0.1_Acceptance_Criteria` is true.
+
+**Source of truth (when needed):** IDEA.md → Agent Brief → Product Spec → Implementation Priority → Technical Architecture → Visual Design → Acceptance Criteria.
+
+## Out of scope for the entire v0.1 queue
+
+Do **not** pull these into an issue implementation:
+
+- AI agent system
+- Side connections with semantic meaning
+- Export to real source files / folders
+- True isolated sub-graph views
+- Editable Code View with write-back
+- Templates
+- Code execution / hot-reload
+- Language-specific formatting beyond basic indentation
+- React, React Flow, TypeScript, or other large frameworks

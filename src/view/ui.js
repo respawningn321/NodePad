@@ -145,7 +145,7 @@ export function initUI(handlers) {
 
   const tools = [
     { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },
-    { icon: '◈', title: 'Set HEAD — right-click a node', action: null },
+    { icon: '◈', title: 'Set as HEAD — right-click a root node', action: null },
     {
       icon: '⇔',
       title: 'Connect — drag handles, or select nodes → right-click Connect',
@@ -393,12 +393,13 @@ export function initUI(handlers) {
       connectSpatialItem.textContent =
         count === 2 ? 'Connect by position' : `Connect by position (${count})`;
     }
-    // Only edges that leave the selection (not internal links)
+    // Bulk selection actions: always available when the menu opens on a node
+    // (selection is non-empty). Labels reflect multi-select size.
     if (disconnectItem) {
       disconnectItem.style.display = count >= 1 ? 'block' : 'none';
       disconnectItem.textContent =
         count > 1
-          ? 'Disconnect external edges'
+          ? `Disconnect external edges (${count})`
           : 'Disconnect external edges';
       disconnectItem.title =
         'Remove only edges between selected and unselected nodes; keep links inside the selection';
@@ -406,11 +407,21 @@ export function initUI(handlers) {
 
     const dupItem = ctxMenu.querySelector('#ctx-duplicate');
     if (dupItem) {
+      dupItem.style.display = count >= 1 ? 'block' : 'none';
       dupItem.textContent = count > 1 ? `Duplicate (${count})` : 'Duplicate';
+      dupItem.title =
+        count > 1
+          ? `Duplicate all ${count} selected nodes (relative layout preserved)`
+          : 'Duplicate this node';
     }
     const delItem = ctxMenu.querySelector('#ctx-delete');
     if (delItem) {
+      delItem.style.display = count >= 1 ? 'block' : 'none';
       delItem.textContent = count > 1 ? `Delete (${count})` : 'Delete';
+      delItem.title =
+        count > 1
+          ? `Delete all ${count} selected nodes and their connections`
+          : 'Delete this node';
     }
 
     const showSpacing = !!options.isHead && count === 1;

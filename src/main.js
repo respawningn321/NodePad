@@ -14,6 +14,7 @@ import {
   supportsInPlaceSave
 } from './model/fileStore.js';
 import { isEligibleAsHead } from './model/edge.js';
+import { isHeadNode } from './model/node.js';
 import {
   getState,
   getSelected,
@@ -21,6 +22,7 @@ import {
   getEditing,
   getEditingField,
   selectNode,
+  setSelection,
   addNode,
   doToggleCollapse,
   finishExpandLayout,
@@ -50,7 +52,7 @@ import {
 } from './state.js';
 import { showToast } from './view/toast.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
-import { initNodeView, renderAllNodes } from './view/nodeView.js';
+import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
 import { initCodeView, showCodeView, updateCodeView } from './view/codeView.js';
 import { initUI } from './view/ui.js';
@@ -221,10 +223,13 @@ async function init() {
     // Selection / multi-select is owned by pointer.js (Ctrl+click, marquee, etc.)
     onNodeMouseDown() {},
     onNodeContext(nodeId, e) {
-      // Keep multi-select if right-clicking an already-selected node
+      // Keep multi-select if right-clicking an already-selected node;
+      // make the right-clicked node primary (last in selection order).
       const current = getSelectedIds();
       if (!current.includes(nodeId)) {
         selectNode(nodeId);
+      } else {
+        setSelection([...current.filter(id => id !== nodeId), nodeId]);
       }
       window._selectedNode = getSelected();
       if (window._showContextMenu) {
@@ -232,13 +237,15 @@ async function init() {
         const ids = getSelectedIds();
         window._showContextMenu(e.clientX, e.clientY, nodeId, {
           canSetHead: isEligibleAsHead(project, nodeId),
-          isHead: project.headId === nodeId,
+          isHead: isHeadNode(project, nodeId),
+          isActiveHead: project.activeHeadId === nodeId,
           codeSpacing: project.codeSpacing || 'double',
           selectionCount: ids.length,
           selectedIds: ids
         });
       }
-      renderAll();
+      // Light style update only — full re-render would be wasteful for a menu open
+      updateSelectionStyles(getSelectedIds());
     },
     onStartEdit(nodeId, field = 'body') {
       startEditing(nodeId, field);
@@ -350,25 +357,22 @@ async function init() {
       renderAll();
     },
     onDuplicate(nodeId) {
-      const ids = getSelectedIds();
-      if (ids.length > 1) {
-        doDuplicateSelected();
+      // Prefer selection captured when the context menu opened
+      const ids = window._contextSelectedIds || getSelectedIds();
+      if (ids && ids.length > 0) {
+        doDuplicateSelected(ids);
       } else if (nodeId) {
-        selectNode(nodeId);
         doDuplicateNode(nodeId);
-      } else {
-        doDuplicateSelected();
       }
       renderAll();
     },
     onDelete(nodeId) {
-      const ids = getSelectedIds();
-      if (ids.length > 1) {
-        doDeleteSelected();
+      // Prefer selection captured when the context menu opened
+      const ids = window._contextSelectedIds || getSelectedIds();
+      if (ids && ids.length > 0) {
+        doDeleteSelected(ids);
       } else if (nodeId) {
         doDeleteNode(nodeId);
-      } else {
-        doDeleteSelected();
       }
       renderAll();
     },
