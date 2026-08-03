@@ -1,13 +1,19 @@
 /**
  * Code View — toggleable read-only assembly panel + browser-style Head tabs
+ *
+ * Ticket 4.4: live JSON/YAML validity badge in the header (informational only).
  */
 
-import { assemble } from '../model/assembler.js';
+import { assemble, normalizeDocumentType } from '../model/assembler.js';
+import { getNode } from '../model/hierarchy.js';
+import { validateAssembledOutput } from '../model/validateOutput.js';
 
 let panelEl = null;
 let codeEl = null;
 let titleCheckbox = null;
 let tabStripEl = null;
+/** @type {HTMLElement|null} */
+let validationBadgeEl = null;
 let open = false;
 let onToggleTitles = null;
 let onSelectTab = null;
@@ -26,9 +32,23 @@ export function initCodeView(options = {}) {
   const header = document.createElement('div');
   header.className = 'code-view-header';
 
+  const titleRow = document.createElement('div');
+  titleRow.className = 'code-view-header-left';
+  titleRow.style.cssText =
+    'display:flex;align-items:center;gap:10px;min-width:0;';
+
   const title = document.createElement('span');
   title.textContent = 'Code View';
-  header.appendChild(title);
+  titleRow.appendChild(title);
+
+  validationBadgeEl = document.createElement('span');
+  validationBadgeEl.className = 'code-view-validation';
+  validationBadgeEl.hidden = true;
+  validationBadgeEl.setAttribute('role', 'status');
+  validationBadgeEl.setAttribute('aria-live', 'polite');
+  titleRow.appendChild(validationBadgeEl);
+
+  header.appendChild(titleRow);
 
   const settings = document.createElement('div');
   settings.style.display = 'flex';
@@ -200,4 +220,62 @@ export function updateCodeView(project) {
   codeEl.textContent =
     code ||
     '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
+
+  updateValidationBadge(project, code);
+}
+
+/**
+ * Live JSON/YAML validity indicator (ticket 4.4).
+ * Hidden for plain/markdown. Never blocks editing; informational only.
+ *
+ * @param {object} project
+ * @param {string} code assembled text (may be empty)
+ */
+function updateValidationBadge(project, code) {
+  if (!validationBadgeEl) return;
+
+  const head = project.activeHeadId
+    ? getNode(project, project.activeHeadId)
+    : null;
+  const docType = normalizeDocumentType(head?.documentType);
+  const result = validateAssembledOutput(code || '', docType);
+
+  if (result.kind === 'none' || !result.label) {
+    validationBadgeEl.hidden = true;
+    validationBadgeEl.textContent = '';
+    validationBadgeEl.className = 'code-view-validation';
+    validationBadgeEl.removeAttribute('title');
+    return;
+  }
+
+  validationBadgeEl.hidden = false;
+  validationBadgeEl.className =
+    'code-view-validation' +
+    (result.ok ? ' code-view-validation--ok' : ' code-view-validation--err');
+
+  if (result.ok) {
+    validationBadgeEl.textContent = result.label;
+    validationBadgeEl.title = result.label;
+  } else {
+    const detail = result.detail ? `: ${result.detail}` : '';
+    validationBadgeEl.textContent = result.label;
+    validationBadgeEl.title = result.label + detail;
+  }
+}
+
+/**
+ * Expose last validation for tests (reads current badge state).
+ * @returns {{ visible: boolean, ok: boolean|null, text: string }}
+ */
+export function getValidationBadgeState() {
+  if (!validationBadgeEl || validationBadgeEl.hidden) {
+    return { visible: false, ok: null, text: '' };
+  }
+  const ok = validationBadgeEl.classList.contains('code-view-validation--ok');
+  const err = validationBadgeEl.classList.contains('code-view-validation--err');
+  return {
+    visible: true,
+    ok: ok ? true : err ? false : null,
+    text: validationBadgeEl.textContent || ''
+  };
 }

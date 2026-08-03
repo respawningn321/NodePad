@@ -1,8 +1,7 @@
 ---
 title: "JSON/YAML validation indicators in Code View"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.4"
 phase: 4
 depends_on:
@@ -31,10 +30,10 @@ When the active Head is JSON or YAML, show a **basic validation indicator** on t
 
 ## Acceptance criteria (from v0.1 AC §5)
 
-- [ ] Basic validation indicators appear in Code View for malformed JSON/YAML output.
-- [ ] Valid output shows a non-alarming positive or neutral state (or simply hides the error).
-- [ ] Plain Text and Markdown Heads do not show false JSON/YAML errors.
-- [ ] Indicator updates live as the graph changes.
+- [x] Basic validation indicators appear in Code View for malformed JSON/YAML output.
+- [x] Valid output shows a non-alarming positive or neutral state (or simply hides the error).
+- [x] Plain Text and Markdown Heads do not show false JSON/YAML errors.
+- [x] Indicator updates live as the graph changes.
 
 ## Files expected to be touched
 
@@ -52,3 +51,11 @@ When the active Head is JSON or YAML, show a **basic validation indicator** on t
 ## Done when
 
 JSON/YAML Heads show a clear, live validity indicator on the assembled Code View string.
+
+## Completion notes
+
+- `src/model/validateOutput.js` — `validateAssembledOutput` / `validateJson` / `validateYamlLite` (no deps; never rewrites content).
+- `src/view/codeView.js` — header badge updated on every `updateCodeView`.
+- `index.html` — Tokyo Night green/red pill styles.
+- Plain/Markdown hide the badge (`kind: 'none'`).
+- Verify: `node scripts/verify-assembly-4.4.mjs`

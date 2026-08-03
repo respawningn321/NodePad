@@ -65,7 +65,7 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 21 | [issue-001.md](./hardening-polish/issue-001.md) | 4.1 | Empty containers + pre-structured | **done** |
 | 22 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | **done** |
 | 23 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | **done** |
-| 24 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | open |
+| 24 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | **done** |
 | 25 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
 | 26 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
 | 27 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
