@@ -1,8 +1,7 @@
 ---
 title: "Container-chain disconnect drops active path"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.11"
 phase: 4
 depends_on:
@@ -33,13 +32,13 @@ When the user **cuts a connection between two containers** on the active path (s
 
 ## Acceptance criteria
 
-- [ ] After cutting an edge **container A → container B** where A was reachable from the active Head, B and B’s nested children are **not** reachable from the active Head.
-- [ ] Canvas: downstream nodes lose active-path cyan; inactive styling applies (Heads still never dim).
-- [ ] Code View output for the active Head no longer includes content from the disconnected downstream subtree.
-- [ ] Upstream nodes (Head … A) remain active and assembled.
-- [ ] Same correct drop-off applies when the cut is scissor/click disconnect or any other edge-delete entry point that removes that edge.
-- [ ] Reconnect A→B (or Head→B when valid) restores active path + Code View for B’s connected content.
-- [ ] Verify with a small automated fixture (reachability + assemble) and a manual canvas check.
+- [x] After cutting an edge **container A → container B** where A was reachable from the active Head, B and B’s nested children are **not** reachable from the active Head.
+- [x] Canvas: downstream nodes lose active-path cyan; inactive styling applies (Heads still never dim).
+- [x] Code View output for the active Head no longer includes content from the disconnected downstream subtree.
+- [x] Upstream nodes (Head … A) remain active and assembled.
+- [x] Same correct drop-off applies when the cut is scissor/click disconnect or any other edge-delete entry point that removes that edge.
+- [x] Reconnect A→B (or Head→B when valid) restores active path + Code View for B’s connected content.
+- [x] Verify with a small automated fixture (reachability + assemble) and a manual canvas check.
 
 ## Do not
 
@@ -51,6 +50,13 @@ When the user **cuts a connection between two containers** on the active path (s
 ## Done when
 
 Cutting a container→container edge cleanly disconnects the downstream side from the active Head’s path and Code View; no stuck “still active” children.
+
+## Completion notes
+
+- **Bug:** Multi-child container expansion in `getReachableNodes` treated sibling edges as an **undirected** linked set. After cutting a mid-chain sibling edge (e.g. CA→CB in CA→CB→CC inside a parent), the downstream fragment stayed on the active path (and in Code View) while the upstream free-in end was dropped.
+- **Fix:** `connectedChildrenOf` now walks **directed** outgoing sibling edges from the spatial-first free-in entry (no incoming sibling edge). Downstream free-ins created by a cut are not re-entered. Multi-child with no sibling edges still returns none (4.2 orphan rule). Sole-child exception unchanged.
+- External peer chain Head→CA→CB already dropped B correctly via edge BFS; fixture locks that in.
+- Verify: `node scripts/verify-assembly-4.11.mjs`
 
 ## Comments
 

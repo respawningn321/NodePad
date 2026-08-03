@@ -33,6 +33,11 @@ export const DEFAULT_INDENT_SIZE = 2;
  * Orphan children (no edges to other siblings) stay inactive and out of Code
  * View — except a sole child, which is treated as the container's content.
  *
+ * Multi-child expansion follows the sibling chain from its free-in entry
+ * (no incoming sibling edge), directed along outgoing edges only. Cutting a
+ * mid-chain edge therefore drops the downstream fragment from the active path
+ * (ticket 4.11) instead of keeping any undirected linked component.
+ *
  * Uses an adjacency list so the walk is O(V+E), not O(V·E) (ticket 4.6).
  */
 export function getReachableNodes(project) {
@@ -83,7 +88,10 @@ export function getReachableNodes(project) {
 /**
  * Children of a container that participate in the active path:
  * - Sole child → always included (even with no edges)
- * - Multiple children → only those linked by sibling edges (orphans excluded)
+ * - Multiple children → directed sibling chain from the spatial-first free-in
+ *   entry (no incoming sibling edge). Unlinked multi-children stay out (4.2).
+ *   After a mid-chain cut, only the upstream fragment from the free-in entry
+ *   remains; the downstream free-in fragment does not rejoin (4.11).
  *
  * @param {object} container
  * @param {Map<string, object>} nodeMap
@@ -95,17 +103,58 @@ function connectedChildrenOf(container, nodeMap, outAdj) {
   if (kids.length === 1) return kids;
 
   const kidSet = new Set(kids);
-  const linked = new Set();
+
+  // Sibling incoming set + whether any sibling edge exists
+  const hasIn = new Set();
+  let anySiblingEdge = false;
   for (const id of kids) {
     const targets = outAdj.get(id);
     if (!targets) continue;
     for (const t of targets) {
-      if (kidSet.has(t)) {
-        linked.add(id);
-        linked.add(t);
-      }
+      if (!kidSet.has(t)) continue;
+      anySiblingEdge = true;
+      hasIn.add(t);
     }
   }
+
+  // Multi-child with no sibling edges → all orphans (4.2)
+  if (!anySiblingEdge) return [];
+
+  // Free-in entries: no incoming edge from another sibling
+  const freeIn = kids.filter(id => !hasIn.has(id));
+  freeIn.sort((a, b) => {
+    const na = nodeMap.get(a);
+    const nb = nodeMap.get(b);
+    if (!na || !nb) return 0;
+    if (na.position.y !== nb.position.y) return na.position.y - nb.position.y;
+    return na.position.x - nb.position.x;
+  });
+
+  // Cycle among all kids (every sibling has an in) — keep edge-involved set
+  if (freeIn.length === 0) {
+    return kids.filter(id => {
+      if (hasIn.has(id)) return true;
+      const targets = outAdj.get(id);
+      return !!(targets && targets.some(t => kidSet.has(t)));
+    });
+  }
+
+  // Document-order chain entry: spatial-first free-in, then directed out-walk.
+  // Downstream free-ins created by a cut are not additional entries (4.11).
+  const primary = freeIn[0];
+  const linked = new Set([primary]);
+  const queue = [primary];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const targets = outAdj.get(cur);
+    if (!targets) continue;
+    for (const t of targets) {
+      if (!kidSet.has(t) || linked.has(t)) continue;
+      linked.add(t);
+      queue.push(t);
+    }
+  }
+
   return kids.filter(id => linked.has(id));
 }
 
