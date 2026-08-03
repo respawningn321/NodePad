@@ -32,27 +32,43 @@ export const DEFAULT_INDENT_SIZE = 2;
  *
  * Orphan children (no edges to other siblings) stay inactive and out of Code
  * View — except a sole child, which is treated as the container's content.
+ *
+ * Uses an adjacency list so the walk is O(V+E), not O(V·E) (ticket 4.6).
  */
 export function getReachableNodes(project) {
   const rootId = project.activeHeadId;
   if (!rootId) return new Set();
 
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
+  // Outgoing edges by source id
+  const out = new Map();
+  for (const edge of project.edges) {
+    let list = out.get(edge.source);
+    if (!list) {
+      list = [];
+      out.set(edge.source, list);
+    }
+    list.push(edge.target);
+  }
+
   const reachable = new Set([rootId]);
   const queue = [rootId];
 
   while (queue.length > 0) {
     const current = queue.shift();
-    for (const edge of project.edges) {
-      if (edge.source === current && !reachable.has(edge.target)) {
-        reachable.add(edge.target);
-        queue.push(edge.target);
+    const targets = out.get(current);
+    if (targets) {
+      for (const target of targets) {
+        if (!reachable.has(target)) {
+          reachable.add(target);
+          queue.push(target);
+        }
       }
     }
     // Connected children of a reachable container join the active path
     const node = nodeMap.get(current);
     if (node && node.isContainer && Array.isArray(node.children)) {
-      for (const cid of connectedChildrenOf(project, node, nodeMap)) {
+      for (const cid of connectedChildrenOf(node, nodeMap, out)) {
         if (!reachable.has(cid)) {
           reachable.add(cid);
           queue.push(cid);
@@ -68,18 +84,26 @@ export function getReachableNodes(project) {
  * Children of a container that participate in the active path:
  * - Sole child → always included (even with no edges)
  * - Multiple children → only those linked by sibling edges (orphans excluded)
+ *
+ * @param {object} container
+ * @param {Map<string, object>} nodeMap
+ * @param {Map<string, string[]>} outAdj outgoing adjacency (source → targets)
  */
-function connectedChildrenOf(project, container, nodeMap) {
+function connectedChildrenOf(container, nodeMap, outAdj) {
   const kids = (container.children || []).filter(id => nodeMap.has(id));
   if (kids.length === 0) return [];
   if (kids.length === 1) return kids;
 
   const kidSet = new Set(kids);
   const linked = new Set();
-  for (const edge of project.edges) {
-    if (kidSet.has(edge.source) && kidSet.has(edge.target)) {
-      linked.add(edge.source);
-      linked.add(edge.target);
+  for (const id of kids) {
+    const targets = outAdj.get(id);
+    if (!targets) continue;
+    for (const t of targets) {
+      if (kidSet.has(t)) {
+        linked.add(id);
+        linked.add(t);
+      }
     }
   }
   return kids.filter(id => linked.has(id));
@@ -430,9 +454,12 @@ export function buildAssemblyTree(project, orderedIds) {
  * - json (3.2)
  * - yaml (3.3)
  * - markdown (3.4)
+ *
+ * @param {object} project
+ * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
  */
-export function assemble(project) {
-  const reachable = getReachableNodes(project);
+export function assemble(project, opts = {}) {
+  const reachable = opts.reachable || getReachableNodes(project);
   if (reachable.size === 0) return '';
 
   const order = orderNodesForAssembly(project, reachable);

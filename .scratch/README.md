@@ -66,8 +66,8 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 22 | [issue-002.md](./hardening-polish/issue-002.md) | 4.2 | Deep nesting, type switch, orphans | **done** |
 | 23 | [issue-003.md](./hardening-polish/issue-003.md) | 4.3 | Save/load + v0 migration | **done** |
 | 24 | [issue-004.md](./hardening-polish/issue-004.md) | 4.4 | Validation indicators | **done** |
-| 25 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | open |
-| 26 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | open |
+| 25 | [issue-005.md](./hardening-polish/issue-005.md) | 4.5 | Visual polish node states | **done** |
+| 26 | [issue-006.md](./hardening-polish/issue-006.md) | 4.6 | Performance moderate graphs | **done** |
 | 27 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | open (**before v0.1 publish**) |
 | 28 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | open |
 | 29 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (Phase 4 timing) |

@@ -1,8 +1,7 @@
 ---
 title: "Performance with moderately large graphs"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.6"
 phase: 4
 depends_on:
@@ -34,9 +33,9 @@ Ensure performance remains **acceptable with moderately large graphs**:
 
 ## Acceptance criteria (from v0.1 AC §5)
 
-- [ ] Performance remains acceptable with moderately large graphs.
-- [ ] App remains responsive for pan, zoom, multi-select, and basic edits at the chosen scale.
-- [ ] No new heavy dependencies introduced for performance.
+- [x] Performance remains acceptable with moderately large graphs.
+- [x] App remains responsive for pan, zoom, multi-select, and basic edits at the chosen scale.
+- [x] No new heavy dependencies introduced for performance.
 
 ## Files expected to be touched
 
@@ -57,3 +56,16 @@ Ensure performance remains **acceptable with moderately large graphs**:
 ## Done when
 
 Manual stress with a moderately large graph feels acceptable, and any changes are justified in notes. With this ticket closed, **v0.1 Phase 4 is complete** pending full AC checklist review.
+
+## Completion notes
+
+Target: ~100–200 nodes/edges. Changes (no new deps):
+
+1. `getReachableNodes` adjacency-list BFS O(V+E) instead of O(V·E).
+2. `renderAll` computes reachability once and shares with nodes / edges / Code View.
+3. `renderAllNodes` parent-map nest depths + one-shot collapsed-hide set.
+4. Typing: Code View debounced 120ms; edge SVG rAF-coalesced (no full node rebuild).
+5. Notes: `.scratch/perf-notes.md`
+6. Verify: `node scripts/verify-assembly-4.6.mjs` — 150 nodes, reach avg ~0.02ms, assemble avg ~0.3ms.
+
+Note: tickets 4.7–4.10 remain open for later Phase 4 work; this ticket’s AC is met.

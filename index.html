@@ -102,14 +102,25 @@
       pointer-events: auto;
     }
 
-    /* Non-active Head: badge only, full opacity, no path glow (1.2b) */
+    /*
+     * Node visual state matrix (ticket 4.5 / Visual Design Spec §4)
+     *  A Active Head / Head-container — strong cyan glow + border, full opacity
+     *  B Non-active Head — badge, full opacity, no path glow
+     *  C Active normal node — cyan border + soft glow
+     *  D Inactive / non-reachable — reduced opacity, muted text (Heads never D)
+     *  E Normal container — complementary purple chrome (not active-path teal)
+     *  F Multi-select — Tokyo Night blue outline; must not steal cyan path glow
+     *  Edit mode — yellow outline (wins over selection ring)
+     */
+
+    /* Non-active Head: badge only, full opacity, no path glow (1.2b / §4B) */
     .node.head {
       border: 1px solid var(--border);
       box-shadow: none;
       opacity: 1;
     }
 
-    /* Active Head: strong cyan glow + border */
+    /* Active Head: strong cyan glow + border (§4A) */
     .node.head.active-head {
       border: 2px solid var(--cyan);
       box-shadow:
@@ -119,6 +130,7 @@
         0 0 48px rgba(125, 207, 255, 0.25);
     }
 
+    /* Active normal node — same cyan language as active Head (§4C) */
     .node.active:not(.head) {
       border-color: var(--cyan);
       box-shadow:
@@ -127,31 +139,67 @@
         0 0 20px rgba(125, 207, 255, 0.2);
     }
 
+    /* Edit mode — yellow ring (distinct from path cyan + selection blue) */
     .node.editing {
       outline: 2px solid var(--yellow);
-      outline-offset: 2px;
+      outline-offset: 3px;
     }
 
-    /* Dim only non-Head nodes off the active path */
+    /* Dim only non-Head nodes off the active path (§4D) */
     .node.inactive:not(.head) {
       opacity: 0.42;
       box-shadow: none;
-      border-color: var(--border);
+      border-color: var(--comment);
+    }
+    .node.inactive:not(.head) .node-title,
+    .node.inactive:not(.head) .node-body {
+      color: var(--fg-dim);
+    }
+    .node.inactive:not(.head) .node-header {
+      background: #252838;
     }
 
-    .node.head.inactive {
+    /* Heads never dim — even if mis-tagged inactive */
+    .node.head.inactive,
+    .node.head:not(.active-head) {
       opacity: 1;
     }
 
+    /*
+     * Multi-select (§4F): blue outline only — does NOT set box-shadow so
+     * active-path cyan glow remains the dominant canvas language.
+     */
     .node.selected {
-      outline: 2px solid var(--cyan);
-      outline-offset: 2px;
+      outline: 2px solid var(--blue);
+      outline-offset: 3px;
+    }
+    /* Slight lift so selection stays readable on dimmed off-path nodes */
+    .node.inactive.selected:not(.head) {
+      opacity: 0.58;
+    }
+    /* Re-assert path glow when selected (selection must not wipe cyan) */
+    .node.active.selected:not(.head) {
+      border-color: var(--cyan);
       box-shadow:
-        0 0 0 1px rgba(125, 207, 255, 0.35),
-        0 0 12px rgba(125, 207, 255, 0.2);
+        0 0 0 1px rgba(125, 207, 255, 0.5),
+        0 0 10px rgba(125, 207, 255, 0.45),
+        0 0 20px rgba(125, 207, 255, 0.2);
+    }
+    .node.head.active-head.selected {
+      border: 2px solid var(--cyan);
+      box-shadow:
+        0 0 0 1px var(--cyan),
+        0 0 14px var(--cyan),
+        0 0 28px rgba(125, 207, 255, 0.55),
+        0 0 48px rgba(125, 207, 255, 0.25);
+    }
+    /* Editing yellow wins over selection blue */
+    .node.editing.selected {
+      outline: 2px solid var(--yellow);
+      outline-offset: 3px;
     }
 
-    /* Normal containers — complementary muted purple (not active-path cyan) */
+    /* Normal containers — complementary muted purple (not active-path cyan) §4E */
     .node.normal-container {
       background: #2a2740;
       border-color: #5a5278;
@@ -164,8 +212,16 @@
         0 0 10px rgba(125, 207, 255, 0.35),
         inset 0 0 0 1px rgba(187, 154, 247, 0.1);
     }
+    .node.normal-container.active.selected {
+      border-color: var(--cyan);
+      box-shadow:
+        0 0 0 1px rgba(125, 207, 255, 0.45),
+        0 0 10px rgba(125, 207, 255, 0.35),
+        inset 0 0 0 1px rgba(187, 154, 247, 0.1);
+    }
+    /* Selection stays blue on containers too (path cyan + container purple identity remain) */
     .node.normal-container.selected {
-      outline-color: var(--purple);
+      outline-color: var(--blue);
     }
 
     /*
@@ -206,6 +262,21 @@
     }
     .node.container-expanded.head-container {
       background: transparent;
+    }
+    /* Expanded frame still carries active-path cyan when on path */
+    .node.container-expanded.active {
+      border-color: var(--cyan);
+      box-shadow:
+        0 0 0 1px rgba(125, 207, 255, 0.4),
+        0 0 12px rgba(125, 207, 255, 0.28),
+        inset 0 0 0 1px rgba(187, 154, 247, 0.12);
+    }
+    .node.container-expanded.head-container.active-head {
+      border-color: var(--cyan);
+      box-shadow:
+        0 0 0 1px var(--cyan),
+        0 0 14px var(--cyan),
+        0 0 28px rgba(125, 207, 255, 0.45);
     }
     .node.container-expanded .node-header {
       flex-shrink: 0;
@@ -310,11 +381,6 @@
     }
     .head-badge.file-head-badge {
       letter-spacing: 0.06em;
-      color: var(--purple);
-      text-shadow: 0 0 10px rgba(187, 154, 247, 0.75);
-    }
-    .node.head-container.container-collapsed .head-badge.file-head-badge {
-      color: var(--purple);
     }
 
     .node-header {
@@ -337,12 +403,23 @@
       cursor: default;
     }
 
+    /* Default Head badge (non-active): cyan so other files stay findable */
     .head-badge {
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.08em;
       color: var(--cyan);
       text-shadow: 0 0 10px rgba(125, 207, 255, 0.85);
+    }
+    /* Active Head / File Head: bold white label on darker header (VDS §4A) */
+    .node.head.active-head .head-badge {
+      color: #ffffff;
+      text-shadow: 0 0 12px rgba(125, 207, 255, 0.55);
+    }
+    /* Non-active File Head keeps purple so container-heads stay identifiable */
+    .node.head:not(.active-head) .head-badge.file-head-badge {
+      color: var(--purple);
+      text-shadow: 0 0 10px rgba(187, 154, 247, 0.75);
     }
 
     .node-settings-btn {

@@ -33,14 +33,18 @@ export function initConnectionLayer(wrapperEl, edgeClickCb) {
   onEdgeClick = edgeClickCb || null;
 }
 
-/** Render all edges */
-export function renderEdges(project) {
+/**
+ * Render all edges.
+ * @param {object} project
+ * @param {Set<string>} [reachable] optional precomputed set (ticket 4.6)
+ */
+export function renderEdges(project, reachable = null) {
   if (!svgEl) return;
   const prevHover = hoverEdgeId;
   clearHoverState();
   svgEl.innerHTML = '';
 
-  const reachable = getReachableNodes(project);
+  if (!reachable) reachable = getReachableNodes(project);
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
 
   for (const edge of project.edges) {

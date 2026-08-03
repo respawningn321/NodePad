@@ -14,6 +14,7 @@ import {
   supportsInPlaceSave
 } from './model/fileStore.js';
 import { isHeadNode } from './model/node.js';
+import { getReachableNodes } from './model/assembler.js';
 import {
   getState,
   getSelected,
@@ -84,15 +85,59 @@ import {
 } from './interaction/pointer.js';
 import { initKeyboard } from './interaction/keyboard.js';
 
+// ── Render scheduling (ticket 4.6) ─────────────────────
+/** Debounce Code View assembly while typing (~keystroke thrash). */
+const CODE_VIEW_DEBOUNCE_MS = 120;
+let codeViewTimer = null;
+/** Coalesce edge SVG rebuilds to one per animation frame during light updates. */
+let edgesRaf = null;
+
+function scheduleCodeViewUpdate() {
+  if (codeViewTimer) clearTimeout(codeViewTimer);
+  codeViewTimer = setTimeout(() => {
+    codeViewTimer = null;
+    updateCodeView(getState());
+  }, CODE_VIEW_DEBOUNCE_MS);
+}
+
+function flushCodeViewUpdate(project, reachable) {
+  if (codeViewTimer) {
+    clearTimeout(codeViewTimer);
+    codeViewTimer = null;
+  }
+  updateCodeView(project, reachable ? { reachable } : {});
+}
+
+function scheduleEdgesRender() {
+  if (edgesRaf != null) return;
+  edgesRaf = requestAnimationFrame(() => {
+    edgesRaf = null;
+    renderEdges(getState());
+  });
+}
+
 // ── Render ─────────────────────────────────────────────
 function renderAll() {
   const project = getState();
   const vp = getViewport();
   project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
 
-  renderAllNodes(project, getSelectedIds(), getEditing(), getEditingField());
-  renderEdges(project);
-  updateCodeView(project);
+  // One reachability pass shared by nodes, edges, and Code View (4.6)
+  const reachable = getReachableNodes(project);
+  renderAllNodes(
+    project,
+    getSelectedIds(),
+    getEditing(),
+    getEditingField(),
+    reachable
+  );
+  // Cancel pending light edge frame; full render wins
+  if (edgesRaf != null) {
+    cancelAnimationFrame(edgesRaf);
+    edgesRaf = null;
+  }
+  renderEdges(project, reachable);
+  flushCodeViewUpdate(project, reachable);
   window._selectedNode = getSelected();
 }
 
@@ -119,10 +164,13 @@ function reportChainResult(result) {
   }
 }
 
+/**
+ * Light update after in-place content edits (no full node DOM rebuild).
+ * Edges: rAF-coalesced. Code View: debounced while typing.
+ */
 function renderLight() {
-  const project = getState();
-  renderEdges(project);
-  updateCodeView(project);
+  scheduleEdgesRender();
+  scheduleCodeViewUpdate();
 }
 
 function handleToggleCollapse(nodeId) {
@@ -234,7 +282,8 @@ async function init() {
     onToggleCollapse: handleToggleCollapse,
     onTitleChange(nodeId, value) {
       updateNodeField(nodeId, 'title', value);
-      updateCodeView(getState());
+      // Debounce assembly — title edits are keystroke-heavy (4.6)
+      scheduleCodeViewUpdate();
     },
     onContentChange(nodeId, value) {
       updateNodeField(nodeId, 'content', value);
@@ -243,6 +292,7 @@ async function init() {
       if (node && nodeEl && !node.collapsed) {
         node.height = nodeEl.offsetHeight;
       }
+      // Edges rAF + Code View debounced (no full node rebuild)
       renderLight();
     },
     // Selection / multi-select is owned by pointer.js (Ctrl+click, marquee, etc.)

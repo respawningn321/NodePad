@@ -207,8 +207,12 @@ export function isCodeViewOpen() {
   return open;
 }
 
-/** Update the Code View content + tabs from project */
-export function updateCodeView(project) {
+/**
+ * Update the Code View content + tabs from project.
+ * @param {object} project
+ * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
+ */
+export function updateCodeView(project, opts = {}) {
   if (!codeEl) return;
   if (titleCheckbox) titleCheckbox.checked = !!project.showTitlesInCodeView;
   if (!open && !project.codeViewOpen) return;
@@ -216,7 +220,7 @@ export function updateCodeView(project) {
 
   renderTabs(project);
 
-  const code = assemble(project);
+  const code = assemble(project, opts.reachable ? { reachable: opts.reachable } : {});
   codeEl.textContent =
     code ||
     '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';

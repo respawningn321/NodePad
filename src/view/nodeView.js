@@ -78,15 +78,64 @@ function cb(name, ...args) {
   if (typeof callbacks[name] === 'function') callbacks[name](...args);
 }
 
+/**
+ * Pure class matrix for node visual states (ticket 4.5 / Visual Design Spec §4).
+ * Base class `node` is applied separately. Order is stable for tests.
+ *
+ * @param {object} project
+ * @param {object} node
+ * @param {string|string[]|Set|null} selectedIds
+ * @param {Set<string>} reachable from getReachableNodes
+ * @param {string|null} [editingId]
+ * @returns {string[]}
+ */
+export function getNodeVisualClasses(
+  project,
+  node,
+  selectedIds,
+  reachable,
+  editingId = null
+) {
+  ensureHierarchyFields(node);
+  const classes = [];
+  const head = isHeadNode(project, node);
+  const isActiveHead = project.activeHeadId === node.id;
+  const isContainer = !!node.isContainer;
+  const onActivePath = reachable.has(node.id);
+  const isCollapsed = !!node.collapsed;
+  const hasChildren =
+    isContainer && Array.isArray(node.children) && node.children.length > 0;
+
+  if (head) classes.push('head');
+  if (isActiveHead) classes.push('active-head');
+  if (isContainer) classes.push('container-node');
+  if (isContainer && !head) classes.push('normal-container');
+  if (isContainer && head) classes.push('head-container');
+
+  // Active path from activeHeadId only (4.2). Non-active Heads never dim.
+  if (onActivePath) classes.push('active');
+  else if (isNodeInactiveStyle(node, reachable)) classes.push('inactive');
+
+  if (isIdSelected(selectedIds, node.id)) classes.push('selected');
+  if (editingId === node.id) classes.push('editing');
+
+  if (isCollapsed) {
+    if (head) classes.push('head-collapsed');
+    if (isContainer) classes.push('container-collapsed');
+  } else if (isContainer) {
+    classes.push('container-expanded');
+    if (hasChildren) classes.push('has-children');
+  }
+
+  return classes;
+}
+
 /** Build DOM for a single node. selectedIds: string | string[] | Set | null */
 export function createNodeElement(project, node, selectedIds, reachable, editingId) {
   ensureHierarchyFields(node);
   const head = isHeadNode(project, node);
   const isActiveHead = project.activeHeadId === node.id;
   const isContainer = !!node.isContainer;
-  // Active path highlighting follows reachability from activeHeadId only
-  const onActivePath = reachable.has(node.id);
-  const isSelected = isIdSelected(selectedIds, node.id);
   const isEditing = editingId === node.id;
   const isCollapsed = node.collapsed;
 
@@ -96,18 +145,15 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   const nodeEl = document.createElement('div');
   nodeEl.className = 'node';
-  if (head) nodeEl.classList.add('head');
-  if (isActiveHead) nodeEl.classList.add('active-head');
-  if (isContainer) nodeEl.classList.add('container-node');
-  if (isContainer && !head) nodeEl.classList.add('normal-container');
-  if (isContainer && head) nodeEl.classList.add('head-container');
-  // Active path highlighting from activeHeadId only (ticket 4.2).
-  // Non-active Heads stay full opacity (findable) — never dimmed as "inactive".
-  // Orphans / off-path non-Heads get .inactive (CSS opacity dim).
-  if (onActivePath) nodeEl.classList.add('active');
-  else if (isNodeInactiveStyle(node, reachable)) nodeEl.classList.add('inactive');
-  if (isSelected) nodeEl.classList.add('selected');
-  if (isEditing) nodeEl.classList.add('editing');
+  for (const cls of getNodeVisualClasses(
+    project,
+    node,
+    selectedIds,
+    reachable,
+    editingId
+  )) {
+    nodeEl.classList.add(cls);
+  }
 
   nodeEl.style.left = node.position.x + 'px';
   nodeEl.style.top = node.position.y + 'px';
@@ -118,13 +164,9 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     const ch = getCollapsedHeight(head);
     nodeEl.style.height = ch + 'px';
     nodeEl.style.overflow = 'hidden';
-    if (head) nodeEl.classList.add('head-collapsed');
-    if (isContainer) nodeEl.classList.add('container-collapsed');
   } else if (isContainer) {
     // Expanded container: fixed frame with content band + transparent children well
     nodeEl.style.height = (node.height || 200) + 'px';
-    nodeEl.classList.add('container-expanded');
-    if (hasChildren) nodeEl.classList.add('has-children');
   }
 
   // ── Header ──
@@ -854,8 +896,21 @@ function applyEditable(el, isEditing, onInput) {
   }
 }
 
-/** Full re-render of all nodes. editingField: 'title' | 'body' */
-export function renderAllNodes(project, selectedIds, editingId = null, editingField = 'body') {
+/**
+ * Full re-render of all nodes. editingField: 'title' | 'body'
+ * @param {object} project
+ * @param {string|string[]|Set|null} selectedIds
+ * @param {string|null} [editingId]
+ * @param {string} [editingField]
+ * @param {Set<string>|null} [reachable] optional precomputed set (ticket 4.6)
+ */
+export function renderAllNodes(
+  project,
+  selectedIds,
+  editingId = null,
+  editingField = 'body',
+  reachable = null
+) {
   if (!wrapperEl) wrapperEl = document.querySelector('.canvas-wrapper');
   if (!wrapperEl) return;
 
@@ -879,7 +934,7 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
 
   wrapperEl.querySelectorAll('.node-wrapper').forEach(el => el.remove());
 
-  const reachable = getReachableNodes(project);
+  if (!reachable) reachable = getReachableNodes(project);
 
   let hint = wrapperEl.parentElement?.querySelector('.canvas-empty-hint');
   if (project.nodes.length === 0) {
@@ -895,9 +950,11 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
     hint.style.display = 'none';
   }
 
-  // Draw deeper nesting later (on top). Containers under free nodes of same
-  // depth still paint first so children sit above the frame.
+  // Parent map + nest depths once (avoid O(n²) find walks) — ticket 4.6
+  const nodeById = new Map(project.nodes.map(n => [n.id, n]));
+  const depthCache = new Map();
   function nestDepth(node) {
+    if (depthCache.has(node.id)) return depthCache.get(node.id);
     let d = 0;
     let cur = node;
     const guard = new Set();
@@ -905,10 +962,20 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
       if (guard.has(cur.id)) break;
       guard.add(cur.id);
       d += 1;
-      cur = project.nodes.find(n => n.id === cur.parentId);
+      cur = nodeById.get(cur.parentId);
     }
+    depthCache.set(node.id, d);
     return d;
   }
+
+  // Precompute collapsed-ancestor hide set once per render
+  const hiddenIds = new Set();
+  for (const node of project.nodes) {
+    if (isHiddenByCollapse(project, node.id)) hiddenIds.add(node.id);
+  }
+
+  // Draw deeper nesting later (on top). Containers under free nodes of same
+  // depth still paint first so children sit above the frame.
   const sorted = [...project.nodes].sort((a, b) => {
     const da = nestDepth(a);
     const db = nestDepth(b);
@@ -920,13 +987,13 @@ export function renderAllNodes(project, selectedIds, editingId = null, editingFi
 
   for (const node of sorted) {
     // Hide children while any ancestor container is collapsed
-    if (isHiddenByCollapse(project, node.id)) continue;
+    if (hiddenIds.has(node.id)) continue;
     const el = createNodeElement(project, node, selectedIds, reachable, editingId);
     if (el) wrapperEl.appendChild(el);
   }
 
   for (const node of project.nodes) {
-    if (isHiddenByCollapse(project, node.id)) continue;
+    if (hiddenIds.has(node.id)) continue;
     const head = isHeadNode(project, node);
     if (node.collapsed) {
       node.height = getCollapsedHeight(head);

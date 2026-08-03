@@ -1,8 +1,7 @@
 ---
 title: "Visual polish: Head vs container vs normal states"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.5"
 phase: 4
 depends_on:
@@ -35,12 +34,12 @@ Complete the **visual polish pass** so all node states are clearly distinguishab
 
 ## Acceptance criteria (from v0.1 AC §5 + Visual Design Spec)
 
-- [ ] Visual polish pass completed on Head vs container vs normal node states.
-- [ ] Active path remains the dominant canvas language (cyan).
-- [ ] Non-active Heads remain findable (full opacity + Head tag).
-- [ ] Containers remain distinct from active-path teal.
-- [ ] Multi-select highlight does not fight active-path cyan.
-- [ ] Collapsed File Head label remains correct (from 2.2).
+- [x] Visual polish pass completed on Head vs container vs normal node states.
+- [x] Active path remains the dominant canvas language (cyan).
+- [x] Non-active Heads remain findable (full opacity + Head tag).
+- [x] Containers remain distinct from active-path teal.
+- [x] Multi-select highlight does not fight active-path cyan.
+- [x] Collapsed File Head label remains correct (from 2.2).
 
 ## Files expected to be touched
 
@@ -59,3 +58,13 @@ Complete the **visual polish pass** so all node states are clearly distinguishab
 ## Done when
 
 A side-by-side canvas with mixed Heads, containers, active path, inactive nodes, and multi-select matches Visual Design Spec v0.1.
+
+## Completion notes
+
+- Extracted pure `getNodeVisualClasses` class matrix (ticket 4.5 / VDS §4).
+- Multi-select uses Tokyo Night **blue** outline only — no longer overwrites active-path cyan `box-shadow`.
+- Compound states re-assert path glow when `.selected` + `.active` / `.active-head`.
+- Active Head badge: bold white; non-active Head badge: cyan; File Head: purple.
+- Inactive non-Heads: muted border/text; Heads never dim.
+- Expanded containers keep cyan frame when on path.
+- Verify: `node scripts/verify-assembly-4.5.mjs`
