@@ -463,10 +463,12 @@ export function doUnparentIfOutsideInGesture(childIds, dropPoint = null) {
 
 /**
  * Live-resize a node (no undo per frame; beginGesture at resize start).
+ * Containers: marks `manualSize` so auto-fit becomes grow-only (ticket 4.8).
  */
 export function doResizeNode(nodeId, width, height) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return false;
+  ensureHierarchyFields(node);
   const minW = node.isContainer ? CONTAINER_MIN_W : 160;
   const minH = node.isContainer
     ? getContentBandHeight(node, !!node.isHead) +
@@ -477,8 +479,10 @@ export function doResizeNode(nodeId, width, height) {
   if (!node.collapsed) {
     node.height = Math.max(minH, Math.round(height));
   }
-  // Manual size — stop auto-shrinking content height tracking fights
   if (node.isContainer) {
+    // User used the resize handle — lock out auto-shrink until Reset size
+    node.manualSize = true;
+    // Grow-only fit if children overflow the new frame
     fitContainerAndAncestors(project, nodeId);
   } else if (node.parentId) {
     fitContainerAndAncestors(project, node.parentId);
@@ -494,13 +498,16 @@ export function commitResizeNode(nodeId, width, height) {
 
 /**
  * Reset node/container to default size (right-click).
- * Containers get a sensible default frame; free nodes get 320×160.
+ * Containers: clear manualSize and full auto-fit to children (ticket 4.8).
+ * Free nodes get 320×160.
  */
 export function doResetNodeSize(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return false;
   pushUndo();
+  ensureHierarchyFields(node);
   if (node.isContainer) {
+    node.manualSize = false;
     node.width = CONTAINER_MIN_W;
     if (!node.collapsed) {
       node.height = CONTAINER_MIN_H;

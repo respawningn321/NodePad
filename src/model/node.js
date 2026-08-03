@@ -81,6 +81,7 @@ export function createNode(project, x, y, title = '', content = '') {
     parentId: null,
     children: [],
     applyIndentation: true,
+    manualSize: false,
     expandPushes: null,
     settings: {}
   };

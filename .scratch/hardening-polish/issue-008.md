@@ -1,8 +1,7 @@
 ---
 title: "Container auto-resize unless user resized with handle"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.8"
 phase: 4
 depends_on:
@@ -32,12 +31,20 @@ Make container sizing policy explicit and correct:
 
 ## Acceptance criteria
 
-- [ ] New containers and containers the user has never resized continue to auto-resize when children are added, moved, or removed.
-- [ ] After the user resizes a container with the corner handle, subsequent auto-fit passes do not shrink the container back to a tight fit against the user’s intent (manual size is respected).
-- [ ] Children that would overflow a manually sized container still cause growth (or clear overflow handling) so content is not clipped without feedback — preferred: grow-only while manual.
-- [ ] **Reset size** returns the container to auto-resize mode and re-fits to children.
-- [ ] Manual vs auto state survives save/load on the project object.
-- [ ] Head-containers follow the same policy as normal containers.
+- [x] New containers and containers the user has never resized continue to auto-resize when children are added, moved, or removed.
+- [x] After the user resizes a container with the corner handle, subsequent auto-fit passes do not shrink the container back to a tight fit against the user’s intent (manual size is respected).
+- [x] Children that would overflow a manually sized container still cause growth (or clear overflow handling) so content is not clipped without feedback — preferred: grow-only while manual.
+- [x] **Reset size** returns the container to auto-resize mode and re-fits to children.
+- [x] Manual vs auto state survives save/load on the project object.
+- [x] Head-containers follow the same policy as normal containers.
+
+## Completion notes
+
+**Sizing policy (4.8):**
+- Default `manualSize: false` → full auto-fit (grow *and* shrink to children; empty → min frame).
+- Resize-handle gesture sets `manualSize: true` → grow-only (never shrink below user size; still expand on overflow).
+- **Reset size** clears `manualSize` and re-runs full auto-fit.
+- Persisted on the project node via normalize/serialize.
 
 ## Implementation notes (context for agents)
 

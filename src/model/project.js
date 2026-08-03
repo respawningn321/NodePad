@@ -49,6 +49,7 @@ const NODE_KNOWN_KEYS = new Set([
   'parentId',
   'children',
   'applyIndentation',
+  'manualSize',
   'contentBandHeight',
   'expandPushes',
   'settings'
@@ -282,6 +283,8 @@ function normalizeNode(n) {
     parentId: n.parentId ?? null,
     children: Array.isArray(n.children) ? n.children.slice() : [],
     applyIndentation: n.applyIndentation !== false,
+    // Ticket 4.8: true after user resize-handle; auto-fit shrinks only when false
+    manualSize: n.manualSize === true,
     contentBandHeight:
       typeof n.contentBandHeight === 'number' ? n.contentBandHeight : null,
     // Layout bookkeeping for expand/collapse gap restore
@@ -378,6 +381,7 @@ export function serializeProject(project) {
         parentId: n.parentId ?? null,
         children: Array.isArray(n.children) ? n.children : [],
         applyIndentation: n.applyIndentation !== false,
+        manualSize: n.manualSize === true,
         contentBandHeight: n.contentBandHeight || null,
         expandPushes: n.expandPushes || null,
         settings:

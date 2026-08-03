@@ -188,6 +188,8 @@ export function ensureHierarchyFields(node) {
   if (node.parentId === undefined) node.parentId = null;
   if (!Array.isArray(node.children)) node.children = [];
   if (node.applyIndentation == null) node.applyIndentation = true;
+  // Ticket 4.8: auto-fit by default; true only after user resize-handle drag
+  if (node.manualSize == null) node.manualSize = false;
   return node;
 }
 
@@ -547,9 +549,14 @@ function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descenda
 }
 
 /**
- * Expand container size to encompass children while keeping the container's
- * top-left anchor fixed. Children that overlap the content band are pushed
- * into the children well first — the container does not chase the first child.
+ * Size container around children (top-left fixed).
+ *
+ * Ticket 4.8 policy:
+ * - **Auto** (`manualSize` false, default): tight fit — grow *and* shrink to
+ *   children (empty → minimum frame).
+ * - **Manual** (`manualSize` true, set by resize handle): grow-only — never
+ *   shrink below the user-chosen size; still expand if children would overflow.
+ * - **Reset size** clears `manualSize` and re-enables full auto-fit.
  */
 export function fitContainerToChildren(project, containerId) {
   const container = getNode(project, containerId);
@@ -559,18 +566,23 @@ export function fitContainerToChildren(project, containerId) {
 
   const isHead = !!container.isHead;
   const contentBand = getContentBandHeight(container, isHead);
+  const minFrameH = contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H;
   const childrenTop = getChildrenContentTop(container, isHead);
   const wellLeft = container.position.x + CONTAINER_PAD;
+  const manual = !!container.manualSize;
 
   const childIds = container.children.filter(id => getNode(project, id));
 
   if (childIds.length === 0) {
-    // Respect manual resize when empty; only enforce minimums
-    container.width = Math.max(container.width || CONTAINER_MIN_W, CONTAINER_MIN_W);
-    container.height = Math.max(
-      container.height || CONTAINER_MIN_H,
-      contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H
-    );
+    if (manual) {
+      // Keep user frame; only enforce absolute minimums
+      container.width = Math.max(container.width || CONTAINER_MIN_W, CONTAINER_MIN_W);
+      container.height = Math.max(container.height || CONTAINER_MIN_H, minFrameH);
+    } else {
+      // Full auto: collapse empty container to minimum chrome
+      container.width = CONTAINER_MIN_W;
+      container.height = minFrameH;
+    }
     return;
   }
 
@@ -595,15 +607,9 @@ export function fitContainerToChildren(project, containerId) {
     }
   }
 
-  // Expand width/height from the fixed top-left — never move container.position.
-  // Do not shrink below a user-resized size when children still fit.
-  let maxR = container.position.x + (container.width || CONTAINER_MIN_W);
-  let maxB =
-    container.position.y +
-    Math.max(
-      container.height || CONTAINER_MIN_H,
-      contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H
-    );
+  // Tight bounds from children only (top-left fixed — never move container.position)
+  let maxR = container.position.x + CONTAINER_MIN_W;
+  let maxB = container.position.y + minFrameH;
 
   for (const cid of childIds) {
     const child = getNode(project, cid);
@@ -614,11 +620,18 @@ export function fitContainerToChildren(project, containerId) {
     maxB = Math.max(maxB, child.position.y + h + CONTAINER_PAD);
   }
 
-  container.width = Math.max(CONTAINER_MIN_W, maxR - container.position.x);
-  container.height = Math.max(
-    contentBand + CONTAINER_WELL_LABEL_H + CONTAINER_WELL_MIN_H,
-    maxB - container.position.y
-  );
+  const neededW = Math.max(CONTAINER_MIN_W, maxR - container.position.x);
+  const neededH = Math.max(minFrameH, maxB - container.position.y);
+
+  if (manual) {
+    // Grow-only: respect user size as floor, expand if children overflow
+    container.width = Math.max(container.width || CONTAINER_MIN_W, neededW);
+    container.height = Math.max(container.height || CONTAINER_MIN_H, neededH);
+  } else {
+    // Full auto: hug children (shrink or grow)
+    container.width = neededW;
+    container.height = neededH;
+  }
 }
 
 /** Fit this container then walk up ancestors. */
@@ -777,6 +790,7 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     parentId: null,
     children: [],
     applyIndentation: true,
+    manualSize: false,
     contentBandHeight: CONTAINER_CONTENT_MIN_H,
     expandPushes: null,
     settings: {}
