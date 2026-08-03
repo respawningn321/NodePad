@@ -71,7 +71,7 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 27 | [issue-007.md](./hardening-polish/issue-007.md) | 4.7 | Multi-select Shift-drag unparent | **done** |
 | 28 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | **done** |
 | 29 | [issue-011.md](./hardening-polish/issue-011.md) | 4.11 | Container-chain disconnect drops active path | **done** |
-| 30 | [issue-012.md](./hardening-polish/issue-012.md) | 4.12 | Restore insert node onto connection by drag | open (**before rebrand**) |
+| 30 | [issue-012.md](./hardening-polish/issue-012.md) | 4.12 | Restore insert node onto connection by drag | **done** |
 | 31 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (blocked by **4.11**, **4.12**) |
 | 32 | [issue-010.md](./hardening-polish/issue-010.md) | 4.10 | GitHub README + project definition pack | open (**LAST** — blocked by all other tickets) |
 

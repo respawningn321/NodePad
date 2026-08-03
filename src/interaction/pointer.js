@@ -42,7 +42,7 @@ import {
   createTempLine,
   removeTempLine,
   renderEdges,
-  findEdgeNearPoint,
+  findEdgeNearNode,
   setInsertTargetEdge,
   clearInsertTargetHighlight
 } from '../view/connectionLayer.js';
@@ -471,9 +471,16 @@ function onMouseMove(e) {
     doMoveNodes(positions);
     onRenderEdges();
 
-    // Single-node drag: highlight connection line under cursor for insert
-    if (currentDragIds.length === 1) {
-      updateInsertHover(canvasPos.x, canvasPos.y, currentDragIds[0]);
+    // Single intentional free node: highlight insertable edge under node body
+    // (not only cursor — title-bar grab sits far from the curve; ticket 4.12)
+    const intentIds =
+      getSelectedIds().length > 0
+        ? getSelectedIds()
+        : dragAnchorId
+          ? [dragAnchorId]
+          : [];
+    if (intentIds.length === 1 && dragAnchorId) {
+      updateInsertHover(canvasPos.x, canvasPos.y, intentIds[0]);
     } else {
       clearInsertTargetHighlight();
     }
@@ -599,18 +606,34 @@ function onMouseUp(e) {
           !proj.edges.some(e => e.source === draggedId || e.target === draggedId);
 
         // 1) Drop onto a connection → insert into chain (works for sibling edges too)
-        if (freeForInsert) {
-          const edgeId = findEdgeNearPoint(proj, canvasPos.x, canvasPos.y, 22);
+        // Hit-test the dragged node body (center / vertical band), not only the
+        // pointer — otherwise a normal title-bar grab never reaches the curve.
+        {
+          const edgeId = findEdgeNearNode(
+            proj,
+            dragged,
+            { x: canvasPos.x, y: canvasPos.y },
+            36
+          );
           if (edgeId) {
-            if (!hadGesture) beginGesture();
-            const result = doInsertNodeOnEdge(draggedId, edgeId, {
-              withUndo: false
-            });
-            if (result.ok) {
-              showToast('Inserted into connection');
-              didStructural = true;
-            } else if (result.reason) {
-              showToast(result.reason);
+            if (!freeForInsert) {
+              // Clear reason when over an edge but node is not free (do not sever)
+              if (dragged && isHeadNode(proj, dragged)) {
+                showToast('Head cannot be inserted mid-chain');
+              } else {
+                showToast('Node already has a connection');
+              }
+            } else {
+              if (!hadGesture) beginGesture();
+              const result = doInsertNodeOnEdge(draggedId, edgeId, {
+                withUndo: false
+              });
+              if (result.ok) {
+                showToast('Inserted into connection');
+                didStructural = true;
+              } else if (result.reason) {
+                showToast(result.reason);
+              }
             }
           }
         }
@@ -676,11 +699,33 @@ function onMouseUp(e) {
 }
 
 /**
- * Highlight an edge under the pointer if the dragged node can be inserted on it.
+ * Highlight an edge under the dragged node if it can be inserted on that edge.
+ * Uses node body samples + pointer (ticket 4.12).
  */
 function updateInsertHover(canvasX, canvasY, nodeId) {
   const project = getState();
-  const edgeId = findEdgeNearPoint(project, canvasX, canvasY, 22);
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  if (isHeadNode(project, node)) {
+    clearInsertTargetHighlight();
+    return;
+  }
+  const hasIn = project.edges.some(e => e.target === nodeId);
+  const hasOut = project.edges.some(e => e.source === nodeId);
+  if (hasIn || hasOut) {
+    clearInsertTargetHighlight();
+    return;
+  }
+
+  const edgeId = findEdgeNearNode(
+    project,
+    node,
+    { x: canvasX, y: canvasY },
+    36
+  );
   if (!edgeId) {
     clearInsertTargetHighlight();
     return;
@@ -690,19 +735,8 @@ function updateInsertHover(canvasX, canvasY, nodeId) {
     clearInsertTargetHighlight();
     return;
   }
-  // Don't highlight if node is already an endpoint or not insertable
+  // Don't highlight if node is already an endpoint
   if (edge.source === nodeId || edge.target === nodeId) {
-    clearInsertTargetHighlight();
-    return;
-  }
-  const node = project.nodes.find(n => n.id === nodeId);
-  if (node && isHeadNode(project, node)) {
-    clearInsertTargetHighlight();
-    return;
-  }
-  const hasIn = project.edges.some(e => e.target === nodeId);
-  const hasOut = project.edges.some(e => e.source === nodeId);
-  if (hasIn || hasOut) {
     clearInsertTargetHighlight();
     return;
   }

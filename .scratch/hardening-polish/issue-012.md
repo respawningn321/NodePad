@@ -1,8 +1,7 @@
 ---
 title: "Restore insert node onto connection by drag"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.12"
 phase: 4
 depends_on: []
@@ -33,14 +32,14 @@ Restore **drag a free node onto an existing connection and drop** so the chain b
 
 ## Acceptance criteria
 
-- [ ] Drag free node onto a connection mid-segment → drop **inserts** the node: A→B becomes A→node→B.
-- [ ] Original A→B edge is gone; both new edges exist and respect max-one-incoming / no-cycle rules.
-- [ ] Edge highlight for insert target appears while hovering a valid edge during the drag (when insert is possible).
-- [ ] Scissor / click disconnect still **only severs** the edge (no accidental insert).
-- [ ] Drop that fails validation does not leave a half-broken graph (no orphaned single edge delete as the sole outcome of a failed insert).
-- [ ] Insert works at least for: two normal nodes on the active path; two siblings inside a container.
-- [ ] Toast or equivalent feedback on success (“Inserted into connection” or equivalent); failure reason when refused.
-- [ ] Undo restores pre-insert edges and positions when the insert was committed as an undoable gesture.
+- [x] Drag free node onto a connection mid-segment → drop **inserts** the node: A→B becomes A→node→B.
+- [x] Original A→B edge is gone; both new edges exist and respect max-one-incoming / no-cycle rules.
+- [x] Edge highlight for insert target appears while hovering a valid edge during the drag (when insert is possible).
+- [x] Scissor / click disconnect still **only severs** the edge (no accidental insert).
+- [x] Drop that fails validation does not leave a half-broken graph (no orphaned single edge delete as the sole outcome of a failed insert).
+- [x] Insert works at least for: two normal nodes on the active path; two siblings inside a container.
+- [x] Toast or equivalent feedback on success (“Inserted into connection” or equivalent); failure reason when refused.
+- [x] Undo restores pre-insert edges and positions when the insert was committed as an undoable gesture.
 
 ## Do not
 
@@ -52,6 +51,14 @@ Restore **drag a free node onto an existing connection and drop** so the chain b
 ## Done when
 
 A user can put a free node between two connected nodes by dropping onto the edge, and can still sever connections without insert.
+
+## Completion notes
+
+- **Hit-test bug:** Insert used only the **cursor** within ~22px of the cubic. Grabbing a node by the title bar leaves the pointer far from the mid-segment while the **body** covers the edge — insert never fired. Fixed via `findEdgeNearNode` / `insertHitSamplesForNode` (body band + cursor, larger threshold).
+- **Nest bug:** `doInsertNodeOnEdge` treated any container source as nest parent (`src.isContainer → src.id`), so inserting on external container→container reparented into the source and **rewired** the new edges. Nest only for true siblings (shared `parentId`) or parent→child edges.
+- **Highlight:** `renderEdges` rebuilds SVG every drag frame; re-apply `edge-insert-target` after rebuild.
+- Scissor / `doDeleteEdge` unchanged (sever only). Failed insert leaves edges intact. Toast + gesture undo unchanged.
+- Verify: `node scripts/verify-assembly-4.12.mjs`
 
 ## Comments
 

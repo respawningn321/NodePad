@@ -20,6 +20,8 @@ let onEdgeClick = null;
 let hoverEdgeId = null;
 let disconnectIconEl = null;
 let hoverPathEl = null;
+/** Edge id highlighted as insert drop target while dragging a free node */
+let insertTargetEdgeId = null;
 
 /** Initialize the connection layer */
 export function initConnectionLayer(wrapperEl, edgeClickCb) {
@@ -141,6 +143,13 @@ export function renderEdges(project, reachable = null) {
       }
     }
   }
+
+  // Re-apply insert-target highlight (edge DOM is rebuilt every drag frame)
+  if (insertTargetEdgeId && project.edges.some(e => e.id === insertTargetEdgeId)) {
+    const keepId = insertTargetEdgeId;
+    insertTargetEdgeId = null; // setInsertTargetEdge clears then sets
+    setInsertTargetEdge(keepId);
+  }
 }
 
 function showEdgeHover(edgeId, pathEl, mid, isActive) {
@@ -228,15 +237,17 @@ function clearHoverState(resetId = true) {
   if (resetId) hoverEdgeId = null;
 }
 
-let insertTargetEdgeId = null;
-
 /**
- * Find the nearest edge to a canvas-space point (for drag-to-insert).
- * Samples the same cubic used for rendering.
+ * Find the nearest edge to one or more canvas-space sample points (drag-to-insert).
+ * Samples the same cubic used for rendering. Uses strict &lt; threshold so a point
+ * exactly on the boundary does not match (avoids sticky far hits).
+ * @param {object} project
+ * @param {{ x: number, y: number }[]} points
+ * @param {number} [threshold]
  * @returns {string|null} edge id
  */
-export function findEdgeNearPoint(project, x, y, threshold = 20) {
-  if (!project?.edges?.length) return null;
+export function findEdgeNearPoints(project, points, threshold = 20) {
+  if (!project?.edges?.length || !points?.length) return null;
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
   let bestId = null;
   let bestDist = threshold;
@@ -245,22 +256,80 @@ export function findEdgeNearPoint(project, x, y, threshold = 20) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
+    if (
+      isHiddenByCollapse(project, edge.source) ||
+      isHiddenByCollapse(project, edge.target)
+    ) {
+      continue;
+    }
     const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = getTopHandle(targetNode);
 
     // Dense sample along the curve
     for (let i = 0; i <= 24; i++) {
       const p = cubicBezierPoint(from, to, i / 24);
-      const dx = p.x - x;
-      const dy = p.y - y;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < bestDist) {
-        bestDist = d;
-        bestId = edge.id;
+      for (const pt of points) {
+        if (pt == null || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+        const dx = p.x - pt.x;
+        const dy = p.y - pt.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = edge.id;
+        }
       }
     }
   }
   return bestId;
+}
+
+/**
+ * Find the nearest edge to a canvas-space point (for drag-to-insert).
+ * @returns {string|null} edge id
+ */
+export function findEdgeNearPoint(project, x, y, threshold = 20) {
+  return findEdgeNearPoints(project, [{ x, y }], threshold);
+}
+
+/**
+ * Sample points on a dragged node used for insert hit-testing.
+ * Cursor alone is not enough: grabbing the title bar leaves the pointer far
+ * above the edge while the node body covers the mid-segment (ticket 4.12).
+ * @param {object} node
+ * @param {{ x: number, y: number }|null} [cursor] optional pointer in canvas space
+ * @returns {{ x: number, y: number }[]}
+ */
+export function insertHitSamplesForNode(node, cursor = null) {
+  const samples = [];
+  if (cursor && Number.isFinite(cursor.x) && Number.isFinite(cursor.y)) {
+    samples.push({ x: cursor.x, y: cursor.y });
+  }
+  if (!node || !node.position) return samples;
+
+  const w = Number.isFinite(node.width) ? node.width : 320;
+  const h = Number.isFinite(node.height) ? node.height : 160;
+  const x0 = node.position.x;
+  const y0 = node.position.y;
+  const cx = x0 + w / 2;
+
+  // Center + vertical band through the body (covers typical top-to-bottom edges)
+  samples.push({ x: cx, y: y0 + h * 0.5 });
+  samples.push({ x: cx, y: y0 + h * 0.3 });
+  samples.push({ x: cx, y: y0 + h * 0.7 });
+  // Left / right midpoints help when the chain is slightly offset horizontally
+  samples.push({ x: x0 + w * 0.25, y: y0 + h * 0.5 });
+  samples.push({ x: x0 + w * 0.75, y: y0 + h * 0.5 });
+  return samples;
+}
+
+/**
+ * Nearest insertable edge under a dragged node (body samples + optional cursor).
+ * Slightly larger default threshold than pure cursor hit-testing.
+ * @returns {string|null} edge id
+ */
+export function findEdgeNearNode(project, node, cursor = null, threshold = 36) {
+  const samples = insertHitSamplesForNode(node, cursor);
+  return findEdgeNearPoints(project, samples, threshold);
 }
 
 /** Visual highlight while dragging a node over an insertable edge */

@@ -973,18 +973,27 @@ export function doInsertNodeOnEdge(nodeId, edgeId, opts = {}) {
     if (withUndo) undoStack.pop();
     return result;
   }
-  // If the edge was between siblings (or parent+child share a container),
-  // nest the inserted node into that container as well.
+  // Nest only when the cut edge was *inside* a container family:
+  // - siblings sharing parentId, or
+  // - parent→child edge (source container lists target as child)
+  // Do NOT nest when the edge is an external chain between free peers
+  // (including container→container), or rewire will steal the new edges (4.12).
   const src = project.nodes.find(n => n.id === result.sourceId);
   const tgt = project.nodes.find(n => n.id === result.targetId);
-  const sharedParent =
-    src && tgt && src.parentId && src.parentId === tgt.parentId
-      ? src.parentId
-      : src?.isContainer
-        ? src.id
-        : tgt?.parentId || null;
-  if (sharedParent) {
-    reparentOnto(project, nodeId, sharedParent);
+  let nestParent = null;
+  if (src && tgt && src.parentId && src.parentId === tgt.parentId) {
+    nestParent = src.parentId;
+  } else if (
+    src &&
+    tgt &&
+    src.isContainer &&
+    Array.isArray(src.children) &&
+    src.children.includes(tgt.id)
+  ) {
+    nestParent = src.id;
+  }
+  if (nestParent) {
+    reparentOnto(project, nodeId, nestParent);
   }
   scheduleAutosave();
   return result;
