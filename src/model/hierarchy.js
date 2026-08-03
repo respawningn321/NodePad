@@ -100,10 +100,6 @@ export function isOutsideParentBounds(project, childId, pad = 4, dropPoint = nul
   if (!child || !child.parentId) return true;
   const parent = getNode(project, child.parentId);
   if (!parent) return true;
-  const pw = parent.width || CONTAINER_MIN_W;
-  const ph = parent.collapsed
-    ? parent.height || 36
-    : parent.height || CONTAINER_MIN_H;
 
   // Drop pointer outside parent frame
   if (
@@ -113,7 +109,16 @@ export function isOutsideParentBounds(project, childId, pad = 4, dropPoint = nul
     return true;
   }
 
-  // Child center outside parent frame
+  return isChildCenterOutsideParent(child, parent, pad);
+}
+
+/** Child geometric center outside parent rectangle (no drop-pointer check). */
+function isChildCenterOutsideParent(child, parent, pad = 4) {
+  if (!child || !parent) return true;
+  const pw = parent.width || CONTAINER_MIN_W;
+  const ph = parent.collapsed
+    ? parent.height || 36
+    : parent.height || CONTAINER_MIN_H;
   const cx = child.position.x + (child.width || DEFAULT_NODE_W) / 2;
   const cy = child.position.y + (child.height || DEFAULT_NODE_H) / 2;
   return (
@@ -122,6 +127,37 @@ export function isOutsideParentBounds(project, childId, pad = 4, dropPoint = nul
     cx > parent.position.x + pw + pad ||
     cy > parent.position.y + ph + pad
   );
+}
+
+/**
+ * Multi-select Shift-unparent decision for one parent group.
+ * True if the drop pointer is outside the parent, or **any** listed child's
+ * center is outside — so a partial overlap does not strand half the selection.
+ * Only children whose parentId matches `parentId` are considered.
+ */
+export function shouldUnparentFromParent(
+  project,
+  parentId,
+  childIds,
+  pad = 4,
+  dropPoint = null
+) {
+  const parent = getNode(project, parentId);
+  if (!parent) return true;
+
+  if (
+    dropPoint &&
+    isPointOutsideNode(parent, dropPoint.x, dropPoint.y, pad)
+  ) {
+    return true;
+  }
+
+  for (const id of childIds || []) {
+    const child = getNode(project, id);
+    if (!child || child.parentId !== parentId) continue;
+    if (isChildCenterOutsideParent(child, parent, pad)) return true;
+  }
+  return false;
 }
 
 /**

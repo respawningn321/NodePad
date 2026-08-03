@@ -59,6 +59,7 @@ import {
   isHiddenByCollapse,
   removeFromContainer,
   isOutsideParentBounds,
+  shouldUnparentFromParent,
   DEFAULT_NODE_W,
   DEFAULT_NODE_H,
   CONTAINER_MIN_W,
@@ -383,21 +384,81 @@ export function doRemoveFromContainer(ids) {
 }
 
 /**
- * During a Shift-drag gesture: if child was dragged outside parent bounds, unparent.
+ * During a Shift-drag gesture: unparent nested node(s) that were dragged
+ * outside their parent bounds. Accepts one id or many (multi-select).
+ *
+ * Only ids in the list that currently have a parentId are considered — expanded
+ * drag descendants that were not selected are not unparented.
+ * Per parent group: if the drop pointer or any selected child is outside,
+ * every listed nested child of that parent is unparented (no half-stranded set).
+ *
  * No extra undo frame (gesture already captured).
- * @param {string} childId
+ * @param {string|string[]} childIds
  * @param {{ x: number, y: number }|null} [dropPoint] canvas coords of mouseup
+ * @returns {{ ok: boolean, count: number, parentIds: string[], parentId?: string, reason?: string }}
  */
-export function doUnparentIfOutsideInGesture(childId, dropPoint = null) {
-  const child = project.nodes.find(n => n.id === childId);
-  if (!child || !child.parentId) return { ok: false, reason: 'Not nested' };
-  if (!isOutsideParentBounds(project, childId, 4, dropPoint)) {
-    return { ok: false, reason: 'Still inside container' };
+export function doUnparentIfOutsideInGesture(childIds, dropPoint = null) {
+  const ids = (
+    Array.isArray(childIds) ? childIds : childIds ? [childIds] : []
+  ).filter(Boolean);
+
+  // Intentional nested roots only
+  const nested = [];
+  for (const id of ids) {
+    const n = project.nodes.find(x => x.id === id);
+    if (n && n.parentId) nested.push(id);
   }
-  const parentId = removeFromContainer(project, childId);
-  if (!parentId) return { ok: false, reason: 'Could not remove' };
+  if (nested.length === 0) {
+    return { ok: false, reason: 'Not nested', count: 0, parentIds: [] };
+  }
+
+  // Group by current parent
+  const byParent = new Map();
+  for (const id of nested) {
+    const n = project.nodes.find(x => x.id === id);
+    if (!n?.parentId) continue;
+    const pid = n.parentId;
+    if (!byParent.has(pid)) byParent.set(pid, []);
+    byParent.get(pid).push(id);
+  }
+
+  const parentIds = [];
+  let count = 0;
+  for (const [parentId, group] of byParent) {
+    // Single-child path keeps prior isOutsideParentBounds semantics;
+    // multi uses group rule (any outside / drop outside → all).
+    const should =
+      group.length === 1
+        ? isOutsideParentBounds(project, group[0], 4, dropPoint)
+        : shouldUnparentFromParent(project, parentId, group, 4, dropPoint);
+    if (!should) continue;
+
+    for (const id of group) {
+      const prev = removeFromContainer(project, id);
+      if (prev) {
+        count += 1;
+        if (!parentIds.includes(prev)) parentIds.push(prev);
+      }
+    }
+  }
+
+  if (count === 0) {
+    return {
+      ok: false,
+      reason: 'Still inside container',
+      count: 0,
+      parentIds: []
+    };
+  }
+
   scheduleAutosave();
-  return { ok: true, parentId };
+  return {
+    ok: true,
+    count,
+    parentIds,
+    // Back-compat for single-node callers that read parentId
+    parentId: parentIds[0] || null
+  };
 }
 
 /**

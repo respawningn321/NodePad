@@ -368,11 +368,14 @@ function onMouseDown(e) {
       };
     }
 
-    // Shift + grab nested node → unparent if dropped outside container
+    // Shift + grab selection with any nested node → unparent if dropped outside
+    const grabIds = clickedInMulti ? current.slice() : [nodeId];
     shiftUnparentIntent = !!(
       e.shiftKey &&
-      anchor &&
-      anchor.parentId
+      grabIds.some(id => {
+        const n = project.nodes.find(x => x.id === id);
+        return n && n.parentId;
+      })
     );
 
     if (leftEdit) onRender();
@@ -429,10 +432,23 @@ function onMouseMove(e) {
       pendingSingleSelectId = null;
     }
     dragMoved = true;
-    // Allow pressing Shift mid-drag to arm unparent (if anchor is nested)
-    if (e.shiftKey && dragAnchorId) {
-      const anchorNode = getState().nodes.find(n => n.id === dragAnchorId);
-      if (anchorNode?.parentId) shiftUnparentIntent = true;
+    // Allow pressing Shift mid-drag to arm unparent (any selected nested node)
+    if (e.shiftKey) {
+      const proj = getState();
+      const intentIds =
+        getSelectedIds().length > 0
+          ? getSelectedIds()
+          : dragAnchorId
+            ? [dragAnchorId]
+            : [];
+      if (
+        intentIds.some(id => {
+          const n = proj.nodes.find(x => x.id === id);
+          return n && n.parentId;
+        })
+      ) {
+        shiftUnparentIntent = true;
+      }
     }
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
     const anchorOrigin = dragOrigins.get(dragAnchorId);
@@ -526,24 +542,42 @@ function onMouseUp(e) {
         ? getState().nodes.find(n => n.id === draggedId)
         : null;
 
-      // ── Shift-drag out of container → unparent ──
-      // Snap WITHOUT fit first — fit would pull the child back inside the well.
-      if (wantUnparent && onlyOneIntentional && dragged?.parentId) {
-        const oldParentId = dragged.parentId;
+      // Selected nested roots only (not expanded drag descendants)
+      const nestedIntentional = intentional.filter(id => {
+        const n = project.nodes.find(x => x.id === id);
+        return n && n.parentId;
+      });
+      const oldParentIds = [
+        ...new Set(
+          nestedIntentional
+            .map(id => project.nodes.find(x => x.id === id)?.parentId)
+            .filter(Boolean)
+        )
+      ];
+
+      // ── Shift-drag out of container → unparent (single or multi-select) ──
+      // Snap WITHOUT fit first — fit would pull children back inside the well.
+      if (wantUnparent && nestedIntentional.length > 0) {
         commitMoveNodes(positions, { skipFit: true });
         for (const p of positions) {
           updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
         }
         if (!hadGesture) beginGesture();
-        const result = doUnparentIfOutsideInGesture(draggedId, canvasPos);
+        const result = doUnparentIfOutsideInGesture(
+          nestedIntentional,
+          canvasPos
+        );
         if (result.ok) {
-          showToast('Removed from container');
+          showToast(
+            result.count > 1
+              ? `Removed ${result.count} from container`
+              : 'Removed from container'
+          );
           didStructural = true;
-          // Shrink / tidy the old parent after the child left
-          refitContainers([oldParentId]);
+          refitContainers(result.parentIds?.length ? result.parentIds : oldParentIds);
         } else {
           // Still inside — normal refit so the well stays clean
-          refitContainers([oldParentId]);
+          refitContainers(oldParentIds);
         }
       } else {
         commitMoveNodes(positions);

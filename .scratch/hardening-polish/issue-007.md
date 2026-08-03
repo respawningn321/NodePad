@@ -1,8 +1,7 @@
 ---
 title: "Multi-select Shift-drag unparent from containers"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.7"
 phase: 4
 depends_on:
@@ -35,14 +34,14 @@ Make **multi-select + Shift-drag out of a container** fully work end-to-end:
 
 ## Acceptance criteria
 
-- [ ] Multi-select of nested nodes + Shift-drag outside parent bounds unparents **every** selected nested node in the drag set (not only the primary/anchor).
-- [ ] Nodes that were not nested are unaffected by the unparent path (still normal group move).
-- [ ] After unparent, no selected node remains connected by edges to its former container family (parent + remaining children), matching single-node unparent policy.
-- [ ] Remaining children inside the container stay correctly chained where a mid-chain member left (bridge behavior).
-- [ ] Group-drag still moves all selected nodes (and expanded descendants of selected containers) together during the gesture.
-- [ ] Drop still respects: no accidental re-nest into the same parent on release when the intent was unparent.
-- [ ] Undo restores hierarchy + edges + positions from before the gesture.
-- [ ] Right-click **Remove from container** on a multi-selection continues to work for all selected children (parity check).
+- [x] Multi-select of nested nodes + Shift-drag outside parent bounds unparents **every** selected nested node in the drag set (not only the primary/anchor).
+- [x] Nodes that were not nested are unaffected by the unparent path (still normal group move).
+- [x] After unparent, no selected node remains connected by edges to its former container family (parent + remaining children), matching single-node unparent policy.
+- [x] Remaining children inside the container stay correctly chained where a mid-chain member left (bridge behavior).
+- [x] Group-drag still moves all selected nodes (and expanded descendants of selected containers) together during the gesture.
+- [x] Drop still respects: no accidental re-nest into the same parent on release when the intent was unparent.
+- [x] Undo restores hierarchy + edges + positions from before the gesture.
+- [x] Right-click **Remove from container** on a multi-selection continues to work for all selected children (parity check).
 
 ## Implementation notes (context for agents)
 
