@@ -8,6 +8,7 @@
 
 import {
   getReachableNodes,
+  isNodeInactiveStyle,
   normalizeDocumentType,
   resolveHeadAssemblySettings
 } from '../model/assembler.js';
@@ -100,10 +101,11 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   if (isContainer) nodeEl.classList.add('container-node');
   if (isContainer && !head) nodeEl.classList.add('normal-container');
   if (isContainer && head) nodeEl.classList.add('head-container');
-  // Active path highlighting from activeHeadId only.
+  // Active path highlighting from activeHeadId only (ticket 4.2).
   // Non-active Heads stay full opacity (findable) — never dimmed as "inactive".
+  // Orphans / off-path non-Heads get .inactive (CSS opacity dim).
   if (onActivePath) nodeEl.classList.add('active');
-  else if (!head) nodeEl.classList.add('inactive');
+  else if (isNodeInactiveStyle(node, reachable)) nodeEl.classList.add('inactive');
   if (isSelected) nodeEl.classList.add('selected');
   if (isEditing) nodeEl.classList.add('editing');
 

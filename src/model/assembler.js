@@ -88,9 +88,26 @@ function connectedChildrenOf(project, container, nodeMap) {
 /**
  * Indent depth for a node under containers with applyIndentation.
  * Counts only ancestors that are containers with applyIndentation !== false.
+ * No artificial depth limit (ticket 4.2) — walks the parent chain fully.
  */
 export function getNodeIndentDepth(project, nodeId) {
   return getHierarchyDepth(project, nodeId);
+}
+
+/**
+ * True when a canvas node should use the dimmed (inactive) style.
+ * Active-path nodes are never dimmed. Heads are never dimmed (stay findable)
+ * even when not on the active path. Orphans and other off-path non-Heads are dimmed.
+ *
+ * @param {object} node
+ * @param {Set<string>} reachable from getReachableNodes
+ * @returns {boolean}
+ */
+export function isNodeInactiveStyle(node, reachable) {
+  if (!node) return false;
+  if (reachable && reachable.has(node.id)) return false;
+  if (node.isHead) return false;
+  return true;
 }
 
 /** Topological sort with spatial tie-breaker (Y then X) among a node id set */

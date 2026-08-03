@@ -1,8 +1,7 @@
 ---
 title: "Deep nesting, type switching, orphan dimming"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.2"
 phase: 4
 depends_on:
@@ -32,9 +31,9 @@ Verify and fix cross-cutting structural behaviors:
 
 ## Acceptance criteria (from v0.1 AC §5)
 
-- [ ] Deep nesting applies the same rules recursively with no artificial depth limit.
-- [ ] Orphan nodes (not reachable from any Head / not on active path as specified) stay dimmed and never appear in Code View.
-- [ ] Switching document type on a Head re-interprets the existing graph under the new rules; content is preserved.
+- [x] Deep nesting applies the same rules recursively with no artificial depth limit.
+- [x] Orphan nodes (not reachable from any Head / not on active path as specified) stay dimmed and never appear in Code View.
+- [x] Switching document type on a Head re-interprets the existing graph under the new rules; content is preserved.
 
 ## Files expected to be touched
 
@@ -54,3 +53,12 @@ Verify and fix cross-cutting structural behaviors:
 ## Done when
 
 Deep nests assemble correctly, orphans never leak into Code View, and type switches only change assembly rules, not stored content.
+
+## Completion notes
+
+- Verified depth-12 JSON / depth-8 YAML nesting; `getHierarchyDepth` has no cap.
+- Orphans excluded from `getReachableNodes` / `assemble`; multi-child unlinked siblings stay out of Code View.
+- `setDocumentType` only changes Head `documentType`; content snapshot unchanged across plain→json→yaml→markdown→plain.
+- Mixed object/array children follow per-node `jsonIsArray`.
+- `isNodeInactiveStyle` shared helper; nodeView uses it for dimming (Heads never dimmed).
+- Verify: `node scripts/verify-assembly-4.2.mjs`
