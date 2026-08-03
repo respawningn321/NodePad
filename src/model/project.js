@@ -1,5 +1,9 @@
 /**
  * Project — create / load / save project + local autosave
+ *
+ * Ticket 4.3: save/load compatible with all v0.1 fields; v0 projects migrate
+ * cleanly (headId → activeHeadId + isHead, documentType defaults to plain,
+ * version → 2). Autosave uses the same loadProject path.
  */
 
 import { syncIdCounterFromProject } from './node.js';
@@ -9,10 +13,51 @@ import { normalizeProjectHierarchy } from './hierarchy.js';
 const GRID = 20;
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 
+/** Current on-disk project format version (v0.1 multi-Head model) */
+export const PROJECT_VERSION = 2;
+
+/** Top-level keys owned by the schema (others pass through for forward-compat) */
+const PROJECT_KNOWN_KEYS = new Set([
+  'version',
+  'name',
+  'activeHeadId',
+  'headId', // legacy only — stripped after migrate
+  'openTabIds',
+  'showTitlesInCodeView',
+  'codeSpacing',
+  'codeViewOpen',
+  'viewport',
+  'nodes',
+  'edges'
+]);
+
+/** Node fields owned by normalizeNode (others pass through) */
+const NODE_KNOWN_KEYS = new Set([
+  'id',
+  'title',
+  'content',
+  'titleType',
+  'contentType',
+  'containerType',
+  'position',
+  'width',
+  'height',
+  'collapsed',
+  'isHead',
+  'documentType',
+  'isContainer',
+  'parentId',
+  'children',
+  'applyIndentation',
+  'contentBandHeight',
+  'expandPushes',
+  'settings'
+]);
+
 /** Create an empty v0.1 project (multi-Head, activeHeadId, no auto-Head) */
 export function createProject() {
   return {
-    version: 2,
+    version: PROJECT_VERSION,
     name: 'untitled',
     activeHeadId: null,
     /** Ordered Head ids open as Code View tabs (1.3) */
@@ -27,77 +72,120 @@ export function createProject() {
   };
 }
 
-/** Load a project from JSON string, validate, sync id counters */
-export function loadProject(json) {
-  const data = typeof json === 'string' ? JSON.parse(json) : json;
-
-  if (!data || typeof data !== 'object') {
-    throw new Error('Invalid project: expected an object');
+/**
+ * True when the payload is a pre-v0.1 (v0) project that needs migration.
+ * - missing version
+ * - version &lt; 2
+ * - has legacy `headId` without `activeHeadId`
+ *
+ * @param {object} data
+ * @returns {boolean}
+ */
+export function isLegacyProjectData(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.headId != null && (data.activeHeadId == null || data.activeHeadId === '')) {
+    return true;
   }
-  if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
-    throw new Error('Invalid project: nodes and edges arrays required');
-  }
-
-  // Missing version, version < 2, or legacy headId-only payloads are v0.
   const rawVersion = data.version;
-  const isLegacy =
-    rawVersion == null ||
-    Number(rawVersion) < 2 ||
-    (data.headId != null && data.activeHeadId == null && rawVersion == null);
+  if (rawVersion == null || rawVersion === '') return true;
+  const n = Number(rawVersion);
+  return Number.isFinite(n) && n < PROJECT_VERSION;
+}
 
-  let project;
+/**
+ * Migrate a raw parsed object to the v0.1 (version 2) shape.
+ * Does not run hierarchy/edge cleanup — call finalizeProject after.
+ *
+ * Rules (ticket 4.3):
+ * - old `headId` → that node `isHead: true`, `activeHeadId = headId`
+ * - `documentType` defaults to plain text
+ * - nodes without container flags remain normal nodes
+ * - version bumped to 2
+ *
+ * @param {object} data
+ * @returns {object}
+ */
+export function migrateProject(data) {
+  const legacyHeadId =
+    data.activeHeadId != null && data.activeHeadId !== ''
+      ? data.activeHeadId
+      : data.headId != null && data.headId !== ''
+        ? data.headId
+        : null;
 
-  if (isLegacy) {
-    // v0 → v0.1 migration: promote headId → activeHeadId, mark that node isHead
-    const legacyHeadId = data.activeHeadId ?? data.headId ?? null;
-    project = {
-      version: 2,
-      name: data.name || 'untitled',
-      activeHeadId: legacyHeadId,
-      openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
-      showTitlesInCodeView: data.showTitlesInCodeView !== false,
-      codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
-      codeViewOpen: !!data.codeViewOpen,
-      viewport: {
-        x: data.viewport?.x ?? 0,
-        y: data.viewport?.y ?? 0,
-        zoom: data.viewport?.zoom ?? 1
-      },
-      nodes: (data.nodes || []).map(n =>
-        normalizeNode({
-          ...n,
-          isHead: !!n.isHead,
-          documentType: n.documentType || 'plain'
-        })
-      ),
-      edges: (data.edges || []).map(normalizeEdge)
-    };
-    if (legacyHeadId) {
-      const headNode = project.nodes.find(n => n.id === legacyHeadId);
-      if (headNode) {
-        headNode.isHead = true;
-        headNode.documentType = headNode.documentType || 'plain';
-      }
+  const project = {
+    version: PROJECT_VERSION,
+    name: data.name || 'untitled',
+    activeHeadId: legacyHeadId,
+    openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
+    showTitlesInCodeView: data.showTitlesInCodeView !== false,
+    codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
+    codeViewOpen: !!data.codeViewOpen,
+    viewport: {
+      x: data.viewport?.x ?? 0,
+      y: data.viewport?.y ?? 0,
+      zoom: data.viewport?.zoom ?? 1
+    },
+    nodes: (data.nodes || []).map(n =>
+      normalizeNode({
+        ...n,
+        // Preserve explicit isHead; migrate will force head for legacyHeadId
+        isHead: !!n.isHead,
+        documentType: n.documentType || 'plain'
+      })
+    ),
+    edges: (data.edges || []).map(normalizeEdge)
+  };
+
+  // Forward-compatible: keep unknown top-level fields (except headId)
+  copyUnknownKeys(data, project, PROJECT_KNOWN_KEYS);
+
+  if (legacyHeadId) {
+    const headNode = project.nodes.find(n => n.id === legacyHeadId);
+    if (headNode) {
+      headNode.isHead = true;
+      headNode.documentType = headNode.documentType || 'plain';
     }
-  } else {
-    project = {
-      version: Number(data.version) || 2,
-      name: data.name || 'untitled',
-      activeHeadId: data.activeHeadId ?? null,
-      openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
-      showTitlesInCodeView: data.showTitlesInCodeView !== false,
-      codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
-      codeViewOpen: !!data.codeViewOpen,
-      viewport: {
-        x: data.viewport?.x ?? 0,
-        y: data.viewport?.y ?? 0,
-        zoom: data.viewport?.zoom ?? 1
-      },
-      nodes: (data.nodes || []).map(normalizeNode),
-      edges: (data.edges || []).map(normalizeEdge)
-    };
   }
 
+  return project;
+}
+
+/**
+ * Build a v2 project from already-v2 (or future) data without headId migration.
+ * @param {object} data
+ * @returns {object}
+ */
+export function normalizeProjectData(data) {
+  const project = {
+    version: Number(data.version) || PROJECT_VERSION,
+    name: data.name || 'untitled',
+    activeHeadId: data.activeHeadId ?? null,
+    openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
+    showTitlesInCodeView: data.showTitlesInCodeView !== false,
+    codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
+    codeViewOpen: !!data.codeViewOpen,
+    viewport: {
+      x: data.viewport?.x ?? 0,
+      y: data.viewport?.y ?? 0,
+      zoom: data.viewport?.zoom ?? 1
+    },
+    nodes: (data.nodes || []).map(normalizeNode),
+    edges: (data.edges || []).map(normalizeEdge)
+  };
+  copyUnknownKeys(data, project, PROJECT_KNOWN_KEYS);
+  // Never keep legacy headId on a v2 project
+  delete project.headId;
+  return project;
+}
+
+/**
+ * Validate edges/Heads/tabs and sync hierarchy + id counters.
+ * Shared by load after migrate or normalize.
+ * @param {object} project
+ * @returns {object} same project (mutated)
+ */
+export function finalizeProject(project) {
   if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
 
   const nodeIds = new Set(project.nodes.map(n => n.id));
@@ -141,12 +229,40 @@ export function loadProject(json) {
   return project;
 }
 
+/** Load a project from JSON string, validate, migrate if needed, sync id counters */
+export function loadProject(json) {
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Invalid project: expected an object');
+  }
+  if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
+    throw new Error('Invalid project: nodes and edges arrays required');
+  }
+
+  const project = isLegacyProjectData(data)
+    ? migrateProject(data)
+    : normalizeProjectData(data);
+
+  return finalizeProject(project);
+}
+
+/** Copy unknown keys from src onto dest (shallow) for forward-compatible load. */
+function copyUnknownKeys(src, dest, knownKeys) {
+  if (!src || !dest) return;
+  for (const key of Object.keys(src)) {
+    if (knownKeys.has(key)) continue;
+    if (key === 'headId') continue;
+    if (dest[key] === undefined) dest[key] = src[key];
+  }
+}
+
 function normalizeNode(n) {
   // Markdown fields default on load so older projects stay valid
   const titleType = normalizeTitleTypeField(n.titleType);
   const contentType = normalizeContentTypeField(n.contentType);
   const containerType = normalizeContainerTypeField(n.containerType);
-  return {
+  const node = {
     id: n.id,
     title: n.title ?? '',
     content: n.content ?? '',
@@ -174,6 +290,9 @@ function normalizeNode(n) {
     settings:
       n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
   };
+  // Forward-compatible: keep unknown node fields (ticket 4.3)
+  copyUnknownKeys(n, node, NODE_KNOWN_KEYS);
+  return node;
 }
 
 const TITLE_TYPE_SET = new Set([
@@ -225,19 +344,19 @@ function normalizeEdge(e) {
   };
 }
 
-/** Serialize project for save (clean, human-readable) */
+/** Serialize project for save (clean, human-readable, git-friendly pretty JSON) */
 export function serializeProject(project) {
-  return JSON.stringify(
-    {
-      version: project.version,
-      name: project.name,
-      activeHeadId: project.activeHeadId,
-      openTabIds: Array.isArray(project.openTabIds) ? project.openTabIds : [],
-      showTitlesInCodeView: project.showTitlesInCodeView,
-      codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
-      codeViewOpen: project.codeViewOpen,
-      viewport: project.viewport,
-      nodes: project.nodes.map(n => ({
+  const payload = {
+    version: project.version ?? PROJECT_VERSION,
+    name: project.name,
+    activeHeadId: project.activeHeadId,
+    openTabIds: Array.isArray(project.openTabIds) ? project.openTabIds : [],
+    showTitlesInCodeView: project.showTitlesInCodeView,
+    codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
+    codeViewOpen: project.codeViewOpen,
+    viewport: project.viewport,
+    nodes: project.nodes.map(n => {
+      const out = {
         id: n.id,
         title: n.title,
         content: n.content,
@@ -258,12 +377,17 @@ export function serializeProject(project) {
         expandPushes: n.expandPushes || null,
         settings:
           n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
-      })),
-      edges: project.edges
-    },
-    null,
-    2
-  );
+      };
+      // Round-trip unknown node fields
+      copyUnknownKeys(n, out, NODE_KNOWN_KEYS);
+      return out;
+    }),
+    edges: project.edges
+  };
+  // Round-trip unknown top-level fields (never emit legacy headId)
+  copyUnknownKeys(project, payload, PROJECT_KNOWN_KEYS);
+  delete payload.headId;
+  return JSON.stringify(payload, null, 2);
 }
 
 /**

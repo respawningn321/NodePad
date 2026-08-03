@@ -1,8 +1,7 @@
 ---
 title: "Save/load compatibility + v0 project migration"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.3"
 phase: 4
 depends_on:
@@ -33,10 +32,10 @@ issue: 3
 
 ## Acceptance criteria (from v0.1 AC §5 + Agent Brief §8)
 
-- [ ] Save / load is compatible with new fields (document type, container flags, hierarchy, etc.).
-- [ ] v0 project files migrate cleanly (old `headId` becomes the active Head, `documentType` defaults to plain text).
-- [ ] Migrated projects open without console errors and render Heads/containers correctly.
-- [ ] Pretty-printed JSON remains git-friendly.
+- [x] Save / load is compatible with new fields (document type, container flags, hierarchy, etc.).
+- [x] v0 project files migrate cleanly (old `headId` becomes the active Head, `documentType` defaults to plain text).
+- [x] Migrated projects open without console errors and render Heads/containers correctly.
+- [x] Pretty-printed JSON remains git-friendly.
 
 ## Files expected to be touched
 
@@ -56,3 +55,11 @@ issue: 3
 ## Done when
 
 v0 and v0.1 JSON projects load correctly; v0 files upgrade to version 2 with active Head + plain document type.
+
+## Completion notes
+
+- `project.js`: `isLegacyProjectData`, `migrateProject`, `normalizeProjectData`, `finalizeProject`, `PROJECT_VERSION`.
+- v0: `headId` → `activeHeadId` + `isHead`, `documentType` defaults to `plain`, version → 2.
+- Forward-compatible passthrough of unknown top-level and node fields on load/serialize.
+- Fixture: `.scratch/fixtures/v0-sample.json`
+- Verify: `node scripts/verify-assembly-4.3.mjs`

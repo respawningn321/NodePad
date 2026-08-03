@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "v0-sample",
+  "headId": "head1",
+  "showTitlesInCodeView": true,
+  "codeSpacing": "double",
+  "codeViewOpen": false,
+  "viewport": { "x": 0, "y": 0, "zoom": 1 },
+  "nodes": [
+    {
+      "id": "head1",
+      "title": "main",
+      "content": "",
+      "position": { "x": 100, "y": 40 },
+      "width": 320,
+      "height": 160,
+      "collapsed": false
+    },
+    {
+      "id": "n1",
+      "title": "greeting",
+      "content": "hello from v0",
+      "position": { "x": 100, "y": 220 },
+      "width": 320,
+      "height": 160,
+      "collapsed": false
+    },
+    {
+      "id": "n2",
+      "title": "note",
+      "content": "second block",
+      "position": { "x": 100, "y": 400 },
+      "width": 320,
+      "height": 160,
+      "collapsed": false
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "head1", "target": "n1" },
+    { "id": "e2", "source": "n1", "target": "n2" }
+  ]
+}
