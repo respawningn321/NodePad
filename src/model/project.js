@@ -336,12 +336,17 @@ function normalizeContainerTypeField(value) {
   return CONTAINER_TYPE_SET.has(t) ? t : 'none';
 }
 
+const EDGE_KNOWN_KEYS = new Set(['id', 'source', 'target']);
+
 function normalizeEdge(e) {
-  return {
+  const edge = {
     id: e.id,
     source: e.source,
     target: e.target
   };
+  // Forward-compatible: keep unknown edge fields (ticket 4.3)
+  copyUnknownKeys(e, edge, EDGE_KNOWN_KEYS);
+  return edge;
 }
 
 /** Serialize project for save (clean, human-readable, git-friendly pretty JSON) */
@@ -382,7 +387,15 @@ export function serializeProject(project) {
       copyUnknownKeys(n, out, NODE_KNOWN_KEYS);
       return out;
     }),
-    edges: project.edges
+    edges: (project.edges || []).map(e => {
+      const out = {
+        id: e.id,
+        source: e.source,
+        target: e.target
+      };
+      copyUnknownKeys(e, out, EDGE_KNOWN_KEYS);
+      return out;
+    })
   };
   // Round-trip unknown top-level fields (never emit legacy headId)
   copyUnknownKeys(project, payload, PROJECT_KNOWN_KEYS);

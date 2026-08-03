@@ -257,9 +257,11 @@ function updateValidationBadge(project, code) {
     validationBadgeEl.textContent = result.label;
     validationBadgeEl.title = result.label;
   } else {
+    // AC: “Invalid JSON: …” — show short detail in badge; full string in title
     const detail = result.detail ? `: ${result.detail}` : '';
-    validationBadgeEl.textContent = result.label;
-    validationBadgeEl.title = result.label + detail;
+    const full = result.label + detail;
+    validationBadgeEl.textContent = full;
+    validationBadgeEl.title = full;
   }
 }
 
