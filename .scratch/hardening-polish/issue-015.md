@@ -92,5 +92,5 @@ A user can type in a node, hit Ctrl/Cmd+Enter, and continue typing in a newly co
 ## Completion notes
 
 - **State:** `doCreateNextConnectedNode(fromNodeId)` places the new node below the origin (`y + height + 40` gap, same `x`) and delegates to `doCreateAndConnectFromHandle(..., 'bottom', x, y)` for edge rules, single undo frame, body edit, and container nest + `fitContainerAndAncestors`.
-- **Keyboard:** Ctrl/Cmd+Enter handled **before** the `isEditingText` bail-out; gated on `getEditing()`. Fail → `showToast(reason)`. Bare Enter unchanged.
-- **Verified:** `node scripts/verify-assembly-4.15.mjs` — normal create+position+edit, busy-out refuse, Head, nested container parentId/children/fit, free unparented, undo, missing node. Full verify suite green.
+- **Field path (required):** Editable nodes `stopPropagation` on keydown, so document shortcuts never see the chord while typing. Ctrl/Cmd+Enter is classified by `src/interaction/editKeys.js` (`classifyEditKeydown` / `isModEnter`) and dispatched from `applyEditable` → `onCreateNextConnected` in main (same place as Escape). Fail → `showToast(reason)`. Bare Enter unchanged.
+- **Verified:** `node scripts/verify-assembly-4.15.mjs` — state create+position+edit, busy-out refuse, Head, nested container parentId/children/fit, free unparented, undo, missing node; plus field-key classification (bare Enter vs Ctrl/Cmd+Enter vs Escape) and key→state e2e.

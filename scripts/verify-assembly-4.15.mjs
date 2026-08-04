@@ -2,8 +2,10 @@
  * Verification for ticket 4.15 — Ctrl/Cmd+Enter while editing creates next connected node.
  * Run: node scripts/verify-assembly-4.15.mjs
  *
- * Seams: doCreateNextConnectedNode (placement + create+connect via doCreateAndConnectFromHandle),
- * undo single-frame rollback, container nest + fit.
+ * Seams:
+ * - doCreateNextConnectedNode (placement + create+connect via doCreateAndConnectFromHandle)
+ * - classifyEditKeydown / isModEnter (field-local chord; contenteditables stopPropagation)
+ * - undo single-frame rollback, container nest + fit
  */
 import {
   setState,
@@ -17,6 +19,10 @@ import {
 import { syncEdgeIdCounterFromProject } from '../src/model/edge.js';
 import { syncIdCounterFromProject } from '../src/model/node.js';
 import { DEFAULT_NODE_H } from '../src/model/hierarchy.js';
+import {
+  isModEnter,
+  classifyEditKeydown
+} from '../src/interaction/editKeys.js';
 
 let failed = 0;
 
@@ -218,6 +224,84 @@ function load(p) {
   const r = doCreateNextConnectedNode('missing');
   assert(r.ok === false, 'missing: refused');
   assert(getState().nodes.length === 1, 'missing: no node created');
+}
+
+// ════════════════════════════════════════════════════════
+// 8. Field-local key classification (contenteditable path)
+//    Bare Enter must NOT create; Ctrl/Cmd+Enter must; Escape exits.
+// ════════════════════════════════════════════════════════
+{
+  // Bare Enter → newline only (no create-next)
+  const bare = classifyEditKeydown({ key: 'Enter', code: 'Enter' });
+  assert(bare.type === 'none', 'bare Enter: no create-next action');
+  assert(bare.preventDefault === false, 'bare Enter: do not preventDefault');
+
+  // Ctrl+Enter (Windows/Linux)
+  assert(isModEnter({ ctrlKey: true, key: 'Enter' }) === true, 'Ctrl+Enter: isModEnter');
+  const ctrl = classifyEditKeydown({ ctrlKey: true, key: 'Enter', code: 'Enter' });
+  assert(ctrl.type === 'create-next', 'Ctrl+Enter: create-next');
+  assert(ctrl.preventDefault === true, 'Ctrl+Enter: preventDefault');
+
+  // Cmd+Enter (macOS)
+  assert(isModEnter({ metaKey: true, key: 'Enter' }) === true, 'Cmd+Enter: isModEnter');
+  const cmd = classifyEditKeydown({ metaKey: true, key: 'Enter' });
+  assert(cmd.type === 'create-next', 'Cmd+Enter: create-next');
+
+  // keyCode 13 variant (older browsers / some embeds)
+  assert(
+    isModEnter({ ctrlKey: true, keyCode: 13 }) === true,
+    'Ctrl+keyCode 13: isModEnter'
+  );
+  assert(
+    classifyEditKeydown({ metaKey: true, which: 13 }).type === 'create-next',
+    'Cmd+which 13: create-next'
+  );
+
+  // Numpad Enter with modifier
+  assert(
+    classifyEditKeydown({ ctrlKey: true, code: 'NumpadEnter' }).type === 'create-next',
+    'Ctrl+NumpadEnter: create-next'
+  );
+
+  // Alt+Enter is not the v0.1 chord
+  assert(isModEnter({ ctrlKey: true, altKey: true, key: 'Enter' }) === false, 'Alt+Ctrl+Enter: not chord');
+  assert(
+    classifyEditKeydown({ ctrlKey: true, altKey: true, key: 'Enter' }).type === 'none',
+    'Alt+Ctrl+Enter: no create-next'
+  );
+
+  // No modifier → not create
+  assert(isModEnter({ key: 'Enter' }) === false, 'Enter alone: not isModEnter');
+
+  // Escape → stop-edit (same field path as create-next)
+  const esc = classifyEditKeydown({ key: 'Escape' });
+  assert(esc.type === 'stop-edit', 'Escape: stop-edit');
+  assert(esc.preventDefault === true, 'Escape: preventDefault');
+
+  // Unrelated chords stay none (document handlers own these when not editing)
+  assert(classifyEditKeydown({ ctrlKey: true, key: 'd' }).type === 'none', 'Ctrl+D: not field create');
+  assert(classifyEditKeydown({ ctrlKey: true, key: 'z' }).type === 'none', 'Ctrl+Z: not field create');
+  assert(classifyEditKeydown({ key: 'Tab' }).type === 'none', 'Tab: not create/stop (DOM handles focus)');
+}
+
+// ════════════════════════════════════════════════════════
+// 9. End-to-end of the edit key → state path (simulates main callback)
+// ════════════════════════════════════════════════════════
+{
+  load(
+    baseProject({
+      nodes: [node('a', { position: { x: 50, y: 50 }, height: 160 })],
+      edges: []
+    })
+  );
+  // What applyEditable + onCreateNextConnected do after classifyEditKeydown says create-next
+  const key = classifyEditKeydown({ ctrlKey: true, key: 'Enter' });
+  assert(key.type === 'create-next', 'e2e: key classifies as create-next');
+  const r = doCreateNextConnectedNode('a');
+  assert(r.ok === true, 'e2e: state create ok');
+  assert(hasEdge(getState(), 'a', r.node.id), 'e2e: edge a→new');
+  assert(getEditing() === r.node.id, 'e2e: editing moves to new node');
+  assert(getEditingField() === 'body', 'e2e: body field for continued typing');
 }
 
 // ════════════════════════════════════════════════════════

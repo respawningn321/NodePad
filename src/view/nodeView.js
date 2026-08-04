@@ -31,6 +31,7 @@ import {
   CONTAINER_WELL_LABEL_H
 } from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
+import { classifyEditKeydown } from '../interaction/editKeys.js';
 
 const TITLE_TYPE_LABELS = {
   h1: 'H1',
@@ -841,19 +842,6 @@ function placeCaretAtEnd(el) {
   sel.addRange(range);
 }
 
-/** Ctrl/Cmd+Enter — tolerate key/code/keyCode variants across browsers */
-function isModEnter(e) {
-  if (!(e.metaKey || e.ctrlKey)) return false;
-  if (e.altKey) return false;
-  return (
-    e.key === 'Enter' ||
-    e.code === 'Enter' ||
-    e.code === 'NumpadEnter' ||
-    e.keyCode === 13 ||
-    e.which === 13
-  );
-}
-
 function applyEditable(el, isEditing, onInput) {
   if (isEditing) {
     el.contentEditable = 'true';
@@ -862,19 +850,18 @@ function applyEditable(el, isEditing, onInput) {
     el.addEventListener('mousedown', (e) => e.stopPropagation());
     el.addEventListener('keydown', (e) => {
       // Keep canvas shortcuts (Delete, etc.) from firing while typing.
+      // Document listeners never see these events — field-local chords only.
       e.stopPropagation();
 
-      // Ctrl/Cmd+Enter → create next connected node (ticket 4.15).
-      // Must live here (same as Escape): document bubble never sees this event.
-      if (isModEnter(e)) {
-        e.preventDefault();
+      const action = classifyEditKeydown(e);
+      if (action.type === 'create-next') {
+        if (action.preventDefault) e.preventDefault();
         const nodeId = el.closest('[data-node-id]')?.dataset?.nodeId;
         if (nodeId) cb('onCreateNextConnected', nodeId);
         return;
       }
-
-      if (e.key === 'Escape') {
-        e.preventDefault();
+      if (action.type === 'stop-edit') {
+        if (action.preventDefault) e.preventDefault();
         cb('onStopEdit');
         return;
       }
