@@ -1,0 +1,46 @@
+# ── NodePad public repo ignores ──────────────────────────────
+# Keep the shipped app (index.html, src/, projects/) clean.
+# Local agent / maintainer working materials stay off GitHub.
+
+# Agent issue tracker, scratch notes, fixtures
+.scratch/
+
+# Agent instructions and domain context for AI tooling
+AGENTS.md
+Agents.md
+CONTEXT.md
+docs/
+
+# Historical product / agent doc packs (not the public app surface)
+NodeCode_V0_Docs/
+NodeCode_V0.1_Docs/
+
+# Assembly verification scripts (dev/agent tooling, not runtime)
+scripts/
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# Logs and temp
+*.log
+*.tmp
+*.temp
+.cache/
+
+# Optional local env (none required for v0.1; block if added later)
+.env
+.env.*
+
+# User project JSON under projects/ (keep projects/README.md tracked)
+projects/*
+!projects/README.md
