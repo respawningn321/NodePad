@@ -497,7 +497,7 @@ export function buildAssemblyTree(project, orderedIds) {
 }
 
 /**
- * Assemble Code View output for the active Head.
+ * Assemble Document View output for the active Head.
  * Dispatches by documentType:
  * - plain (3.1 + 3.6)
  * - json (3.2)

@@ -132,7 +132,7 @@ export function initUI(handlers) {
   `;
   topBar.appendChild(saveStatus);
 
-  const toggleBtn = mkBtn('Code View', onToggleCodeView, 'toggle-code-view');
+  const toggleBtn = mkBtn('Document View', onToggleCodeView, 'toggle-code-view');
   toggleBtn.style.marginLeft = 'auto';
   topBar.appendChild(toggleBtn);
 
@@ -169,7 +169,7 @@ export function initUI(handlers) {
       title: 'Connect — drag handles, or select nodes → right-click Connect',
       action: null
     },
-    { icon: '{}', title: 'Toggle Code View', action: onToggleCodeView }
+    { icon: '{}', title: 'Toggle Document View', action: onToggleCodeView }
   ];
 
   for (const tool of tools) {
@@ -305,7 +305,7 @@ export function initUI(handlers) {
   const spacingLabel = document.createElement('div');
   spacingLabel.className = 'context-menu-label';
   spacingLabel.id = 'ctx-spacing-label';
-  spacingLabel.textContent = 'Code spacing';
+  spacingLabel.textContent = 'Document spacing';
   spacingLabel.style.display = 'none';
   ctxMenu.appendChild(spacingLabel);
 
@@ -354,7 +354,7 @@ export function initUI(handlers) {
   const headSpacingTitle = document.createElement('div');
   headSpacingTitle.className = 'context-menu-label';
   headSpacingTitle.id = 'head-spacing-title';
-  headSpacingTitle.textContent = 'Code View spacing';
+  headSpacingTitle.textContent = 'Document View spacing';
   headMenu.appendChild(headSpacingTitle);
 
   const headSingle = document.createElement('div');
@@ -646,7 +646,7 @@ export function initUI(handlers) {
         ? '✓ Apply indentation'
         : 'Apply indentation';
       indentItem.title =
-        'When on, this container contributes indentation in Code View (assembly)';
+        'When on, this container contributes indentation in Document View (assembly)';
     }
 
     // JSON {} ↔ [] secondary path (primary: on-node Object/Array selector, 3.11)

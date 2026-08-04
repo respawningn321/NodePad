@@ -160,9 +160,9 @@ export async function ensureProjectsDir({ promptIfMissing = true } = {}) {
   // First-time: guide the user
   if (!projectsDirHandle) {
     alert(
-      'Choose a folder for NodeCode project files.\n\n' +
-        'Tip: pick the "projects" folder inside your NodeCode directory.\n' +
-        'NodeCode will remember this folder and save there (no Downloads).'
+      'Choose a folder for NodePad project files.\n\n' +
+        'Tip: pick the "projects" folder inside your NodePad directory.\n' +
+        'NodePad will remember this folder and save there (no Downloads).'
     );
   }
 
@@ -258,7 +258,7 @@ export async function saveProjectToDisk(project) {
         suggestedName: nextFileName,
         types: [
           {
-            description: 'NodeCode Project',
+            description: 'NodePad Project',
             accept: { 'application/json': ['.json'] }
           }
         ]
@@ -308,7 +308,7 @@ export async function loadProjectFromDisk() {
     const opts = {
       types: [
         {
-          description: 'NodeCode Project',
+          description: 'NodePad Project',
           accept: { 'application/json': ['.json'] }
         }
       ],

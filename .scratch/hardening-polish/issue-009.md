@@ -1,13 +1,15 @@
 ---
 title: "Rebrand product name NodeCode → NodePad"
-status: open
-labels:
-  - ready-for-agent
+status: done
+labels: []
 legacy_id: "4.9"
 phase: 4
 depends_on:
   - "4.11"
   - "4.12"
+  - "4.13"
+  - "4.14"
+  - "4.15"
 feature: "hardening-polish"
 issue: 9
 ---
@@ -29,16 +31,19 @@ Internal repo path, historical doc filenames under `NodeCode_*`, and git history
 
 ## Acceptance criteria
 
-- [ ] User-visible product name is **NodePad** (not NodeCode) in the running app chrome and primary empty/help copy.
-- [ ] Document title / tab label (browser) reflects NodePad when the app is open.
-- [ ] No functional regression: create/load/save, Heads, assembly, and canvas behavior unchanged aside from branding strings.
-- [ ] Ticket stays in **Phase 4 (hardening-polish)** timing — not pulled ahead of Phase 3 document-type work.
+- [x] User-visible product name is **NodePad** (not NodeCode) in the running app chrome and primary empty/help copy.
+- [x] Document title / tab label (browser) reflects NodePad when the app is open.
+- [x] No functional regression: create/load/save, Heads, assembly, and canvas behavior unchanged aside from branding strings.
+- [x] Ticket stays in **Phase 4 (hardening-polish)** timing — not pulled ahead of Phase 3 document-type work.
 
 ## Blocked by
 
-- **4.11** Container-chain disconnect drops active path — must be done first.
-- **4.12** Restore insert node onto connection by drag — must be done first.
-- Connection integrity bugs ship before the public rename.
+- **4.11** Container-chain disconnect drops active path — must be done first (**done**).
+- **4.12** Restore insert node onto connection by drag — must be done first (**done**).
+- **4.13** Multi-select drag-onto container parenting — must be done first.
+- **4.14** Shift-release connection on empty canvas creates and connects node — must be done first.
+- **4.15** Ctrl/Cmd+Enter while editing creates next connected node — must be done first.
+- Connection integrity and frictionless authoring polish ship before the public rename.
 
 ## Do not
 
@@ -50,3 +55,9 @@ Internal repo path, historical doc filenames under `NodeCode_*`, and git history
 ## Done when
 
 A user opening the app clearly sees **NodePad** as the product name with no accidental “NodeCode” left in primary UI chrome.
+
+## Completion notes
+
+- Product name **NodeCode → NodePad** in: browser title, empty canvas, boot error, file picker copy, `projects/README.md`, `CONTEXT.md`.
+- Coding chrome **Code View → Document View** (and “Code spacing” → “Document spacing”) in top bar, sidebar tooltip, panel header, Head settings, tooltips.
+- **Unchanged:** Tokyo Night colors, graph model, assembly, CSS/JS internal ids (`codeView*`, `.code-view-panel`, `toggle-code-view`), historical `NodeCode_*` docs, markdown content-type label “Code”.

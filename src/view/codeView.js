@@ -1,5 +1,6 @@
 /**
- * Code View — toggleable read-only assembly panel + browser-style Head tabs
+ * Document View — toggleable read-only assembly panel + browser-style Head tabs
+ * (Module / CSS ids keep codeView* names for internal compatibility.)
  *
  * Ticket 4.4: live JSON/YAML validity badge in the header (informational only).
  */
@@ -38,7 +39,7 @@ export function initCodeView(options = {}) {
     'display:flex;align-items:center;gap:10px;min-width:0;';
 
   const title = document.createElement('span');
-  title.textContent = 'Code View';
+  title.textContent = 'Document View';
   titleRow.appendChild(title);
 
   validationBadgeEl = document.createElement('span');
@@ -193,7 +194,7 @@ function renderTabs(project) {
   }
 }
 
-/** Show or hide the Code View */
+/** Show or hide the Document View panel */
 export function showCodeView(show) {
   if (!panelEl) return;
   open = !!show;
@@ -208,7 +209,7 @@ export function isCodeViewOpen() {
 }
 
 /**
- * Update the Code View content + tabs from project.
+ * Update the Document View content + tabs from project.
  * @param {object} project
  * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
  */

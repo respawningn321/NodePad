@@ -416,7 +416,7 @@ function buildHeadStructurePanel(project, node) {
 
   const typeSelect = document.createElement('select');
   typeSelect.className = 'head-structure-select head-doc-type';
-  typeSelect.title = 'Document type for Code View assembly';
+  typeSelect.title = 'Document type for Document View assembly';
   for (const opt of DOC_TYPE_OPTIONS) {
     const o = document.createElement('option');
     o.value = opt.value;
@@ -443,7 +443,7 @@ function buildHeadStructurePanel(project, node) {
     spaceLabel.textContent = 'Spacing';
     const spaceSelect = document.createElement('select');
     spaceSelect.className = 'head-structure-select';
-    spaceSelect.title = 'Gap between nodes in Code View';
+    spaceSelect.title = 'Gap between nodes in Document View';
     for (const [val, lab] of [
       ['double', 'Double'],
       ['single', 'Single']
@@ -953,7 +953,7 @@ export function renderAllNodes(
       hint = document.createElement('div');
       hint.className = 'canvas-empty-hint';
       hint.innerHTML =
-        '<h2>NodeCode</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Drag empty = pan · Shift+drag = marquee · Ctrl+click = multi-select · Drag handle + Shift-release empty = create &amp; connect · Double-click a node to edit</span></p>';
+        '<h2>NodePad</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Drag empty = pan · Shift+drag = marquee · Ctrl+click = multi-select · Drag handle + Shift-release empty = create &amp; connect · Double-click a node to edit</span></p>';
       wrapperEl.parentElement.appendChild(hint);
     }
     if (hint) hint.style.display = '';

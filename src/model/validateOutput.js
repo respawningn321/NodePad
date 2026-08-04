@@ -1,5 +1,5 @@
 /**
- * Basic Code View output validation (ticket 4.4)
+ * Basic Document View output validation (ticket 4.4)
  *
  * Informational only — never rewrites node content or assembled text.
  * JSON uses JSON.parse. YAML uses a lightweight structural check (no deps).
@@ -20,7 +20,7 @@ function documentKind(documentType) {
 }
 
 /**
- * Validate assembled Code View text for the active Head document type.
+ * Validate assembled Document View text for the active Head document type.
  *
  * @param {string} text assembled output
  * @param {string|null|undefined} documentType Head documentType

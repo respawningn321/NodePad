@@ -34,7 +34,7 @@ export function syncIdCounterFromProject(project) {
 
 /**
  * True if this node is a Head (isHead flag or is the active assembly root).
- * Heads are pure config: no top handle, never assembled into Code View.
+ * Heads are pure config: no top handle, never assembled into Document View.
  */
 export function isHeadNode(project, nodeOrId) {
   if (!project || nodeOrId == null) return false;

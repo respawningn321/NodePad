@@ -519,7 +519,7 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
 
 /**
  * When a rewired edge is parent↔child, re-home it onto a free sibling so
- * chains nested one-at-a-time keep sibling connections for Code View.
+ * chains nested one-at-a-time keep sibling connections for Document View.
  */
 function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descendants) {
   const hasOut = id => existingEdges.some(e => e.source === id);

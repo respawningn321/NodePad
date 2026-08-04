@@ -61,7 +61,7 @@ export function createProject() {
     version: PROJECT_VERSION,
     name: 'untitled',
     activeHeadId: null,
-    /** Ordered Head ids open as Code View tabs (1.3) */
+    /** Ordered Head ids open as Document View tabs (1.3) */
     openTabIds: [],
     showTitlesInCodeView: true,
     /** 'single' = one newline between nodes; 'double' = blank line between */

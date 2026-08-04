@@ -1,6 +1,6 @@
 /**
- * NodeCode — Main Entry Point
- * Visual Node-Based Code Organizer v0
+ * NodePad — Main Entry Point
+ * Visual node-based document organizer (v0.1)
  * Pure HTML/CSS/JS — Zero Dependencies
  */
 
@@ -87,7 +87,7 @@ import {
 import { initKeyboard } from './interaction/keyboard.js';
 
 // ── Render scheduling (ticket 4.6) ─────────────────────
-/** Debounce Code View assembly while typing (~keystroke thrash). */
+/** Debounce Document View assembly while typing (~keystroke thrash). */
 const CODE_VIEW_DEBOUNCE_MS = 120;
 let codeViewTimer = null;
 /** Coalesce edge SVG rebuilds to one per animation frame during light updates. */
@@ -123,7 +123,7 @@ function renderAll() {
   const vp = getViewport();
   project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
 
-  // One reachability pass shared by nodes, edges, and Code View (4.6)
+  // One reachability pass shared by nodes, edges, and Document View (4.6)
   const reachable = getReachableNodes(project);
   renderAllNodes(
     project,
@@ -167,7 +167,7 @@ function reportChainResult(result) {
 
 /**
  * Light update after in-place content edits (no full node DOM rebuild).
- * Edges: rAF-coalesced. Code View: debounced while typing.
+ * Edges: rAF-coalesced. Document View: debounced while typing.
  */
 function renderLight() {
   scheduleEdgesRender();
@@ -293,7 +293,7 @@ async function init() {
       if (node && nodeEl && !node.collapsed) {
         node.height = nodeEl.offsetHeight;
       }
-      // Edges rAF + Code View debounced (no full node rebuild)
+      // Edges rAF + Document View debounced (no full node rebuild)
       renderLight();
     },
     // Selection / multi-select is owned by pointer.js (Ctrl+click, marquee, etc.)
@@ -727,9 +727,9 @@ async function init() {
 }
 
 init().catch((err) => {
-  console.error('NodeCode failed to start', err);
+  console.error('NodePad failed to start', err);
   document.body.innerHTML =
-    '<pre style="color:#F7768E;padding:24px;font-family:monospace">Failed to start NodeCode:\n' +
+    '<pre style="color:#F7768E;padding:24px;font-family:monospace">Failed to start NodePad:\n' +
     (err && err.message ? err.message : String(err)) +
     '</pre>';
 });

@@ -872,7 +872,7 @@ function pruneOpenTabs() {
 }
 
 /**
- * Add a Head id to the Code View tab list (no-op if already open).
+ * Add a Head id to the Document View tab list (no-op if already open).
  * Does not change activeHeadId by itself.
  */
 export function openTab(headId) {
@@ -888,7 +888,7 @@ export function openTab(headId) {
 }
 
 /**
- * Close a Code View tab. Head stays on the canvas.
+ * Close a Document View tab. Head stays on the canvas.
  * If the closed tab was active, activate another open tab (or null).
  */
 export function closeTab(headId) {
@@ -913,7 +913,7 @@ export function closeTab(headId) {
 /**
  * Set the active assembly root. Only existing Heads (isHead) may be activated.
  * Does NOT promote content nodes to Head (1.2b: no promote-to-Head).
- * Also opens a Code View tab for that Head (1.3).
+ * Also opens a Document View tab for that Head (1.3).
  */
 export function doSetActiveHead(nodeId) {
   if (!nodeId) return false;
@@ -944,7 +944,7 @@ export function doSetHead(nodeId) {
 
 /**
  * Create a new Head (pure config) at canvas position — "New Head / New File".
- * Makes it active and opens a Code View tab by default.
+ * Makes it active and opens a Document View tab by default.
  */
 export function doCreateHead(x, y, title = '', makeActive = true) {
   pushUndo();
@@ -1189,7 +1189,7 @@ export function updateNodeField(nodeId, field, value) {
 }
 
 /**
- * Code View spacing for a Head (plain structure settings).
+ * Document View spacing for a Head (plain structure settings).
  * Writes to the Head’s settings; keeps project.codeSpacing as legacy mirror
  * when updating the active Head so older paths still read a value.
  * @param {'single'|'double'} mode
@@ -1330,7 +1330,7 @@ export function getPlainIndentHelp(headId = null) {
 
 /**
  * JSON layout for a Head: pretty (multi-line) or compact (single-line).
- * Global for that Head’s JSON Code View output.
+ * Global for that Head’s JSON Document View output.
  * @param {'pretty'|'compact'} layout
  * @param {string|null} [headId]
  * @returns {'pretty'|'compact'|null}
@@ -1555,20 +1555,20 @@ export function getReachable() {
   return getReachableNodes(project);
 }
 
-/** Toggle code view open flag */
+/** Toggle Document View open flag */
 export function toggleCodeView() {
   project.codeViewOpen = !project.codeViewOpen;
   scheduleAutosave();
   return project.codeViewOpen;
 }
 
-/** Set code view open */
+/** Set Document View open */
 export function setCodeViewOpen(open) {
   project.codeViewOpen = !!open;
   scheduleAutosave();
 }
 
-/** Toggle show titles in code view */
+/** Toggle show titles in Document View */
 export function toggleShowTitles() {
   project.showTitlesInCodeView = !project.showTitlesInCodeView;
   scheduleAutosave();
