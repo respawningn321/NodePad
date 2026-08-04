@@ -428,7 +428,8 @@ export function doReparentManyOntoInGesture(childIds, parentId) {
     // Defer fit until after the full batch
     const ok = attachChild(project, parentId, childId, {
       rewireEdges: true,
-      fit: false
+      fit: false,
+      connectChain: true
     });
     if (!ok) {
       // Should not happen after pre-validation; avoid reporting success
@@ -985,6 +986,81 @@ export function tryConnect(sourceId, targetId) {
   }
   scheduleAutosave();
   return { ok: true };
+}
+
+/**
+ * Create a free node at (x, y) and wire it from a connection-handle drag (ticket 4.14).
+ * - handleType 'bottom' → fromNode → new (new is target)
+ * - handleType 'top' → new → fromNode (new is source)
+ * If `from` is nested in a container, the new node joins the same container and
+ * the container (and ancestors) auto-fit to encompass it.
+ * Single undo frame. Selects the new node and enters body edit.
+ * @returns {{ ok: boolean, reason?: string, node?: object }}
+ */
+export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
+  const from = project.nodes.find(n => n.id === fromNodeId);
+  if (!from) return { ok: false, reason: 'Node not found' };
+  if (handleType !== 'bottom' && handleType !== 'top') {
+    return { ok: false, reason: 'Invalid handle' };
+  }
+
+  // Origin-side capacity before we allocate a node (fail closed, no undo frame)
+  if (handleType === 'bottom') {
+    if (project.edges.some(e => e.source === fromNodeId)) {
+      return { ok: false, reason: 'Source already has an outgoing connection' };
+    }
+  } else {
+    if (isHeadNode(project, from)) {
+      return { ok: false, reason: 'Head cannot receive connections' };
+    }
+    if (project.edges.some(e => e.target === fromNodeId)) {
+      return { ok: false, reason: 'Target already has an incoming connection' };
+    }
+  }
+
+  const sx = snapToGrid(x);
+  const sy = snapToGrid(y);
+
+  pushUndo();
+  const node = createNode(project, sx, sy, '', '');
+
+  const sourceId = handleType === 'bottom' ? fromNodeId : node.id;
+  const targetId = handleType === 'bottom' ? node.id : fromNodeId;
+
+  const reason = getConnectError(project, sourceId, targetId);
+  if (reason) {
+    project.nodes = project.nodes.filter(n => n.id !== node.id);
+    undoStack.pop();
+    return { ok: false, reason };
+  }
+
+  if (!createEdge(project, sourceId, targetId)) {
+    project.nodes = project.nodes.filter(n => n.id !== node.id);
+    undoStack.pop();
+    return { ok: false, reason: 'Could not create connection' };
+  }
+
+  // Nested origin → same container family + auto-expand frame.
+  // Edge is already correct (sibling chain); skip rewire + chain-append.
+  // fit:false here — ensureChildInWell + fitContainerAndAncestors once after.
+  const nestParentId = from.parentId || null;
+  if (nestParentId) {
+    const attached = attachChild(project, nestParentId, node.id, {
+      rewireEdges: false,
+      connectChain: false,
+      fit: false
+    });
+    if (attached) {
+      ensureChildInWell(project, nestParentId, node.id);
+      fitContainerAndAncestors(project, nestParentId);
+    }
+  }
+
+  selectedIds = [node.id];
+  editingNodeId = node.id;
+  editingField = 'body';
+  scheduleAutosave();
+  return { ok: true, node };
 }
 
 /**

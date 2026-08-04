@@ -15,6 +15,7 @@ import {
   commitMoveNodes,
   beginGesture,
   tryConnect,
+  doCreateAndConnectFromHandle,
   doInsertNodeOnEdge,
   doReparentManyOntoInGesture,
   doUnparentIfOutsideInGesture,
@@ -34,7 +35,9 @@ import { isHeadNode } from '../model/node.js';
 import {
   findNodeAtPoint,
   getDescendantIds,
-  isHiddenByCollapse
+  isHiddenByCollapse,
+  DEFAULT_NODE_W,
+  DEFAULT_NODE_H
 } from '../model/hierarchy.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
@@ -62,6 +65,15 @@ let currentDragIds = [];
 let dragOrigins = new Map(); // id → { x, y }
 let currentConnectId = null;
 let connectHandleType = null;
+/**
+ * Shift-create intent for connection drag (ticket 4.14).
+ * Armed if Shift is down at handle grab, pressed during the drag, or held
+ * at mouseup. Relying on mouseup.shiftKey alone fails often when Shift is
+ * released a frame early (common) or when the browser drops the modifier bit.
+ */
+let connectCreateArmed = false;
+/** Live Shift key tracking (keydown/keyup), more reliable than event.shiftKey alone. */
+let shiftKeyHeld = false;
 let dragAnchorId = null;
 let dragOffset = { x: 0, y: 0 };
 let dragMoved = false;
@@ -145,6 +157,35 @@ export function initPointerInteractions(canvasEl, wrapperEl, callbacks = {}) {
   canvasEl.addEventListener('contextmenu', onContextClick);
   document.addEventListener('mousemove', onMouseMove);
   document.addEventListener('mouseup', onMouseUp);
+  // Track Shift independently of mouseup.shiftKey (4.14 create-on-empty)
+  document.addEventListener('keydown', onModifierKeyDown);
+  document.addEventListener('keyup', onModifierKeyUp);
+  window.addEventListener('blur', onWindowBlur);
+}
+
+function onModifierKeyDown(e) {
+  if (e.key !== 'Shift') return;
+  shiftKeyHeld = true;
+  if (isConnecting) connectCreateArmed = true;
+}
+
+function onModifierKeyUp(e) {
+  if (e.key !== 'Shift') return;
+  shiftKeyHeld = false;
+  // Keep connectCreateArmed until mouseup so early Shift release still creates
+}
+
+function onWindowBlur() {
+  shiftKeyHeld = false;
+}
+
+/** True if Shift-create should run for the current connection finish. */
+function wantsConnectCreate(e) {
+  return !!(
+    connectCreateArmed ||
+    shiftKeyHeld ||
+    (e && (e.shiftKey || e.getModifierState?.('Shift')))
+  );
 }
 
 function onMouseDownCapture(e) {
@@ -281,7 +322,7 @@ function onMouseDown(e) {
     e.stopPropagation();
     e.preventDefault();
     stopEditing();
-    startConnection(handle);
+    startConnection(handle, e);
     return;
   }
 
@@ -488,6 +529,8 @@ function onMouseMove(e) {
   }
 
   if (isConnecting && currentConnectId) {
+    // Arm Shift-create as soon as Shift is held mid-drag (not only at mouseup)
+    if (e.shiftKey || shiftKeyHeld) connectCreateArmed = true;
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
     const sourceNode = getState().nodes.find(n => n.id === currentConnectId);
     if (sourceNode) {
@@ -711,6 +754,7 @@ function onMouseUp(e) {
     isConnecting = false;
     currentConnectId = null;
     connectHandleType = null;
+    connectCreateArmed = false;
   }
 }
 
@@ -762,34 +806,84 @@ function updateInsertHover(canvasX, canvasY, nodeId) {
 function finishConnection(e) {
   const el = document.elementFromPoint(e.clientX, e.clientY);
   const handle = el?.closest?.('.handle');
-  if (!handle) return;
+  const wantCreate = wantsConnectCreate(e);
 
-  const otherId = handle.dataset.nodeId;
-  const otherType = handle.dataset.handleType;
-  if (!otherId || otherId === currentConnectId) return;
+  // Valid opposite handle on a *different* node → normal connect only
+  // (Shift must not invent a second node when a real target handle is hit).
+  if (handle) {
+    const otherId = handle.dataset.nodeId;
+    const otherType = handle.dataset.handleType;
+    if (otherId && otherId !== currentConnectId) {
+      let sourceId = null;
+      let targetId = null;
 
-  let sourceId = null;
-  let targetId = null;
+      if (connectHandleType === 'bottom' && otherType === 'top') {
+        sourceId = currentConnectId;
+        targetId = otherId;
+      } else if (connectHandleType === 'top' && otherType === 'bottom') {
+        sourceId = otherId;
+        targetId = currentConnectId;
+      }
 
-  if (connectHandleType === 'bottom' && otherType === 'top') {
-    sourceId = currentConnectId;
-    targetId = otherId;
-  } else if (connectHandleType === 'top' && otherType === 'bottom') {
-    sourceId = otherId;
-    targetId = currentConnectId;
-  } else {
+      if (sourceId && targetId) {
+        const result = tryConnect(sourceId, targetId);
+        if (result.ok) {
+          onRender();
+        } else if (result.reason) {
+          showToast(result.reason);
+        }
+        return;
+      }
+      // Wrong polarity handle (e.g. bottom→bottom): fall through to Shift-create
+      // if armed, otherwise cancel.
+    } else if (!wantCreate) {
+      // Released on own handle / origin without create intent → cancel
+      return;
+    }
+    // Own handle + Shift-create intent → create at drop point (fall through)
+  }
+
+  // Not a successful handle connect: Shift intent → create + connect (ticket 4.14).
+  // Plain release cancels so users can abort or rearrange before connecting.
+  if (!wantCreate) return;
+  if (!currentConnectId || !connectHandleType) return;
+
+  // Do not spawn under chrome panels (code view / menus). Node bodies and
+  // empty canvas both allowed so container wells and near-misses still work.
+  if (
+    el?.closest?.(
+      '.code-view-panel, .top-bar, .sidebar, .context-menu, .node-settings-menu'
+    )
+  ) {
     return;
   }
 
-  const result = tryConnect(sourceId, targetId);
+  const canvasPos = clientToCanvas(e.clientX, e.clientY);
+  // Place node so the drop point is near the connected handle (top-center for
+  // bottom→new, bottom-center for top→new) rather than raw top-left.
+  let placeX = canvasPos.x - DEFAULT_NODE_W / 2;
+  let placeY = canvasPos.y;
+  if (connectHandleType === 'top') {
+    // New node is the source above the drop; put its bottom near the cursor
+    placeY = canvasPos.y - DEFAULT_NODE_H;
+  }
+
+  const result = doCreateAndConnectFromHandle(
+    currentConnectId,
+    connectHandleType,
+    placeX,
+    placeY
+  );
   if (result.ok) {
+    window._selectedNode = result.node?.id || null;
+    showToast('Node created');
     onRender();
   } else if (result.reason) {
     showToast(result.reason);
   }
 }
 
-function startConnection(handleEl) {
+function startConnection(handleEl, downEvent = null) {
   const nodeId = handleEl.dataset.nodeId;
   const handleType = handleEl.dataset.handleType;
   const project = getState();
@@ -800,6 +894,11 @@ function startConnection(handleEl) {
   isConnecting = true;
   currentConnectId = nodeId;
   connectHandleType = handleType;
+  // Shift already down at grab (Shift → drag handle → release) arms create
+  connectCreateArmed = !!(
+    shiftKeyHeld ||
+    (downEvent && (downEvent.shiftKey || downEvent.getModifierState?.('Shift')))
+  );
 }
 
 function onDblClick(e) {

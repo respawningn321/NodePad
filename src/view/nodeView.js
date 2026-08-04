@@ -942,7 +942,7 @@ export function renderAllNodes(
       hint = document.createElement('div');
       hint.className = 'canvas-empty-hint';
       hint.innerHTML =
-        '<h2>NodeCode</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Drag empty = pan · Shift+drag = marquee · Ctrl+click = multi-select · Double-click a node to edit</span></p>';
+        '<h2>NodeCode</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Drag empty = pan · Shift+drag = marquee · Ctrl+click = multi-select · Drag handle + Shift-release empty = create &amp; connect · Double-click a node to edit</span></p>';
       wrapperEl.parentElement.appendChild(hint);
     }
     if (hint) hint.style.display = '';

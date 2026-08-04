@@ -334,11 +334,15 @@ export function detachFromParent(project, nodeId) {
 
 /**
  * Attach child under parent. Makes parent a container.
- * @param {{ rewireEdges?: boolean, fit?: boolean }} [opts]
+ * @param {{ rewireEdges?: boolean, fit?: boolean, connectChain?: boolean }} [opts]
+ *   connectChain=false skips auto chain-append when the caller already wired edges
+ *   (e.g. ticket 4.14 create-and-connect into a nested origin).
  */
 export function attachChild(project, parentId, childId, opts = {}) {
   const rewireEdges = opts.rewireEdges !== false;
   const fit = opts.fit !== false;
+  // When false, skip auto chain-append (caller already wired edges, e.g. 4.14 create)
+  const connectChain = opts.connectChain !== false;
 
   if (wouldCreateHierarchyCycle(project, childId, parentId)) return false;
   const parent = getNode(project, parentId);
@@ -364,7 +368,7 @@ export function attachChild(project, parentId, childId, opts = {}) {
 
   if (rewireEdges) rewireExternalEdgesToParent(project, parentId, [childId]);
   // Append to the bottom of the sibling chain when the new child is free
-  connectChildToChainTail(project, parentId, childId);
+  if (connectChain) connectChildToChainTail(project, parentId, childId);
   if (fit) {
     // Place new child into the children well if it still overlaps content
     ensureChildInWell(project, parentId, childId);
