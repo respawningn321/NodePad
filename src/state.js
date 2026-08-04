@@ -1064,6 +1064,26 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
 }
 
 /**
+ * Create the next node below `fromNodeId` and connect current → new (ticket 4.15).
+ * Used by Ctrl/Cmd+Enter while editing. Placement is grid-snapped below the origin
+ * with clear vertical spacing. Reuses doCreateAndConnectFromHandle for edge rules,
+ * container nest + auto-fit, single undo frame, and body edit on the new node.
+ * @returns {{ ok: boolean, reason?: string, node?: object }}
+ */
+export function doCreateNextConnectedNode(fromNodeId) {
+  const from = project.nodes.find(n => n.id === fromNodeId);
+  if (!from) return { ok: false, reason: 'Node not found' };
+
+  const h = from.height || DEFAULT_NODE_H;
+  // Two grid units of breathing room so the new node never lands on the origin
+  const gap = 40;
+  const x = from.position.x;
+  const y = from.position.y + h + gap;
+
+  return doCreateAndConnectFromHandle(fromNodeId, 'bottom', x, y);
+}
+
+/**
  * Wire nodes in order: ids[0]→ids[1]→… Invalid links skipped with reasons.
  * @returns {{ created: number, skipped: { from: string, to: string, reason: string }[] }}
  */

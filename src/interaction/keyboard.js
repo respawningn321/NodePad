@@ -5,11 +5,13 @@
 import {
   doDeleteSelected,
   doDuplicateSelected,
+  doCreateNextConnectedNode,
   undo,
   toggleCodeView,
   stopEditing,
   getEditing
 } from '../state.js';
+import { showToast } from '../view/toast.js';
 
 export function initKeyboard(callbacks = {}) {
   const onRender = callbacks.onRender || (() => window._onRender && window._onRender());
@@ -23,6 +25,23 @@ export function initKeyboard(callbacks = {}) {
         stopEditing();
         onRender();
       }
+      return;
+    }
+
+    // Ctrl/Cmd+Enter while editing → create next connected node (ticket 4.15).
+    // Must run before the isEditingText bail-out so bare Enter still inserts newlines.
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      const editingId = getEditing();
+      if (editingId) {
+        e.preventDefault();
+        const result = doCreateNextConnectedNode(editingId);
+        if (result.ok) {
+          onRender();
+        } else if (result.reason) {
+          showToast(result.reason);
+        }
+      }
+      // Not editing: no-op for this feature
       return;
     }
 
