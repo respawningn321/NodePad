@@ -841,6 +841,19 @@ function placeCaretAtEnd(el) {
   sel.addRange(range);
 }
 
+/** Ctrl/Cmd+Enter — tolerate key/code/keyCode variants across browsers */
+function isModEnter(e) {
+  if (!(e.metaKey || e.ctrlKey)) return false;
+  if (e.altKey) return false;
+  return (
+    e.key === 'Enter' ||
+    e.code === 'Enter' ||
+    e.code === 'NumpadEnter' ||
+    e.keyCode === 13 ||
+    e.which === 13
+  );
+}
+
 function applyEditable(el, isEditing, onInput) {
   if (isEditing) {
     el.contentEditable = 'true';
@@ -848,9 +861,18 @@ function applyEditable(el, isEditing, onInput) {
     el.addEventListener('input', onInput);
     el.addEventListener('mousedown', (e) => e.stopPropagation());
     el.addEventListener('keydown', (e) => {
-      // Ctrl/Cmd+Enter is handled in capture on document (keyboard.js) so it is
-      // not swallowed here. Still stop other keys from reaching canvas shortcuts.
+      // Keep canvas shortcuts (Delete, etc.) from firing while typing.
       e.stopPropagation();
+
+      // Ctrl/Cmd+Enter → create next connected node (ticket 4.15).
+      // Must live here (same as Escape): document bubble never sees this event.
+      if (isModEnter(e)) {
+        e.preventDefault();
+        const nodeId = el.closest('[data-node-id]')?.dataset?.nodeId;
+        if (nodeId) cb('onCreateNextConnected', nodeId);
+        return;
+      }
+
       if (e.key === 'Escape') {
         e.preventDefault();
         cb('onStopEdit');

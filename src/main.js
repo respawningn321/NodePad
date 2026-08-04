@@ -71,6 +71,7 @@ import {
   flushAutosave,
   startEditing,
   stopEditing,
+  doCreateNextConnectedNode,
   markDirty
 } from './state.js';
 import { showToast } from './view/toast.js';
@@ -339,6 +340,20 @@ async function init() {
     onStopEdit() {
       stopEditing();
       renderAll();
+    },
+    // Ctrl/Cmd+Enter while typing in a node field (ticket 4.15)
+    onCreateNextConnected(nodeId) {
+      if (!nodeId) return;
+      const result = doCreateNextConnectedNode(nodeId);
+      if (result.ok) {
+        // Drop sticky focus from the old contenteditable before rebuild
+        if (document.activeElement && document.activeElement.blur) {
+          document.activeElement.blur();
+        }
+        renderAll();
+      } else if (result.reason) {
+        showToast(result.reason);
+      }
     },
     onHeadSettings(nodeId, e) {
       selectNode(nodeId);

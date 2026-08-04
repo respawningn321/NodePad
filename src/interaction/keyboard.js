@@ -1,44 +1,23 @@
 /**
  * Keyboard shortcuts
+ *
+ * Note: Ctrl/Cmd+Enter while editing is handled in nodeView applyEditable
+ * (same path as Escape). Editable fields stopPropagation on keydown, so a
+ * document listener never sees that chord while typing.
  */
 
 import {
   doDeleteSelected,
   doDuplicateSelected,
-  doCreateNextConnectedNode,
   undo,
   toggleCodeView,
   stopEditing,
   getEditing
 } from '../state.js';
-import { showToast } from '../view/toast.js';
 
 export function initKeyboard(callbacks = {}) {
   const onRender = callbacks.onRender || (() => window._onRender && window._onRender());
   const onToggleCodeView = callbacks.onToggleCodeView || (() => window._onToggleCodeView && window._onToggleCodeView());
-
-  // Capture phase: node contenteditables call stopPropagation() on keydown, so a
-  // bubble-phase document listener never sees Ctrl/Cmd+Enter while typing.
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key !== 'Enter' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
-
-      const editingId = resolveEditingNodeId(e.target);
-      if (!editingId) return; // not editing → no-op for this feature
-
-      e.preventDefault();
-      e.stopPropagation();
-      const result = doCreateNextConnectedNode(editingId);
-      if (result.ok) {
-        onRender();
-      } else if (result.reason) {
-        showToast(result.reason);
-      }
-    },
-    true
-  );
 
   document.addEventListener('keydown', (e) => {
     // Escape always exits edit mode / menus
@@ -77,17 +56,6 @@ export function initKeyboard(callbacks = {}) {
       onToggleCodeView();
     }
   });
-}
-
-/**
- * Prefer store edit id; fall back to the focused contenteditable's node so a
- * brief state/DOM mismatch still creates from the field the user is typing in.
- */
-function resolveEditingNodeId(target) {
-  const fromState = getEditing();
-  if (fromState) return fromState;
-  if (!isEditingText(target)) return null;
-  return target?.closest?.('[data-node-id]')?.dataset?.nodeId || null;
 }
 
 function isEditingText(target) {
