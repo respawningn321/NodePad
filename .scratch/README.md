@@ -72,14 +72,40 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 | 28 | [issue-008.md](./hardening-polish/issue-008.md) | 4.8 | Container auto-resize vs manual handle | **done** |
 | 29 | [issue-011.md](./hardening-polish/issue-011.md) | 4.11 | Container-chain disconnect drops active path | **done** |
 | 30 | [issue-012.md](./hardening-polish/issue-012.md) | 4.12 | Restore insert node onto connection by drag | **done** |
-| 31 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (blocked by **4.11**, **4.12**) |
-| 32 | [issue-010.md](./hardening-polish/issue-010.md) | 4.10 | GitHub README + project definition pack | open (**LAST** — blocked by all other tickets) |
+| 31 | [issue-013.md](./hardening-polish/issue-013.md) | 4.13 | Multi-select drag-onto container parenting | **done** |
+| 32 | [issue-014.md](./hardening-polish/issue-014.md) | 4.14 | Shift-release connection on empty → create + connect | **done** |
+| 33 | [issue-015.md](./hardening-polish/issue-015.md) | 4.15 | Ctrl/Cmd+Enter while editing → next connected node | open (`ready-for-agent`) |
+| 34 | [issue-009.md](./hardening-polish/issue-009.md) | 4.9 | Rebrand NodeCode → NodePad | open (blocked by **4.13**, **4.14**, **4.15**) |
+| 35 | [issue-010.md](./hardening-polish/issue-010.md) | 4.10 | GitHub README + project definition pack | open (**v0.1 LAST** — blocked by remaining **v0.1 ship** tickets only) |
+
+**v0.1 ship frontier:** **4.13** → **4.15** (parallel OK) → **4.9** → **4.10** → hand to testers.  
+Do **not** block ship on architecture Phase 5 / 6.
+
+---
+
+## After v0.1 ship — **v0.1.1** track
+
+### `architecture-readiness` (Phase 5 → v0.1.1)
+
+Explore → plan → stand up Phase 6 extracts. **Deferred out of v0.1** so testers get a build sooner; feedback should inform what to deepen. Still **not** parked until v0.5/v1.0 — run in **v0.1.1** after ship (ideally after first tester notes).
+
+See [architecture-readiness/README.md](./architecture-readiness/README.md).
+
+| Order | File | Legacy | Title | Status |
+|------:|------|--------|-------|--------|
+| — | [issue-001.md](./architecture-readiness/issue-001.md) | 5.1 | Codebase explore & health review | open (**v0.1.1**, blocked by **4.10**) |
+| — | [issue-002.md](./architecture-readiness/issue-002.md) | 5.2 | Refactor plan + Phase 6 extract queue | open (**v0.1.1**, blocked by **5.1**) |
+| — | [issue-003.md](./architecture-readiness/issue-003.md) | 5.3 | Decision log + publish Phase 6 Wave A | open (**v0.1.1**, blocked by **5.2**) |
+
+### Phase 6 — module extracts (v0.1.1, created by 5.2 / 5.3)
+
+Not filed yet. Do **not** invent empty 6.x issues before the plan exists. Does **not** block v0.1 **4.10**.
 
 ---
 
 ## How to use an issue
 
-1. Open the next incomplete issue (status not `done` / `wontfix`).
+1. Open the next incomplete issue (status not `done` / `wontfix`) on the track you are shipping (**v0.1** vs **v0.1.1**).
 2. Read **Hard Constraints**, **Goal**, **Acceptance criteria**, and **Do not**.
 3. Implement only that issue.
 4. Set `status: done` in front-matter when ACs are met; clear open triage labels.
@@ -87,9 +113,11 @@ Work **top-to-bottom**. Do not skip phases. Phase 0 (`0.1`–`0.4`) is complete 
 
 `depends_on` still uses **legacy IDs** (`1.2a`, `2.1`, …) for stable cross-references.
 
-### Special case: ticket **4.10** (publish last)
+### Special case: ticket **4.10** (v0.1 publish last)
 
-[issue-010.md](./hardening-polish/issue-010.md) is blocked by **`ALL_OTHER_V0_1_TICKETS`**: every other current **and future** issue in this tracker must be `done` or `wontfix` before anyone works it. Do not claim 4.10 early. It is the final implement step for a public README + maintainer project-definition pack.
+[issue-010.md](./hardening-polish/issue-010.md) is blocked by **`ALL_OTHER_V0_1_SHIP_TICKETS`**: every other **v0.1 ship** issue must be `done` or `wontfix`.  
+
+**Excluded from that gate (v0.1.1+):** Phase 5 `architecture-readiness/*`, future Phase 6 module-extract issues, and any ticket whose front-matter or this README marks `track: 0.1.1` (or later). Do not claim 4.10 while **4.13**, **4.15**, or **4.9** (or other open Phase 1–4 ship work) remains open.
 
 ## Reference specs
 

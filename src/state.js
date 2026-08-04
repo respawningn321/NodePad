@@ -51,6 +51,9 @@ import {
 import {
   setContainerFlag,
   reparentOnto,
+  attachChild,
+  ensureChildInWell,
+  wouldCreateHierarchyCycle,
   fitContainerAndAncestors,
   expandDragIds,
   wrapNodesInContainer,
@@ -359,6 +362,88 @@ export function doReparentOntoInGesture(childId, parentId) {
   // reparentOnto → attachChild already calls connectChildToChainTail
   scheduleAutosave();
   return { ok: true };
+}
+
+/**
+ * Multi-select drag-onto without an extra undo frame (ticket 4.13).
+ * Nests every intentional id under parentId, all-or-nothing.
+ * Expanded drag descendants that were not selected are not nested.
+ * Fit runs once after the batch so children are not snapped mid-nest.
+ *
+ * @param {string|string[]} childIds intentional selection ids
+ * @param {string} parentId drop target
+ * @returns {{ ok: boolean, count?: number, reason?: string }}
+ */
+export function doReparentManyOntoInGesture(childIds, parentId) {
+  const raw = (
+    Array.isArray(childIds) ? childIds : childIds ? [childIds] : []
+  ).filter(Boolean);
+  const seen = new Set();
+  const list = [];
+  for (const id of raw) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    list.push(id);
+  }
+
+  if (!parentId || list.length === 0) {
+    return { ok: false, reason: 'Invalid drop target' };
+  }
+  const parent = project.nodes.find(n => n.id === parentId);
+  if (!parent) return { ok: false, reason: 'Node not found' };
+
+  // Never nest the target into itself
+  const toNest = list.filter(id => id !== parentId);
+  if (toNest.length === 0) {
+    return { ok: false, reason: 'Invalid drop target' };
+  }
+
+  // Validate all first — refuse entire batch on any illegal hierarchy
+  for (const childId of toNest) {
+    const child = project.nodes.find(n => n.id === childId);
+    if (!child) return { ok: false, reason: 'Node not found' };
+    if (wouldCreateHierarchyCycle(project, childId, parentId)) {
+      return {
+        ok: false,
+        reason: 'Cannot parent a node into its own descendant'
+      };
+    }
+  }
+
+  // Single intentional → reuse the single-node path (fit + chain identical)
+  if (toNest.length === 1) {
+    const one = doReparentOntoInGesture(toNest[0], parentId);
+    return one.ok ? { ok: true, count: 1 } : one;
+  }
+
+  let count = 0;
+  for (const childId of toNest) {
+    const child = project.nodes.find(n => n.id === childId);
+    if (!child) continue;
+    if (child.parentId === parentId) {
+      connectChildToChainTail(project, parentId, childId);
+      count += 1;
+      continue;
+    }
+    // Defer fit until after the full batch
+    const ok = attachChild(project, parentId, childId, {
+      rewireEdges: true,
+      fit: false
+    });
+    if (!ok) {
+      // Should not happen after pre-validation; avoid reporting success
+      return { ok: false, reason: 'Could not reparent' };
+    }
+    count += 1;
+  }
+
+  // Place each new child into the well, then one container refit
+  for (const childId of toNest) {
+    ensureChildInWell(project, parentId, childId);
+  }
+  fitContainerAndAncestors(project, parentId);
+  scheduleAutosave();
+  return { ok: true, count };
 }
 
 /**

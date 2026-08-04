@@ -16,7 +16,7 @@ import {
   beginGesture,
   tryConnect,
   doInsertNodeOnEdge,
-  doReparentOntoInGesture,
+  doReparentManyOntoInGesture,
   doUnparentIfOutsideInGesture,
   doResizeNode,
   commitResizeNode,
@@ -593,22 +593,22 @@ function onMouseUp(e) {
         }
       }
 
-      // Prefer edge-insert, then nest into container (if not unparented)
-      if (
-        !didStructural &&
-        dragAnchorId &&
-        !collapseTo &&
-        onlyOneIntentional
-      ) {
+      // Prefer edge-insert (single free only), then nest into container
+      // (single or multi-select intentional roots — ticket 4.13)
+      if (!didStructural && dragAnchorId && !collapseTo) {
         const proj = getState();
-        const freeForInsert =
-          !!dragged &&
-          !proj.edges.some(e => e.source === draggedId || e.target === draggedId);
 
-        // 1) Drop onto a connection → insert into chain (works for sibling edges too)
-        // Hit-test the dragged node body (center / vertical band), not only the
-        // pointer — otherwise a normal title-bar grab never reaches the curve.
-        {
+        // 1) Drop onto a connection → insert into chain (single free intentional only)
+        // Multi-select does not invent multi-insert; nest is the multi goal (4.13).
+        if (onlyOneIntentional) {
+          const freeForInsert =
+            !!dragged &&
+            !proj.edges.some(
+              e => e.source === draggedId || e.target === draggedId
+            );
+
+          // Hit-test the dragged node body (center / vertical band), not only the
+          // pointer — otherwise a normal title-bar grab never reaches the curve.
           const edgeId = findEdgeNearNode(
             proj,
             dragged,
@@ -638,13 +638,17 @@ function onMouseUp(e) {
           }
         }
 
-        // 2) Drop onto a node → nest; auto-appends to child chain
+        // 2) Drop onto a node → nest every intentional selection root
+        // Exclude full multi-selection + descendants so the group cannot nest into itself.
         if (!didStructural) {
-          const exclude = new Set([
-            draggedId,
-            ...getDescendantIds(getState(), draggedId),
-            ...dragIds
-          ]);
+          const exclude = new Set(dragIds);
+          for (const id of intentional) {
+            if (!id) continue;
+            exclude.add(id);
+            for (const d of getDescendantIds(getState(), id)) {
+              exclude.add(d);
+            }
+          }
           const target = findNodeAtPoint(
             getState(),
             canvasPos.x,
@@ -653,9 +657,21 @@ function onMouseUp(e) {
           );
           if (target) {
             if (!hadGesture) beginGesture();
-            const result = doReparentOntoInGesture(draggedId, target.id);
+            // Batch API covers length-1 (delegates to single path) and multi
+            const nestIds =
+              intentional.length > 0
+                ? intentional
+                : draggedId
+                  ? [draggedId]
+                  : [];
+            const result = doReparentManyOntoInGesture(nestIds, target.id);
             if (result.ok) {
-              showToast('Nested into container');
+              const n = result.count != null ? result.count : nestIds.length;
+              showToast(
+                n > 1
+                  ? `Nested ${n} into container`
+                  : 'Nested into container'
+              );
               didStructural = true;
             } else if (result.reason) {
               showToast(result.reason);
