@@ -17,6 +17,29 @@ export function initKeyboard(callbacks = {}) {
   const onRender = callbacks.onRender || (() => window._onRender && window._onRender());
   const onToggleCodeView = callbacks.onToggleCodeView || (() => window._onToggleCodeView && window._onToggleCodeView());
 
+  // Capture phase: node contenteditables call stopPropagation() on keydown, so a
+  // bubble-phase document listener never sees Ctrl/Cmd+Enter while typing.
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key !== 'Enter' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+
+      const editingId = resolveEditingNodeId(e.target);
+      if (!editingId) return; // not editing → no-op for this feature
+
+      e.preventDefault();
+      e.stopPropagation();
+      const result = doCreateNextConnectedNode(editingId);
+      if (result.ok) {
+        onRender();
+      } else if (result.reason) {
+        showToast(result.reason);
+      }
+    },
+    true
+  );
+
   document.addEventListener('keydown', (e) => {
     // Escape always exits edit mode / menus
     if (e.key === 'Escape') {
@@ -25,23 +48,6 @@ export function initKeyboard(callbacks = {}) {
         stopEditing();
         onRender();
       }
-      return;
-    }
-
-    // Ctrl/Cmd+Enter while editing → create next connected node (ticket 4.15).
-    // Must run before the isEditingText bail-out so bare Enter still inserts newlines.
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-      const editingId = getEditing();
-      if (editingId) {
-        e.preventDefault();
-        const result = doCreateNextConnectedNode(editingId);
-        if (result.ok) {
-          onRender();
-        } else if (result.reason) {
-          showToast(result.reason);
-        }
-      }
-      // Not editing: no-op for this feature
       return;
     }
 
@@ -71,6 +77,17 @@ export function initKeyboard(callbacks = {}) {
       onToggleCodeView();
     }
   });
+}
+
+/**
+ * Prefer store edit id; fall back to the focused contenteditable's node so a
+ * brief state/DOM mismatch still creates from the field the user is typing in.
+ */
+function resolveEditingNodeId(target) {
+  const fromState = getEditing();
+  if (fromState) return fromState;
+  if (!isEditingText(target)) return null;
+  return target?.closest?.('[data-node-id]')?.dataset?.nodeId || null;
 }
 
 function isEditingText(target) {

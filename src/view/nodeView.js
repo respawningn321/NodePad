@@ -848,6 +848,8 @@ function applyEditable(el, isEditing, onInput) {
     el.addEventListener('input', onInput);
     el.addEventListener('mousedown', (e) => e.stopPropagation());
     el.addEventListener('keydown', (e) => {
+      // Ctrl/Cmd+Enter is handled in capture on document (keyboard.js) so it is
+      // not swallowed here. Still stop other keys from reaching canvas shortcuts.
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
