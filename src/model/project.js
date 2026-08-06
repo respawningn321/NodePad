@@ -9,9 +9,11 @@
 import { syncIdCounterFromProject } from './node.js';
 import { syncEdgeIdCounterFromProject } from './edge.js';
 import { normalizeProjectHierarchy } from './hierarchy.js';
+import { GRID, snapToGrid } from './containerGeometry.js';
 
-const GRID = 20;
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
+
+export { GRID, snapToGrid };
 
 /** Current on-disk project format version (v0.1 multi-Head model) */
 export const PROJECT_VERSION = 2;
@@ -449,9 +451,4 @@ export function clearAutosave() {
   }
 }
 
-/** Snap position to grid */
-export function snapToGrid(value) {
-  return Math.round(value / GRID) * GRID;
-}
-
-export { GRID, AUTOSAVE_KEY };
+export { AUTOSAVE_KEY };

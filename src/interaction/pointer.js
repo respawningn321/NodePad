@@ -30,13 +30,12 @@ import {
   markDirty
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
+import { getDescendantIds, isHiddenByCollapse } from '../model/hierarchy.js';
 import {
   findNodeAtPoint,
-  getDescendantIds,
-  isHiddenByCollapse,
   DEFAULT_NODE_W,
   DEFAULT_NODE_H
-} from '../model/hierarchy.js';
+} from '../model/containerGeometry.js';
 import {
   classifyStructuralDrop,
   applyStructuralDrop,

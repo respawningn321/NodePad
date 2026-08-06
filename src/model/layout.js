@@ -6,10 +6,10 @@
  * When a peer moves, its whole subtree moves with translateSubtree.
  */
 
-import { snapToGrid, GRID } from './project.js';
 import { isHeadNode } from './node.js';
 import { getNodeVisualHeight } from '../utils.js';
-import { getDescendantIds, translateSubtree } from './hierarchy.js';
+import { getDescendantIds } from './hierarchy.js';
+import { snapToGrid, GRID, translateSubtree } from './containerGeometry.js';
 
 const GAP = GRID; // 20px breathing room between nodes
 

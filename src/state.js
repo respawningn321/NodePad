@@ -62,25 +62,25 @@ import {
   setContainerFlag,
   reparentOnto,
   attachChild,
-  ensureChildInWell,
   wouldCreateHierarchyCycle,
-  fitContainerAndAncestors,
-  expandDragIds,
   wrapNodesInContainer,
   ensureHierarchyFields,
   getDescendantIds,
   isHiddenByCollapse,
-  removeFromContainer,
+  removeFromContainer
+} from './model/hierarchy.js';
+import {
+  ensureChildInWell,
+  fitContainerAndAncestors,
+  expandDragIds,
   isOutsideParentBounds,
   shouldUnparentFromParent,
   DEFAULT_NODE_W,
   DEFAULT_NODE_H,
   CONTAINER_MIN_W,
   CONTAINER_MIN_H,
-  getContentBandHeight,
-  CONTAINER_WELL_LABEL_H,
-  CONTAINER_WELL_MIN_H
-} from './model/hierarchy.js';
+  getMinContainerFrameHeight
+} from './model/containerGeometry.js';
 
 const MAX_UNDO = 50;
 
@@ -567,9 +567,7 @@ export function doResizeNode(nodeId, width, height) {
   ensureHierarchyFields(node);
   const minW = node.isContainer ? CONTAINER_MIN_W : 160;
   const minH = node.isContainer
-    ? getContentBandHeight(node, !!node.isHead) +
-      CONTAINER_WELL_LABEL_H +
-      CONTAINER_WELL_MIN_H
+    ? getMinContainerFrameHeight(node, !!node.isHead)
     : 80;
   node.width = Math.max(minW, Math.round(width));
   if (!node.collapsed) {

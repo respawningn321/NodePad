@@ -17,15 +17,11 @@ import {
   headAssemblyControls,
   activeDocumentType
 } from '../model/documentStructure.js';
+import { isHiddenByCollapse, ensureHierarchyFields } from '../model/hierarchy.js';
 import {
-  isHiddenByCollapse,
-  ensureHierarchyFields,
-  getContentBandHeight,
-  CONTAINER_CONTENT_MIN_H,
-  CONTAINER_CONTENT_MAX_H,
-  CONTAINER_WELL_MIN_H,
-  CONTAINER_WELL_LABEL_H
-} from '../model/hierarchy.js';
+  getWellHeightForFrame,
+  clampContentBandHeight
+} from '../model/containerGeometry.js';
 import { getCollapsedHeight } from '../utils.js';
 import { classifyEditKeydown } from '../interaction/editKeys.js';
 
@@ -278,12 +274,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
       well.title = hasChildren
         ? 'Child nodes sit below the label (drag onto container to nest)'
         : 'Drop nodes here to nest them in this container';
-      const bandH = getContentBandHeight(node, head);
-      const wellH = Math.max(
-        CONTAINER_WELL_MIN_H + CONTAINER_WELL_LABEL_H,
-        (node.height || 200) - bandH
-      );
-      well.style.minHeight = wellH + 'px';
+      well.style.minHeight = getWellHeightForFrame(node, head) + 'px';
       well.style.flex = '1';
 
       const wellLabel = document.createElement('div');
@@ -871,10 +862,7 @@ export function renderAllNodes(
       if (bandEl) {
         const h = bandEl.offsetHeight;
         if (h > 0) {
-          node.contentBandHeight = Math.min(
-            CONTAINER_CONTENT_MAX_H,
-            Math.max(CONTAINER_CONTENT_MIN_H, h)
-          );
+          node.contentBandHeight = clampContentBandHeight(h);
         }
       }
       continue;

@@ -12,15 +12,17 @@
 import { isHeadNode } from './node.js';
 import { insertNodeOnEdge, connectChildToChainTail } from './edge.js';
 import {
-  isOutsideParentBounds,
-  shouldUnparentFromParent,
   removeFromContainer,
   reparentOnto,
   attachChild,
-  ensureChildInWell,
-  fitContainerAndAncestors,
   wouldCreateHierarchyCycle
 } from './hierarchy.js';
+import {
+  isOutsideParentBounds,
+  shouldUnparentFromParent,
+  ensureChildInWell,
+  fitContainerAndAncestors
+} from './containerGeometry.js';
 
 /**
  * Whether a node has no in/out edges (free for Insert into connection).
