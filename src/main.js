@@ -23,33 +23,45 @@ import {
   getEditingField,
   selectNode,
   setSelection,
+  saveName,
+  newProject,
+  loadIntoState,
+  tryRestoreAutosave,
+  flushAutosave,
+  startEditing,
+  stopEditing,
+  markDirty
+} from './session/store.js';
+import {
   addNode,
-  doToggleCollapse,
-  finishExpandLayout,
   doDeleteNode,
   doDuplicateNode,
   doDuplicateSelected,
   doDeleteSelected,
   doDisconnectSelection,
-  doSetActiveHead,
-  doCreateHead,
-  closeTab,
   doDeleteEdge,
   tryConnect,
   tryConnectChain,
   sortIdsSpatially,
+  doCreateNextConnectedNode
+} from './session/graphCommands.js';
+import {
+  doToggleCollapse,
+  finishExpandLayout,
   doSetAsContainer,
   doToggleApplyIndentation,
   doGroupSelection,
   doSelectionToFile,
   doRemoveFromContainer,
-  doResetNodeSize,
+  doResetNodeSize
+} from './session/hierarchyCommands.js';
+import {
+  doSetActiveHead,
+  doCreateHead,
+  closeTab,
   toggleCodeView,
   toggleShowTitles,
   updateNodeField,
-  saveName,
-  newProject,
-  loadIntoState,
   setCodeViewOpen,
   setCodeSpacing,
   setIndentSize,
@@ -66,14 +78,8 @@ import {
   getDocumentType,
   getJsonIsArray,
   getYamlIsSequence,
-  getHeadAssemblySettings,
-  tryRestoreAutosave,
-  flushAutosave,
-  startEditing,
-  stopEditing,
-  doCreateNextConnectedNode,
-  markDirty
-} from './state.js';
+  getHeadAssemblySettings
+} from './session/documentCommands.js';
 import { createAppShell } from './appShell.js';
 import { showToast } from './view/toast.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';

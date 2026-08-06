@@ -1,0 +1,363 @@
+/**
+ * Hierarchy / container commands — Nest chrome, Group / To File, move, resize,
+ * collapse, apply-indent. Session-framed with undo + autosave.
+ *
+ * Graph topology for Structural drop (Unparent / Insert / Nest) is applied via
+ * structuralDrop.applyStructuralDrop; this module owns store-backed commands
+ * for menus, gestures (move/resize), and wrap actions.
+ */
+
+import { moveNode, setNodeHeight, isHeadNode } from '../model/node.js';
+import { snapToGrid } from '../model/project.js';
+import {
+  pushNodesForExpand,
+  reverseExpandPushes,
+  measureNodeHeightFromDom
+} from '../model/layout.js';
+import {
+  setContainerFlag,
+  wrapNodesInContainer,
+  ensureHierarchyFields,
+  getDescendantIds,
+  isHiddenByCollapse,
+  removeFromContainer
+} from '../model/hierarchy.js';
+import {
+  fitContainerAndAncestors,
+  expandDragIds,
+  DEFAULT_NODE_W,
+  DEFAULT_NODE_H,
+  CONTAINER_MIN_W,
+  CONTAINER_MIN_H,
+  getMinContainerFrameHeight
+} from '../model/containerGeometry.js';
+import {
+  getProject,
+  pushUndo,
+  popUndo,
+  scheduleAutosave,
+  resolveSelectionIds,
+  applySelectionAfterCommand,
+  filterSelection
+} from './store.js';
+
+/** Move a node (no undo — used during drag; snap/commit separately) */
+export function doMoveNode(nodeId, x, y) {
+  moveNode(getProject(), nodeId, x, y);
+}
+
+/** Commit drag with snap + undo snapshot taken at drag start via beginGesture */
+export function commitMoveNode(nodeId, x, y) {
+  const project = getProject();
+  moveNode(project, nodeId, snapToGrid(x), snapToGrid(y));
+  fitContainerAndAncestors(project, nodeId);
+  scheduleAutosave();
+}
+
+/** Move several nodes by the same delta (group drag frame) */
+export function doMoveNodes(positions) {
+  const project = getProject();
+  for (const { id, x, y } of positions) {
+    moveNode(project, id, x, y);
+  }
+}
+
+/**
+ * Commit group drag with snap.
+ * @param {{ skipFit?: boolean }} [opts] skipFit=true when Shift-unparenting so
+ *   fitContainer does not pull the child back inside before detach.
+ */
+export function commitMoveNodes(positions, opts = {}) {
+  const project = getProject();
+  for (const { id, x, y } of positions) {
+    moveNode(project, id, snapToGrid(x), snapToGrid(y));
+  }
+  if (!opts.skipFit) {
+    const fitted = new Set();
+    for (const { id } of positions) {
+      const node = project.nodes.find(n => n.id === id);
+      const parentId = node?.parentId;
+      if (parentId && !fitted.has(parentId)) {
+        fitted.add(parentId);
+        fitContainerAndAncestors(project, parentId);
+      }
+      // Container itself may need refit after children moved with it
+      if (node?.isContainer && !fitted.has(id)) {
+        fitted.add(id);
+        fitContainerAndAncestors(project, id);
+      }
+    }
+  }
+  scheduleAutosave();
+}
+
+/** Snap-only positions then refit listed container ids (post-unparent cleanup). */
+export function refitContainers(containerIds) {
+  const project = getProject();
+  const seen = new Set();
+  for (const id of containerIds || []) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    fitContainerAndAncestors(project, id);
+  }
+  scheduleAutosave();
+}
+
+/**
+ * Expand selection to include descendants so dragging a container moves children.
+ */
+export function getExpandedDragIds(ids) {
+  const project = getProject();
+  return expandDragIds(
+    project,
+    ids && ids.length ? ids : resolveSelectionIds(null)
+  );
+}
+
+/**
+ * Mark / unmark a node as a container (right-click “Set as container”).
+ */
+export function doSetAsContainer(nodeId, isContainer = true) {
+  const project = getProject();
+  if (!nodeId) return false;
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!!node.isContainer === !!isContainer) return true;
+  pushUndo();
+  setContainerFlag(project, nodeId, isContainer);
+  scheduleAutosave();
+  return true;
+}
+
+/**
+ * Remove node(s) from their parent container (right-click or modifier-drag out).
+ * @param {string|string[]} [ids]
+ * @returns {number} count removed
+ */
+export function doRemoveFromContainer(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(
+    Array.isArray(ids) ? ids : ids ? [ids] : null
+  );
+  const toRemove = list.filter(id => {
+    const n = project.nodes.find(x => x.id === id);
+    return n && n.parentId;
+  });
+  if (toRemove.length === 0) return 0;
+  pushUndo();
+  for (const id of toRemove) {
+    removeFromContainer(project, id);
+  }
+  scheduleAutosave();
+  return toRemove.length;
+}
+
+/**
+ * Live-resize a node (no undo per frame; beginGesture at resize start).
+ * Containers: marks `manualSize` so auto-fit becomes grow-only (ticket 4.8).
+ */
+export function doResizeNode(nodeId, width, height) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  const minW = node.isContainer ? CONTAINER_MIN_W : 160;
+  const minH = node.isContainer
+    ? getMinContainerFrameHeight(node, !!node.isHead)
+    : 80;
+  node.width = Math.max(minW, Math.round(width));
+  if (!node.collapsed) {
+    node.height = Math.max(minH, Math.round(height));
+  }
+  if (node.isContainer) {
+    // User used the resize handle — lock out auto-shrink until Reset size
+    node.manualSize = true;
+    // Grow-only fit if children overflow the new frame
+    fitContainerAndAncestors(project, nodeId);
+  } else if (node.parentId) {
+    fitContainerAndAncestors(project, node.parentId);
+  }
+  return true;
+}
+
+/** Commit resize after gesture */
+export function commitResizeNode(nodeId, width, height) {
+  doResizeNode(nodeId, width, height);
+  scheduleAutosave();
+}
+
+/**
+ * Reset node/container to default size (right-click).
+ * Containers: clear manualSize and full auto-fit to children (ticket 4.8).
+ * Free nodes get 320×160.
+ */
+export function doResetNodeSize(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  pushUndo();
+  ensureHierarchyFields(node);
+  if (node.isContainer) {
+    node.manualSize = false;
+    node.width = CONTAINER_MIN_W;
+    if (!node.collapsed) {
+      node.height = CONTAINER_MIN_H;
+      fitContainerAndAncestors(project, nodeId);
+    }
+  } else {
+    node.width = DEFAULT_NODE_W;
+    if (!node.collapsed) node.height = DEFAULT_NODE_H;
+    if (node.parentId) fitContainerAndAncestors(project, node.parentId);
+  }
+  scheduleAutosave();
+  return true;
+}
+
+/** Per-container Apply indentation toggle (default on). */
+export function doSetApplyIndentation(nodeId, apply) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!node.isContainer) return false;
+  const next = apply !== false;
+  if (node.applyIndentation === next) return true;
+  pushUndo();
+  node.applyIndentation = next;
+  scheduleAutosave();
+  return true;
+}
+
+export function doToggleApplyIndentation(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return false;
+  ensureHierarchyFields(node);
+  if (!node.isContainer) return false;
+  pushUndo();
+  node.applyIndentation = node.applyIndentation === false;
+  scheduleAutosave();
+  return true;
+}
+
+/**
+ * Multi-select → Group: wrap selection in a normal container.
+ * Accepts selection of ≥ 1 node.
+ * @returns {object|null} new container node
+ */
+export function doGroupSelection(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return null;
+  pushUndo();
+  const container = wrapNodesInContainer(project, list, {
+    asHead: false,
+    title: 'Group'
+  });
+  if (!container) {
+    popUndo();
+    return null;
+  }
+  applySelectionAfterCommand([container.id]);
+  scheduleAutosave();
+  return container;
+}
+
+/**
+ * Multi-select → To File: wrap selection in a new Head container, activate it.
+ * @returns {object|null} new Head-container node
+ */
+export function doSelectionToFile(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return null;
+  pushUndo();
+  const container = wrapNodesInContainer(project, list, {
+    asHead: true,
+    title: ''
+  });
+  if (!container) {
+    popUndo();
+    return null;
+  }
+  applySelectionAfterCommand([container.id]);
+  scheduleAutosave();
+  return container;
+}
+
+/** Whether a node should be interactive/visible on the canvas. */
+export function isNodeCanvasVisible(nodeId) {
+  return !isHiddenByCollapse(getProject(), nodeId);
+}
+
+/**
+ * Toggle collapse. On expand, caller should render then call finishExpandLayout.
+ * On collapse, reverse expand pushes immediately.
+ * Containers: children stay in the model but are hidden while collapsed (2.2).
+ */
+export function doToggleCollapse(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return { expanded: false };
+
+  pushUndo();
+
+  if (node.collapsed) {
+    // Expanding — restore child visibility via render; refit container bounds
+    node.collapsed = false;
+    if (node.isContainer) {
+      fitContainerAndAncestors(project, nodeId);
+    }
+    scheduleAutosave();
+    return { expanded: true, nodeId };
+  }
+
+  // Collapsing — restore positions first, then collapse
+  reverseExpandPushes(project, node);
+  node.collapsed = true;
+  // Heads keep a taller collapsed height so the note/title stays visible
+  // Head-containers ("File Head") use the same taller collapsed chrome
+  node.height = isHeadNode(project, node) ? 58 : 36;
+  // Drop hidden descendants from selection (they are not interactive)
+  if (node.isContainer) {
+    const hidden = new Set(getDescendantIds(project, nodeId));
+    filterSelection(id => !hidden.has(id));
+  }
+  scheduleAutosave();
+  return { expanded: false, nodeId };
+}
+
+/**
+ * After expanding + first paint, measure height and push neighbors.
+ * Call after renderAllNodes so DOM height is real.
+ */
+export function finishExpandLayout(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || node.collapsed) return;
+
+  if (node.isContainer && Array.isArray(node.children) && node.children.length > 0) {
+    fitContainerAndAncestors(project, nodeId);
+  } else {
+    const measured = measureNodeHeightFromDom(nodeId);
+    if (measured) node.height = measured;
+  }
+
+  // Push only same-parent peers (nested children move with their container)
+  pushNodesForExpand(project, nodeId);
+
+  // If we expanded inside a container, grow the parent well after peer shifts
+  if (node.parentId) {
+    fitContainerAndAncestors(project, node.parentId);
+  } else if (node.isContainer) {
+    fitContainerAndAncestors(project, nodeId);
+  }
+
+  scheduleAutosave();
+}
+
+/** Store measured height after render */
+export function doSetNodeHeight(nodeId, height) {
+  setNodeHeight(getProject(), nodeId, height);
+}

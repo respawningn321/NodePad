@@ -11,24 +11,30 @@ import {
   selectNode,
   setSelection,
   deselectAll,
-  doMoveNodes,
-  commitMoveNodes,
   beginGesture,
-  tryConnect,
-  doCreateAndConnectFromHandle,
-  doResizeNode,
-  commitResizeNode,
-  refitContainers,
-  getExpandedDragIds,
   startEditing,
   stopEditing,
   getEditing,
+  markDirty
+} from '../session/store.js';
+import {
+  tryConnect,
+  doCreateAndConnectFromHandle
+} from '../session/graphCommands.js';
+import {
+  doMoveNodes,
+  commitMoveNodes,
+  doResizeNode,
+  commitResizeNode,
+  refitContainers,
+  getExpandedDragIds
+} from '../session/hierarchyCommands.js';
+import {
   getHeadAssemblySettings,
   getDocumentType,
   getJsonIsArray,
-  getYamlIsSequence,
-  markDirty
-} from '../state.js';
+  getYamlIsSequence
+} from '../session/documentCommands.js';
 import { isHeadNode } from '../model/node.js';
 import { getDescendantIds, isHiddenByCollapse } from '../model/hierarchy.js';
 import {

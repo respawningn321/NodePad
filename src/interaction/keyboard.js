@@ -7,13 +7,15 @@
  */
 
 import {
-  doDeleteSelected,
-  doDuplicateSelected,
   undo,
-  toggleCodeView,
   stopEditing,
   getEditing
-} from '../state.js';
+} from '../session/store.js';
+import {
+  doDeleteSelected,
+  doDuplicateSelected
+} from '../session/graphCommands.js';
+import { toggleCodeView } from '../session/documentCommands.js';
 
 /**
  * @param {{

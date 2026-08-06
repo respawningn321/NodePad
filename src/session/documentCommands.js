@@ -1,0 +1,554 @@
+/**
+ * Head / Document View / Dual-path structure commands.
+ *
+ * Session framing (undo + autosave) around:
+ * - Head activation, tabs, create Head
+ * - Head assembly settings (spacing, indent, document type, JSON layout, …)
+ * - Dual-path Structure controls via documentStructure.js (not a parallel flag forest)
+ * - Document View panel flags (open, show titles)
+ */
+
+import { snapToGrid } from '../model/project.js';
+import { createHeadNode } from '../model/node.js';
+import {
+  assemble,
+  getReachableNodes,
+  resolveHeadAssemblySettings,
+  ensureHeadSettings,
+  normalizeDocumentType,
+  DEFAULT_INDENT_SIZE
+} from '../model/assembler.js';
+import {
+  applyJsonIsArray,
+  applyToggleJsonIsArray,
+  applyYamlIsSequence,
+  applyToggleYamlIsSequence,
+  applyTitleType,
+  applyContentType,
+  applyContainerType,
+  readJsonIsArray,
+  readYamlIsSequence,
+  readTitleType,
+  readContentType,
+  readContainerType,
+  ensureNodeSettings as ensureNodeSettingsDomain
+} from '../model/documentStructure.js';
+import {
+  getProject,
+  pushUndo,
+  scheduleAutosave,
+  applySelectionAfterCommand
+} from './store.js';
+
+function ensureOpenTabIds() {
+  const project = getProject();
+  if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
+}
+
+/** Keep openTabIds limited to existing Head nodes. @internal graph delete */
+export function pruneOpenTabs() {
+  const project = getProject();
+  ensureOpenTabIds();
+  const headIds = new Set(project.nodes.filter(n => n.isHead).map(n => n.id));
+  project.openTabIds = project.openTabIds.filter(id => headIds.has(id));
+}
+
+/**
+ * Add a Head id to the Document View tab list (no-op if already open).
+ * Does not change activeHeadId by itself.
+ */
+export function openTab(headId) {
+  const project = getProject();
+  if (!headId) return false;
+  const node = project.nodes.find(n => n.id === headId);
+  if (!node || !node.isHead) return false;
+  ensureOpenTabIds();
+  if (!project.openTabIds.includes(headId)) {
+    project.openTabIds.push(headId);
+    scheduleAutosave();
+  }
+  return true;
+}
+
+/**
+ * Close a Document View tab. Head stays on the canvas.
+ * If the closed tab was active, activate another open tab (or null).
+ */
+export function closeTab(headId) {
+  const project = getProject();
+  if (!headId) return false;
+  ensureOpenTabIds();
+  const idx = project.openTabIds.indexOf(headId);
+  if (idx < 0) return false;
+  pushUndo();
+  project.openTabIds.splice(idx, 1);
+  if (project.activeHeadId === headId) {
+    const next =
+      project.openTabIds[idx] ||
+      project.openTabIds[idx - 1] ||
+      project.openTabIds[project.openTabIds.length - 1] ||
+      null;
+    project.activeHeadId = next;
+  }
+  scheduleAutosave();
+  return true;
+}
+
+/**
+ * Set the active assembly root. Only existing Heads (isHead) may be activated.
+ * Does NOT promote content nodes to Head (1.2b: no promote-to-Head).
+ * Also opens a Document View tab for that Head (1.3).
+ */
+export function doSetActiveHead(nodeId) {
+  const project = getProject();
+  if (!nodeId) return false;
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || !node.isHead) return false;
+
+  ensureOpenTabIds();
+  const alreadyActive = project.activeHeadId === nodeId;
+  const alreadyOpen = project.openTabIds.includes(nodeId);
+  if (alreadyActive && alreadyOpen) return true;
+
+  pushUndo();
+  project.activeHeadId = nodeId;
+  if (!project.openTabIds.includes(nodeId)) {
+    project.openTabIds.push(nodeId);
+  }
+  scheduleAutosave();
+  return true;
+}
+
+/**
+ * @deprecated Promote-to-Head removed in 1.2b. Use doSetActiveHead / doCreateHead.
+ * Kept as alias that only activates existing Heads (never promotes).
+ */
+export function doSetHead(nodeId) {
+  return doSetActiveHead(nodeId);
+}
+
+/**
+ * Create a new Head (pure config) at canvas position — "New Head / New File".
+ * Makes it active and opens a Document View tab by default.
+ */
+export function doCreateHead(x, y, title = '', makeActive = true) {
+  const project = getProject();
+  pushUndo();
+  const sx = snapToGrid(x);
+  const sy = snapToGrid(y);
+  const node = createHeadNode(project, sx, sy, title, makeActive);
+  ensureOpenTabIds();
+  if (!project.openTabIds.includes(node.id)) {
+    project.openTabIds.push(node.id);
+  }
+  if (makeActive || !project.activeHeadId) {
+    project.activeHeadId = node.id;
+  }
+  applySelectionAfterCommand([node.id]);
+  scheduleAutosave();
+  return node;
+}
+
+/** Alias used by some UI call sites */
+export function addHead(x, y, title = '') {
+  return doCreateHead(x, y, title, true);
+}
+
+/** Update node title/content from editors */
+export function updateNodeField(nodeId, field, value) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node || (field !== 'title' && field !== 'content')) return;
+  node[field] = value;
+  scheduleAutosave();
+}
+
+/**
+ * Document View spacing for a Head (plain structure settings).
+ * @param {'single'|'double'} mode
+ * @param {string|null} [headId] defaults to active Head
+ */
+export function setCodeSpacing(mode, headId = null) {
+  const project = getProject();
+  const next = mode === 'single' ? 'single' : 'double';
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (head && head.isHead) {
+    const settings = ensureHeadSettings(head);
+    if (settings.codeSpacing === next) {
+      // Still mirror project-level for migration compatibility
+      if (id === project.activeHeadId) project.codeSpacing = next;
+      return next;
+    }
+    pushUndo();
+    settings.codeSpacing = next;
+    if (id === project.activeHeadId) project.codeSpacing = next;
+    scheduleAutosave();
+    return next;
+  }
+  // No Head: fall back to project-level only
+  if (project.codeSpacing === next) return project.codeSpacing;
+  pushUndo();
+  project.codeSpacing = next;
+  scheduleAutosave();
+  return project.codeSpacing;
+}
+
+/**
+ * Spacing for a Head (or active Head / project fallback).
+ * @param {string|null} [headId]
+ */
+export function getCodeSpacing(headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return resolveHeadAssemblySettings(project, head).codeSpacing;
+}
+
+/**
+ * Indent size (spaces per hierarchy level) for plain assembly.
+ * @param {number} size
+ * @param {string|null} [headId] defaults to active Head
+ */
+export function setIndentSize(size, headId = null) {
+  const project = getProject();
+  const n = Number(size);
+  const next =
+    Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_INDENT_SIZE;
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const settings = ensureHeadSettings(head);
+  if (settings.indentSize === next) return next;
+  pushUndo();
+  settings.indentSize = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {number}
+ */
+export function getIndentSize(headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return resolveHeadAssemblySettings(project, head).indentSize;
+}
+
+/**
+ * Full plain-structure settings for a Head (spacing + indent + indent help).
+ * @param {string|null} [headId]
+ */
+export function getHeadAssemblySettings(headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return resolveHeadAssemblySettings(project, head);
+}
+
+/**
+ * Set Head document type (plain | json | yaml | markdown).
+ * @param {string} documentType
+ * @param {string|null} [headId] defaults to active Head
+ * @returns {string|null} normalized type, or null if no Head
+ */
+export function setDocumentType(documentType, headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+
+  const next = normalizeDocumentType(documentType);
+  if (head.documentType === next) return next;
+  pushUndo();
+  head.documentType = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {string}
+ */
+export function getDocumentType(headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head) return 'plain';
+  return normalizeDocumentType(head.documentType);
+}
+
+/**
+ * Opt-in Plain Text first-line indent help (ticket 3.6).
+ * @param {boolean} enabled
+ * @param {string|null} [headId]
+ * @returns {boolean|null}
+ */
+export function setPlainIndentHelp(enabled, headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const next = enabled === true;
+  const settings = ensureHeadSettings(head);
+  if (settings.plainIndentHelp === next) return next;
+  pushUndo();
+  settings.plainIndentHelp = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {boolean}
+ */
+export function getPlainIndentHelp(headId = null) {
+  return getHeadAssemblySettings(headId).plainIndentHelp === true;
+}
+
+/**
+ * JSON layout for a Head: pretty (multi-line) or compact (single-line).
+ * @param {'pretty'|'compact'} layout
+ * @param {string|null} [headId]
+ * @returns {'pretty'|'compact'|null}
+ */
+export function setJsonLayout(layout, headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const next =
+    String(layout || '').toLowerCase() === 'compact' ? 'compact' : 'pretty';
+  const settings = ensureHeadSettings(head);
+  if (settings.jsonLayout === next) return next;
+  pushUndo();
+  settings.jsonLayout = next;
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {'pretty'|'compact'}
+ */
+export function getJsonLayout(headId = null) {
+  return getHeadAssemblySettings(headId).jsonLayout === 'compact'
+    ? 'compact'
+    : 'pretty';
+}
+
+/**
+ * Ensure node.settings object exists (in-place).
+ * @param {object} node
+ */
+export function ensureNodeSettings(node) {
+  return ensureNodeSettingsDomain(node);
+}
+
+/**
+ * Toggle JSON object {} ↔ array [] on a node.
+ * Domain write in documentStructure; session wires undo/autosave.
+ * @param {string} nodeId
+ * @returns {boolean|null}
+ */
+export function toggleJsonIsArray(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  pushUndo();
+  const result = applyToggleJsonIsArray(node);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * Set JSON array flag explicitly.
+ * @param {string} nodeId
+ * @param {boolean} isArray
+ * @returns {boolean|null}
+ */
+export function setJsonIsArray(nodeId, isArray) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const next = isArray === true;
+  if (readJsonIsArray(node) === next) return next;
+  pushUndo();
+  const result = applyJsonIsArray(node, next);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {boolean}
+ */
+export function getJsonIsArray(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  return readJsonIsArray(node);
+}
+
+/**
+ * Toggle YAML mapping ↔ sequence on a node.
+ * @param {string} nodeId
+ * @returns {boolean|null}
+ */
+export function toggleYamlIsSequence(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  pushUndo();
+  const result = applyToggleYamlIsSequence(node);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @param {boolean} isSequence
+ * @returns {boolean|null}
+ */
+export function setYamlIsSequence(nodeId, isSequence) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const next = isSequence === true;
+  if (readYamlIsSequence(node) === next) return next;
+  pushUndo();
+  const result = applyYamlIsSequence(node, next);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {boolean}
+ */
+export function getYamlIsSequence(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  return readYamlIsSequence(node);
+}
+
+/**
+ * Set Markdown titleType on a node (independent of contentType).
+ * @param {string} nodeId
+ * @param {string} titleType
+ * @returns {string|null}
+ */
+export function setTitleType(nodeId, titleType) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const probe = applyTitleType({ titleType: node.titleType }, titleType);
+  if (!probe.changed) return probe.value;
+  pushUndo();
+  const result = applyTitleType(node, titleType);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {string}
+ */
+export function getTitleType(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  return readTitleType(node);
+}
+
+/**
+ * Set Markdown contentType on a node (independent of titleType).
+ * @param {string} nodeId
+ * @param {string} contentType
+ * @returns {string|null}
+ */
+export function setContentType(nodeId, contentType) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const probe = applyContentType({ contentType: node.contentType }, contentType);
+  if (!probe.changed) return probe.value;
+  pushUndo();
+  const result = applyContentType(node, contentType);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {string}
+ */
+export function getContentType(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  return readContentType(node);
+}
+
+/**
+ * Set Markdown containerType (none | ul | ol).
+ * @param {string} nodeId
+ * @param {string} containerType
+ * @returns {string|null}
+ */
+export function setContainerType(nodeId, containerType) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const probe = applyContainerType(
+    { containerType: node.containerType },
+    containerType
+  );
+  if (!probe.changed) return probe.value;
+  pushUndo();
+  const result = applyContainerType(node, containerType);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {string}
+ */
+export function getContainerType(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  return readContainerType(node);
+}
+
+/** Get assembled Document View text */
+export function getCodeView() {
+  return assemble(getProject());
+}
+
+/** Get reachable set */
+export function getReachable() {
+  return getReachableNodes(getProject());
+}
+
+/** Toggle Document View open flag */
+export function toggleCodeView() {
+  const project = getProject();
+  project.codeViewOpen = !project.codeViewOpen;
+  scheduleAutosave();
+  return project.codeViewOpen;
+}
+
+/** Set Document View open */
+export function setCodeViewOpen(open) {
+  const project = getProject();
+  project.codeViewOpen = !!open;
+  scheduleAutosave();
+}
+
+/** Toggle show titles in Document View */
+export function toggleShowTitles() {
+  const project = getProject();
+  project.showTitlesInCodeView = !project.showTitlesInCodeView;
+  scheduleAutosave();
+  return project.showTitlesInCodeView;
+}

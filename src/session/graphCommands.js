@@ -1,0 +1,305 @@
+/**
+ * Graph / connect commands — edges, chain connect, create-and-connect,
+ * node create/delete/duplicate (session-framed with undo + autosave).
+ *
+ * Nest/Unparent/Insert-into-connection policy lives in structuralDrop.js;
+ * this module owns free-canvas connect and node lifecycle.
+ */
+
+import { snapToGrid } from '../model/project.js';
+import {
+  createNode,
+  deleteNode,
+  duplicateNode,
+  isHeadNode
+} from '../model/node.js';
+import {
+  createEdge,
+  deleteEdge,
+  getConnectError,
+  disconnectBoundaryEdges
+} from '../model/edge.js';
+import { attachChild } from '../model/hierarchy.js';
+import {
+  ensureChildInWell,
+  fitContainerAndAncestors,
+  DEFAULT_NODE_H
+} from '../model/containerGeometry.js';
+import {
+  getProject,
+  pushUndo,
+  popUndo,
+  scheduleAutosave,
+  resolveSelectionIds,
+  applySelectionAfterCommand
+} from './store.js';
+import { openTab, pruneOpenTabs } from './documentCommands.js';
+
+/** Create a new node at canvas position (already snapped) */
+export function addNode(x, y, title = '', content = '') {
+  const project = getProject();
+  pushUndo();
+  const node = createNode(project, snapToGrid(x), snapToGrid(y), title, content);
+  applySelectionAfterCommand([node.id]);
+  scheduleAutosave();
+  return node;
+}
+
+/**
+ * Delete all selected nodes (and their incident edges).
+ * @param {string[]} [ids] optional override (menu-captured selection)
+ */
+export function doDeleteSelected(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return false;
+  pushUndo();
+  for (const id of list) deleteNode(project, id);
+  pruneOpenTabs();
+  // If active was reassigned to another Head, keep a tab open for it
+  if (project.activeHeadId) openTab(project.activeHeadId);
+  applySelectionAfterCommand([]);
+  scheduleAutosave();
+  return true;
+}
+
+/** Delete a specific node */
+export function doDeleteNode(nodeId) {
+  if (!nodeId) return false;
+  return doDeleteSelected([nodeId]);
+}
+
+/**
+ * Duplicate all selected nodes; preserve relative layout; select the copies.
+ * Copies are offset +40,+40 from each source (relative geometry kept).
+ * Edges are not copied (same as single-node duplicate).
+ * @param {string[]} [ids] optional override (menu-captured selection)
+ * @returns {object|object[]|null}
+ */
+export function doDuplicateSelected(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return null;
+  pushUndo();
+  const copies = [];
+  for (const id of list) {
+    const copy = duplicateNode(project, id);
+    if (copy) copies.push(copy);
+  }
+  if (copies.length === 0) {
+    popUndo();
+    return null;
+  }
+  applySelectionAfterCommand(copies.map(c => c.id));
+  scheduleAutosave();
+  return copies.length === 1 ? copies[0] : copies;
+}
+
+/** Duplicate a specific node */
+export function doDuplicateNode(nodeId) {
+  if (!nodeId) return null;
+  return doDuplicateSelected([nodeId]);
+}
+
+/**
+ * Remove only edges that leave the selection (one end inside, one outside).
+ * Edges entirely inside the selection are kept.
+ * Bridges the gap when possible so the outer chain rejoins (A→[sel]→C ⇒ A→C)
+ * and nested container children are not left as permanent orphans.
+ * @param {string[]} [ids] optional override (menu-captured selection)
+ * @returns {boolean}
+ */
+export function doDisconnectSelection(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  if (list.length === 0) return false;
+  pushUndo();
+  const { removed, bridged } = disconnectBoundaryEdges(project, list, {
+    bridge: true
+  });
+  if (removed === 0) {
+    popUndo();
+    return false;
+  }
+  scheduleAutosave();
+  // Stash last bridge count for toast (optional consumers)
+  doDisconnectSelection._lastBridged = bridged;
+  return true;
+}
+
+/**
+ * Try to connect two nodes (source bottom → target top) with undo.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+export function tryConnect(sourceId, targetId) {
+  const project = getProject();
+  const reason = getConnectError(project, sourceId, targetId);
+  if (reason) return { ok: false, reason };
+
+  pushUndo();
+  const success = createEdge(project, sourceId, targetId);
+  if (!success) {
+    popUndo();
+    return { ok: false, reason: 'Could not create connection' };
+  }
+  scheduleAutosave();
+  return { ok: true };
+}
+
+/**
+ * Create a free node at (x, y) and wire it from a connection-handle drag (ticket 4.14).
+ * - handleType 'bottom' → fromNode → new (new is target)
+ * - handleType 'top' → new → fromNode (new is source)
+ * If `from` is nested in a container, the new node joins the same container and
+ * the container (and ancestors) auto-fit to encompass it.
+ * Single undo frame. Selects the new node and enters body edit.
+ * @returns {{ ok: boolean, reason?: string, node?: object }}
+ */
+export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
+  const project = getProject();
+  const from = project.nodes.find(n => n.id === fromNodeId);
+  if (!from) return { ok: false, reason: 'Node not found' };
+  if (handleType !== 'bottom' && handleType !== 'top') {
+    return { ok: false, reason: 'Invalid handle' };
+  }
+
+  // Origin-side capacity before we allocate a node (fail closed, no undo frame)
+  if (handleType === 'bottom') {
+    if (project.edges.some(e => e.source === fromNodeId)) {
+      return { ok: false, reason: 'Source already has an outgoing connection' };
+    }
+  } else {
+    if (isHeadNode(project, from)) {
+      return { ok: false, reason: 'Head cannot receive connections' };
+    }
+    if (project.edges.some(e => e.target === fromNodeId)) {
+      return { ok: false, reason: 'Target already has an incoming connection' };
+    }
+  }
+
+  const sx = snapToGrid(x);
+  const sy = snapToGrid(y);
+
+  pushUndo();
+  const node = createNode(project, sx, sy, '', '');
+
+  const sourceId = handleType === 'bottom' ? fromNodeId : node.id;
+  const targetId = handleType === 'bottom' ? node.id : fromNodeId;
+
+  const reason = getConnectError(project, sourceId, targetId);
+  if (reason) {
+    project.nodes = project.nodes.filter(n => n.id !== node.id);
+    popUndo();
+    return { ok: false, reason };
+  }
+
+  if (!createEdge(project, sourceId, targetId)) {
+    project.nodes = project.nodes.filter(n => n.id !== node.id);
+    popUndo();
+    return { ok: false, reason: 'Could not create connection' };
+  }
+
+  // Nested origin → same container family + auto-expand frame.
+  // Edge is already correct (sibling chain); skip rewire + chain-append.
+  // fit:false here — ensureChildInWell + fitContainerAndAncestors once after.
+  const nestParentId = from.parentId || null;
+  if (nestParentId) {
+    const attached = attachChild(project, nestParentId, node.id, {
+      rewireEdges: false,
+      connectChain: false,
+      fit: false
+    });
+    if (attached) {
+      ensureChildInWell(project, nestParentId, node.id);
+      fitContainerAndAncestors(project, nestParentId);
+    }
+  }
+
+  applySelectionAfterCommand([node.id], {
+    editingId: node.id,
+    editingField: 'body'
+  });
+  scheduleAutosave();
+  return { ok: true, node };
+}
+
+/**
+ * Create the next node below `fromNodeId` and connect current → new (ticket 4.15).
+ * Used by Ctrl/Cmd+Enter while editing.
+ * @returns {{ ok: boolean, reason?: string, node?: object }}
+ */
+export function doCreateNextConnectedNode(fromNodeId) {
+  const project = getProject();
+  const from = project.nodes.find(n => n.id === fromNodeId);
+  if (!from) return { ok: false, reason: 'Node not found' };
+
+  const h = from.height || DEFAULT_NODE_H;
+  // Two grid units of breathing room so the new node never lands on the origin
+  const gap = 40;
+  const x = from.position.x;
+  const y = from.position.y + h + gap;
+
+  return doCreateAndConnectFromHandle(fromNodeId, 'bottom', x, y);
+}
+
+/**
+ * Wire nodes in order: ids[0]→ids[1]→… Invalid links skipped with reasons.
+ * @returns {{ created: number, skipped: { from: string, to: string, reason: string }[] }}
+ */
+export function tryConnectChain(ids) {
+  const project = getProject();
+  const list = (ids || []).filter(Boolean);
+  if (list.length < 2) {
+    return {
+      created: 0,
+      skipped: [{ from: null, to: null, reason: 'Need at least two nodes' }]
+    };
+  }
+
+  pushUndo();
+  let created = 0;
+  const skipped = [];
+
+  for (let i = 0; i < list.length - 1; i++) {
+    const from = list[i];
+    const to = list[i + 1];
+    const reason = getConnectError(project, from, to);
+    if (reason) {
+      skipped.push({ from, to, reason });
+      continue;
+    }
+    if (createEdge(project, from, to)) created += 1;
+    else skipped.push({ from, to, reason: 'Could not create connection' });
+  }
+
+  if (created === 0) {
+    popUndo();
+  } else {
+    scheduleAutosave();
+  }
+
+  return { created, skipped };
+}
+
+/** Sort node ids by canvas position (Y then X) for spatial chain connect */
+export function sortIdsSpatially(ids) {
+  const project = getProject();
+  return (ids || [])
+    .map(id => project.nodes.find(n => n.id === id))
+    .filter(Boolean)
+    .sort((a, b) => {
+      if (a.position.y !== b.position.y) return a.position.y - b.position.y;
+      return a.position.x - b.position.x;
+    })
+    .map(n => n.id);
+}
+
+/** Delete edge by id */
+export function doDeleteEdge(edgeId) {
+  const project = getProject();
+  if (!project.edges.some(e => e.id === edgeId)) return false;
+  pushUndo();
+  deleteEdge(project, edgeId);
+  scheduleAutosave();
+  return true;
+}
