@@ -15,14 +15,30 @@ import {
   getEditing
 } from '../state.js';
 
-export function initKeyboard(callbacks = {}) {
-  const onRender = callbacks.onRender || (() => window._onRender && window._onRender());
-  const onToggleCodeView = callbacks.onToggleCodeView || (() => window._onToggleCodeView && window._onToggleCodeView());
+/**
+ * @param {{
+ *   shell?: ReturnType<typeof import('../appShell.js').createAppShell>,
+ *   onRender?: () => void,
+ *   onToggleCodeView?: () => void
+ * }} [options]
+ */
+export function initKeyboard(options = {}) {
+  const shell = options.shell || null;
+  const onRender =
+    options.onRender ||
+    (() => {
+      if (shell) shell.render();
+    });
+  const onToggleCodeView =
+    options.onToggleCodeView ||
+    (() => {
+      if (shell) shell.toggleCodeView();
+    });
 
   document.addEventListener('keydown', (e) => {
     // Escape always exits edit mode / menus
     if (e.key === 'Escape') {
-      if (window._hideContextMenus) window._hideContextMenus();
+      if (shell) shell.hideMenus();
       if (getEditing()) {
         stopEditing();
         onRender();

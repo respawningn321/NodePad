@@ -4,9 +4,17 @@
 
 import { residualHeadControls } from '../model/documentStructure.js';
 
-/** Initialize the UI chrome. Returns helpers for name updates etc. */
+/**
+ * Initialize the UI chrome. Returns helpers for name updates etc.
+ * When `handlers.shell` is provided, context-menu adapters and payload bind
+ * to that session (no ambient window._*).
+ *
+ * @param {object} handlers
+ * @param {ReturnType<typeof import('../appShell.js').createAppShell>} [handlers.shell]
+ */
 export function initUI(handlers) {
   const {
+    shell = null,
     onToggleCodeView,
     onNewProject,
     onLoadProject,
@@ -34,6 +42,9 @@ export function initUI(handlers) {
     onToggleJsonIsArray,
     onToggleYamlIsSequence
   } = handlers;
+
+  /** Context node id when a node menu is open (local if no shell). */
+  let contextNodeId = null;
 
   // ── Top bar ──
   const topBar = document.createElement('div');
@@ -190,22 +201,26 @@ export function initUI(handlers) {
   ctxMenu.className = 'context-menu';
   ctxMenu.id = 'node-context-menu';
 
+  function getContextNodeId() {
+    return shell ? shell.contextNodeId : contextNodeId;
+  }
+
   const nodeItems = [
     {
       label: 'Set as active',
-      action: () => onSetActiveHead && onSetActiveHead(window._contextNodeId),
+      action: () => onSetActiveHead && onSetActiveHead(getContextNodeId()),
       id: 'ctx-set-active'
     },
     {
       label: 'Set as container',
       action: () =>
-        onSetAsContainer && onSetAsContainer(window._contextNodeId, true),
+        onSetAsContainer && onSetAsContainer(getContextNodeId(), true),
       id: 'ctx-set-container'
     },
     {
       label: 'Unset container',
       action: () =>
-        onSetAsContainer && onSetAsContainer(window._contextNodeId, false),
+        onSetAsContainer && onSetAsContainer(getContextNodeId(), false),
       id: 'ctx-unset-container'
     },
     {
@@ -217,26 +232,26 @@ export function initUI(handlers) {
       label: 'Apply indentation',
       action: () =>
         onToggleApplyIndentation &&
-        onToggleApplyIndentation(window._contextNodeId),
+        onToggleApplyIndentation(getContextNodeId()),
       id: 'ctx-apply-indent'
     },
     {
       label: 'Swap {} ↔ []',
       action: () =>
-        onToggleJsonIsArray && onToggleJsonIsArray(window._contextNodeId),
+        onToggleJsonIsArray && onToggleJsonIsArray(getContextNodeId()),
       id: 'ctx-json-array'
     },
     {
       label: 'Swap mapping ↔ sequence',
       action: () =>
         onToggleYamlIsSequence &&
-        onToggleYamlIsSequence(window._contextNodeId),
+        onToggleYamlIsSequence(getContextNodeId()),
       id: 'ctx-yaml-sequence'
     },
     {
       label: 'Reset size',
       action: () =>
-        onResetNodeSize && onResetNodeSize(window._contextNodeId),
+        onResetNodeSize && onResetNodeSize(getContextNodeId()),
       id: 'ctx-reset-size'
     },
     {
@@ -271,12 +286,12 @@ export function initUI(handlers) {
     },
     {
       label: 'Duplicate',
-      action: () => onDuplicate && onDuplicate(window._contextNodeId),
+      action: () => onDuplicate && onDuplicate(getContextNodeId()),
       id: 'ctx-duplicate'
     },
     {
       label: 'Delete',
-      action: () => onDelete && onDelete(window._contextNodeId),
+      action: () => onDelete && onDelete(getContextNodeId()),
       id: 'ctx-delete',
       danger: true
     }
@@ -589,11 +604,13 @@ export function initUI(handlers) {
     }
   }
 
-  window._showContextMenu = (x, y, nodeId, options = {}) => {
+  function showContextMenu(x, y, nodeId, options = {}) {
     canvasMenu.style.display = 'none';
     headMenu.style.display = 'none';
-    window._contextNodeId = nodeId;
-    window._contextSelectedIds = options.selectedIds || [nodeId];
+    contextNodeId = nodeId;
+    if (shell) {
+      shell.setContext(nodeId, options.selectedIds || [nodeId]);
+    }
     settingsHeadId = options.isHead ? nodeId : null;
 
     const count = options.selectionCount || 1;
@@ -775,7 +792,7 @@ export function initUI(handlers) {
     if (showSpacing) markSpacingActive(options.codeSpacing || 'double');
 
     placeMenu(ctxMenu, x, y);
-  };
+  }
 
   /**
    * Head gear menu: residual type-filtered assembly settings (3.5).
@@ -792,7 +809,7 @@ export function initUI(handlers) {
    * }|string} [opts]
    *        string form is legacy spacing-only call
    */
-  window._showHeadSettings = (clientX, clientY, opts = 'double') => {
+  function showHeadSettings(clientX, clientY, opts = 'double') {
     ctxMenu.style.display = 'none';
     canvasMenu.style.display = 'none';
     let spacing = 'double';
@@ -823,16 +840,23 @@ export function initUI(handlers) {
     if (residual.jsonLayout) markJsonLayoutActive(jsonLayout);
     if (residual.indentSize) markIndentActive(indentSize);
     placeMenu(headMenu, clientX, clientY);
-  };
+  }
 
-  window._showCanvasContextMenu = (clientX, clientY, canvasX, canvasY) => {
+  function showCanvasContextMenu(clientX, clientY, canvasX, canvasY) {
     ctxMenu.style.display = 'none';
     headMenu.style.display = 'none';
     canvasMenuPos = { x: canvasX, y: canvasY };
     placeMenu(canvasMenu, clientX, clientY);
-  };
+  }
 
-  window._hideContextMenus = hideMenus;
+  if (shell) {
+    shell.bindMenus({
+      showContextMenu,
+      showHeadSettings,
+      showCanvasContextMenu,
+      hideContextMenus: hideMenus
+    });
+  }
 
   return {
     setFileName(name) {
@@ -843,6 +867,9 @@ export function initUI(handlers) {
       saveStatus.textContent = text || '';
       saveStatus.title = text || '';
     },
-    hideMenus
+    hideMenus,
+    showContextMenu,
+    showHeadSettings,
+    showCanvasContextMenu
   };
 }

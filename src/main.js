@@ -74,6 +74,7 @@ import {
   doCreateNextConnectedNode,
   markDirty
 } from './state.js';
+import { createAppShell } from './appShell.js';
 import { showToast } from './view/toast.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
@@ -85,6 +86,9 @@ import {
   startNodeResize
 } from './interaction/pointer.js';
 import { initKeyboard } from './interaction/keyboard.js';
+
+/** Composition-root session: chrome callbacks + context menus (ticket 03). */
+const appShell = createAppShell();
 
 // ── Render scheduling (ticket 4.6) ─────────────────────
 /** Debounce Document View assembly while typing (~keystroke thrash). */
@@ -139,7 +143,6 @@ function renderAll() {
   }
   renderEdges(project, reachable);
   flushCodeViewUpdate(project, reachable);
-  window._selectedNode = getSelected();
 }
 
 function reportChainResult(result) {
@@ -200,9 +203,10 @@ async function init() {
     console.warn('File store init failed:', err);
   }
 
-  const shell = document.createElement('div');
-  shell.id = 'app-shell';
-  shell.style.cssText =
+  // DOM layout root (not the app-shell session object)
+  const layoutRoot = document.createElement('div');
+  layoutRoot.id = 'app-shell';
+  layoutRoot.style.cssText =
     'display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden;';
 
   const main = document.createElement('div');
@@ -263,8 +267,8 @@ async function init() {
   canvasContainer.appendChild(wrapperEl);
 
   main.appendChild(canvasContainer);
-  shell.appendChild(main);
-  document.body.appendChild(shell);
+  layoutRoot.appendChild(main);
+  document.body.appendChild(layoutRoot);
 
   let viewportSaveTimer = null;
   initCanvas(canvasContainer, wrapperEl, gridEl, (vp) => {
@@ -275,8 +279,7 @@ async function init() {
   });
 
   initConnectionLayer(wrapperEl, (edgeId) => {
-    doDeleteEdge(edgeId);
-    renderAll();
+    appShell.edgeClick(edgeId);
   });
 
   initNodeView(wrapperEl, {
@@ -307,12 +310,11 @@ async function init() {
       } else {
         setSelection([...current.filter(id => id !== nodeId), nodeId]);
       }
-      window._selectedNode = getSelected();
-      if (window._showContextMenu) {
+      if (appShell.showContextMenu) {
         const project = getState();
         const ids = getSelectedIds();
         const ctxNode = project.nodes.find(n => n.id === nodeId);
-        window._showContextMenu(e.clientX, e.clientY, nodeId, {
+        appShell.showContextMenu(e.clientX, e.clientY, nodeId, {
           isHead: isHeadNode(project, nodeId),
           isActiveHead: project.activeHeadId === nodeId,
           isContainer: !!(ctxNode && ctxNode.isContainer),
@@ -357,9 +359,9 @@ async function init() {
     },
     onHeadSettings(nodeId, e) {
       selectNode(nodeId);
-      if (window._showHeadSettings) {
+      if (appShell.showHeadSettings) {
         const settings = getHeadAssemblySettings(nodeId);
-        window._showHeadSettings(e.clientX, e.clientY, {
+        appShell.showHeadSettings(e.clientX, e.clientY, {
           headId: nodeId,
           documentType: getDocumentType(nodeId),
           spacing: settings.codeSpacing,
@@ -411,8 +413,7 @@ async function init() {
 
   const codePanel = initCodeView({
     onToggleTitles() {
-      toggleShowTitles();
-      updateCodeView(getState());
+      appShell.toggleTitles();
     },
     onSelectTab(headId) {
       if (doSetActiveHead(headId)) renderAll();
@@ -424,6 +425,7 @@ async function init() {
   main.appendChild(codePanel);
 
   const ui = initUI({
+    shell: appShell,
     onToggleCodeView() {
       const open = toggleCodeView();
       showCodeView(open);
@@ -518,7 +520,7 @@ async function init() {
     },
     onDuplicate(nodeId) {
       // Prefer selection captured when the context menu opened
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids && ids.length > 0) {
         doDuplicateSelected(ids);
       } else if (nodeId) {
@@ -528,7 +530,7 @@ async function init() {
     },
     onDelete(nodeId) {
       // Prefer selection captured when the context menu opened
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids && ids.length > 0) {
         doDeleteSelected(ids);
       } else if (nodeId) {
@@ -552,7 +554,7 @@ async function init() {
       if (setJsonLayout(layout, headId) != null) renderAll();
     },
     onConnectSelection() {
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids.length < 2) {
         showToast('Select two nodes to connect');
         return;
@@ -569,7 +571,7 @@ async function init() {
       }
     },
     onConnectSelectionOrder() {
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids.length < 2) {
         showToast('Select at least two nodes');
         return;
@@ -579,7 +581,7 @@ async function init() {
       if (result.created > 0) renderAll();
     },
     onConnectSpatial() {
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids.length < 2) {
         showToast('Select at least two nodes');
         return;
@@ -591,7 +593,7 @@ async function init() {
     },
     onDisconnectSelection() {
       // Use the selection captured when the menu opened (not live state)
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       if (doDisconnectSelection(ids)) {
         const bridged = doDisconnectSelection._lastBridged || 0;
         showToast(
@@ -624,7 +626,7 @@ async function init() {
       }
     },
     onGroupSelection() {
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       const container = doGroupSelection(ids);
       if (container) {
         showToast('Grouped into container');
@@ -634,7 +636,7 @@ async function init() {
       }
     },
     onSelectionToFile() {
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       const head = doSelectionToFile(ids);
       if (head) {
         showToast('Wrapped as new File Head');
@@ -644,7 +646,7 @@ async function init() {
       }
     },
     onRemoveFromContainer() {
-      const ids = window._contextSelectedIds || getSelectedIds();
+      const ids = appShell.contextSelectedIds || getSelectedIds();
       const n = doRemoveFromContainer(ids);
       if (n > 0) {
         showToast(n === 1 ? 'Removed from container' : `Removed ${n} from container`);
@@ -654,14 +656,14 @@ async function init() {
       }
     },
     onResetNodeSize(nodeId) {
-      const id = nodeId || window._contextNodeId;
+      const id = nodeId || appShell.contextNodeId;
       if (doResetNodeSize(id)) {
         showToast('Size reset');
         renderAll();
       }
     },
     onToggleJsonIsArray(nodeId) {
-      const id = nodeId || window._contextNodeId;
+      const id = nodeId || appShell.contextNodeId;
       if (!id) return;
       const next = toggleJsonIsArray(id);
       if (next == null) return;
@@ -669,7 +671,7 @@ async function init() {
       renderAll();
     },
     onToggleYamlIsSequence(nodeId) {
-      const id = nodeId || window._contextNodeId;
+      const id = nodeId || appShell.contextNodeId;
       if (!id) return;
       const next = toggleYamlIsSequence(id);
       if (next == null) return;
@@ -678,24 +680,33 @@ async function init() {
     }
   });
 
-  window._onRender = renderAll;
-  window._onCreateNode = (x, y) => {
+  // Wire shell ports after UI menus are bound (composition root only)
+  appShell.onRender = renderAll;
+  appShell.onCreateNode = (x, y) => {
     addNode(x, y);
     renderAll();
   };
-  window._onToggleCodeView = () => {
+  appShell.onToggleCodeView = () => {
     showCodeView(getState().codeViewOpen);
     updateCodeView(getState());
   };
-  window._selectedNode = null;
-  window._getState = getState;
+  appShell.onToggleTitles = () => {
+    toggleShowTitles();
+    updateCodeView(getState());
+  };
+  appShell.onEdgeClick = (edgeId) => {
+    doDeleteEdge(edgeId);
+    renderAll();
+  };
 
   initPointerInteractions(canvasContainer, wrapperEl, {
+    shell: appShell,
     onRender: renderAll,
     onRenderEdges: () => renderEdges(getState())
   });
 
   initKeyboard({
+    shell: appShell,
     onRender: renderAll,
     onToggleCodeView: () => {
       showCodeView(getState().codeViewOpen);

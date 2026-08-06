@@ -106,7 +106,6 @@ export function renderEdges(project, reachable = null) {
       e.stopPropagation();
       e.preventDefault();
       if (onEdgeClick) onEdgeClick(edge.id);
-      else if (window._onEdgeClick) window._onEdgeClick(edge.id);
     };
 
     hit.addEventListener('click', removeEdge);
@@ -208,7 +207,6 @@ function showEdgeHover(edgeId, pathEl, mid, isActive) {
     e.stopPropagation();
     e.preventDefault();
     if (onEdgeClick) onEdgeClick(edgeId);
-    else if (window._onEdgeClick) window._onEdgeClick(edgeId);
   };
   disconnectIconEl.addEventListener('click', removeEdge);
   disconnectIconEl.addEventListener('mouseleave', () => {

@@ -72,7 +72,6 @@ export function initCodeView(options = {}) {
   titleCheckbox.checked = true;
   titleCheckbox.addEventListener('change', () => {
     if (onToggleTitles) onToggleTitles();
-    else if (window._onToggleTitles) window._onToggleTitles();
   });
   titleCheckbox.addEventListener('click', (e) => e.stopPropagation());
   const titleText = document.createElement('span');

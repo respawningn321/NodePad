@@ -102,6 +102,8 @@ const DRAG_THRESHOLD_PX = 4;
 let onRender = null;
 let onRenderEdges = null;
 let canvasElRef = null;
+/** @type {ReturnType<typeof import('../appShell.js').createAppShell>|null} */
+let appShell = null;
 
 function isOnNodeChrome(target) {
   return !!target?.closest?.(
@@ -124,7 +126,6 @@ export function startNodeResize(nodeId, e) {
   };
   beginGesture();
   selectNode(nodeId);
-  window._selectedNode = nodeId;
   updateSelectionStyles([nodeId]);
 }
 
@@ -139,18 +140,31 @@ function clearSelectionOnEmpty(e) {
   const wasEditing = !!getEditing();
   const wasSelected = getSelectedIds().length > 0;
   deselectAll();
-  window._selectedNode = null;
-  if (window._hideContextMenus) window._hideContextMenus();
+  if (appShell) appShell.hideMenus();
 
   if (wasEditing) onRender();
   else if (wasSelected) updateSelectionStyles([]);
   return true;
 }
 
-export function initPointerInteractions(canvasEl, wrapperEl, callbacks = {}) {
+/**
+ * @param {HTMLElement} canvasEl
+ * @param {HTMLElement} wrapperEl
+ * @param {{
+ *   shell?: ReturnType<typeof import('../appShell.js').createAppShell>,
+ *   onRender?: () => void,
+ *   onRenderEdges?: () => void
+ * }} [options]
+ */
+export function initPointerInteractions(canvasEl, wrapperEl, options = {}) {
   canvasElRef = canvasEl;
-  onRender = callbacks.onRender || (() => window._onRender && window._onRender());
-  onRenderEdges = callbacks.onRenderEdges || (() => renderEdges(getState()));
+  appShell = options.shell || null;
+  onRender =
+    options.onRender ||
+    (() => {
+      if (appShell) appShell.render();
+    });
+  onRenderEdges = options.onRenderEdges || (() => renderEdges(getState()));
 
   // Capture phase so we deselect even when canvas pan starts first
   canvasEl.addEventListener('mousedown', onMouseDownCapture, true);
@@ -205,8 +219,7 @@ function onMouseDownCapture(e) {
       const wasEditing = !!getEditing();
       const wasSelected = getSelectedIds().length > 0;
       deselectAll();
-      window._selectedNode = null;
-      if (window._hideContextMenus) window._hideContextMenus();
+      if (appShell) appShell.hideMenus();
       if (wasEditing) onRender();
       else if (wasSelected) updateSelectionStyles([]);
     }
@@ -302,7 +315,6 @@ function finishMarquee(e) {
     setSelection(hit);
   }
 
-  window._selectedNode = getSelected();
   updateSelectionStyles(getSelectedIds());
 
   if (marqueeEl) {
@@ -363,7 +375,6 @@ function onMouseDown(e) {
 
     if (additive) {
       selectNode(nodeId, { additive: true });
-      window._selectedNode = getSelected();
       updateSelectionStyles(getSelectedIds());
       if (leftEdit) onRender();
       // Ctrl/Cmd+click only toggles selection — no drag
@@ -377,11 +388,9 @@ function onMouseDown(e) {
       // Keep full multi-selection for a possible group drag.
       // If this turns out to be a click (no drag), mouseup selects only this node.
       pendingSingleSelectId = nodeId;
-      window._selectedNode = nodeId;
     } else {
       // Fresh single selection (unselected node, or only one already selected)
       selectNode(nodeId);
-      window._selectedNode = nodeId;
     }
 
     isDragging = true;
@@ -694,7 +703,6 @@ function onMouseUp(e) {
     } else if (collapseTo) {
       // Click (no drag) on a node inside a multi-selection → select only that node
       selectNode(collapseTo);
-      window._selectedNode = collapseTo;
       updateSelectionStyles([collapseTo]);
       clearInsertTargetHighlight();
     } else {
@@ -818,7 +826,6 @@ function finishConnection(e) {
     placeY
   );
   if (result.ok) {
-    window._selectedNode = result.node?.id || null;
     showToast('Node created');
     onRender();
   } else if (result.reason) {
@@ -857,7 +864,6 @@ function onDblClick(e) {
       ? 'title'
       : 'body';
     startEditing(nodeId, field);
-    window._selectedNode = nodeId;
     onRender();
     return;
   }
@@ -867,8 +873,8 @@ function onDblClick(e) {
     return;
   }
   const canvasPos = clientToCanvas(e.clientX, e.clientY);
-  if (window._onCreateNode) {
-    window._onCreateNode(snapToGrid(canvasPos.x), snapToGrid(canvasPos.y));
+  if (appShell) {
+    appShell.createNode(snapToGrid(canvasPos.x), snapToGrid(canvasPos.y));
   }
 }
 
@@ -884,13 +890,12 @@ function onContextClick(e) {
     } else {
       setSelection([...current.filter(id => id !== nodeId), nodeId]);
     }
-    window._selectedNode = getSelected();
     updateSelectionStyles(getSelectedIds());
-    if (window._showContextMenu) {
+    if (appShell?.showContextMenu) {
       const project = getState();
       const ids = getSelectedIds();
       const ctxNode = project.nodes.find(n => n.id === nodeId);
-      window._showContextMenu(e.clientX, e.clientY, nodeId, {
+      appShell.showContextMenu(e.clientX, e.clientY, nodeId, {
         isHead: isHeadNode(project, nodeId),
         isActiveHead: project.activeHeadId === nodeId,
         isContainer: !!(ctxNode && ctxNode.isContainer),
@@ -913,8 +918,8 @@ function onContextClick(e) {
   if (!e.target.closest('.code-view-panel, .top-bar, .sidebar, .context-menu')) {
     e.preventDefault();
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
-    if (window._showCanvasContextMenu) {
-      window._showCanvasContextMenu(
+    if (appShell?.showCanvasContextMenu) {
+      appShell.showCanvasContextMenu(
         e.clientX,
         e.clientY,
         snapToGrid(canvasPos.x),
