@@ -123,7 +123,7 @@ Only nodes **reachable** from the active Head appear in Document View (active pa
 | Edit node | Double-click node |
 | Next connected node while editing | **Ctrl/Cmd+Enter** |
 | Delete selection | **Delete** / **Backspace** |
-| Duplicate | **Ctrl/Cmd+D** |
+| Duplicate | **Shift+Ctrl/Cmd+D** |
 | Undo | **Ctrl/Cmd+Z** |
 | Redo | **Ctrl/Cmd+Shift+Z** or **Ctrl+Y** |
 | Toggle Document View | **Ctrl/Cmd+E** |

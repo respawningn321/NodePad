@@ -58,7 +58,12 @@ export function initKeyboard(options = {}) {
       return;
     }
 
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+    // Shift+Ctrl/Cmd+D — avoid bare Ctrl+D (browser bookmark chord)
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      e.key.toLowerCase() === 'd'
+    ) {
       e.preventDefault();
       const copies = doDuplicateSelected();
       toastDuplicateResult(copies);
