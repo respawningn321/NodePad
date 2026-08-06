@@ -1,7 +1,7 @@
 /**
  * Keyboard shortcuts
  *
- * Note: Ctrl/Cmd+Enter while editing is handled in nodeView applyEditable
+ * Note: Ctrl/Cmd+Enter while editing is handled in fieldEditing
  * (same path as Escape). Editable fields stopPropagation on keydown, so a
  * document listener never sees that chord while typing.
  */

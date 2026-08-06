@@ -1,0 +1,331 @@
+/**
+ * Node shell — visual classes, frame layout, handles, collapse, Container well.
+ *
+ * Structure chrome and field editing are separate modules; this one owns the
+ * canvas chrome that frames them (classes, header chrome, well metrics,
+ * resize/connection handles) and geometry writeback from measured DOM.
+ */
+
+import {
+  getReachableNodes,
+  isNodeInactiveStyle
+} from '../model/assembler.js';
+import { isHeadNode } from '../model/node.js';
+import { ensureHierarchyFields } from '../model/hierarchy.js';
+import {
+  getWellHeightForFrame,
+  clampContentBandHeight
+} from '../model/containerGeometry.js';
+import { getCollapsedHeight } from '../utils.js';
+
+/**
+ * @param {string|string[]|Set|null|undefined} selectedIds
+ * @param {string} id
+ */
+export function isIdSelected(selectedIds, id) {
+  if (!id || selectedIds == null) return false;
+  if (typeof selectedIds === 'string') return selectedIds === id;
+  if (selectedIds instanceof Set) return selectedIds.has(id);
+  if (Array.isArray(selectedIds)) return selectedIds.includes(id);
+  return false;
+}
+
+/**
+ * Pure class matrix for node visual states (ticket 4.5 / Visual Design Spec §4).
+ * Base class `node` is applied separately. Order is stable for tests.
+ *
+ * @param {object} project
+ * @param {object} node
+ * @param {string|string[]|Set|null} selectedIds
+ * @param {Set<string>} reachable from getReachableNodes
+ * @param {string|null} [editingId]
+ * @returns {string[]}
+ */
+export function getNodeVisualClasses(
+  project,
+  node,
+  selectedIds,
+  reachable,
+  editingId = null
+) {
+  ensureHierarchyFields(node);
+  const classes = [];
+  const head = isHeadNode(project, node);
+  const isActiveHead = project.activeHeadId === node.id;
+  const isContainer = !!node.isContainer;
+  const onActivePath = reachable.has(node.id);
+  const isCollapsed = !!node.collapsed;
+  const hasChildren =
+    isContainer && Array.isArray(node.children) && node.children.length > 0;
+
+  if (head) classes.push('head');
+  if (isActiveHead) classes.push('active-head');
+  if (isContainer) classes.push('container-node');
+  if (isContainer && !head) classes.push('normal-container');
+  if (isContainer && head) classes.push('head-container');
+
+  // Active path from activeHeadId only (4.2). Non-active Heads never dim.
+  if (onActivePath) classes.push('active');
+  else if (isNodeInactiveStyle(node, reachable)) classes.push('inactive');
+
+  if (isIdSelected(selectedIds, node.id)) classes.push('selected');
+  if (editingId === node.id) classes.push('editing');
+
+  if (isCollapsed) {
+    if (head) classes.push('head-collapsed');
+    if (isContainer) classes.push('container-collapsed');
+  } else if (isContainer) {
+    classes.push('container-expanded');
+    if (hasChildren) classes.push('has-children');
+  }
+
+  return classes;
+}
+
+/**
+ * Apply position / size styles for the node frame.
+ *
+ * @param {HTMLElement} nodeEl
+ * @param {object} node
+ * @param {{ head: boolean, isCollapsed: boolean, isContainer: boolean }} flags
+ */
+export function applyNodeFrameStyles(nodeEl, node, flags) {
+  const { head, isCollapsed, isContainer } = flags;
+  nodeEl.style.left = node.position.x + 'px';
+  nodeEl.style.top = node.position.y + 'px';
+  nodeEl.style.width = node.width + 'px';
+  if (isCollapsed) {
+    const ch = getCollapsedHeight(head);
+    nodeEl.style.height = ch + 'px';
+    nodeEl.style.overflow = 'hidden';
+  } else if (isContainer) {
+    // Expanded container: fixed frame with content band + transparent children well
+    nodeEl.style.height = (node.height || 200) + 'px';
+  }
+}
+
+/**
+ * Build the Container children well (label strip + flexible region).
+ * Well height metrics come from containerGeometry — not forked here.
+ *
+ * @param {object} node
+ * @param {boolean} head
+ * @param {boolean} hasChildren
+ * @returns {HTMLElement}
+ */
+export function buildContainerWell(node, head, hasChildren) {
+  const well = document.createElement('div');
+  well.className = 'container-children-well';
+  well.title = hasChildren
+    ? 'Child nodes sit below the label (drag onto container to nest)'
+    : 'Drop nodes here to nest them in this container';
+  well.style.minHeight = getWellHeightForFrame(node, head) + 'px';
+  well.style.flex = '1';
+
+  const wellLabel = document.createElement('div');
+  wellLabel.className = 'container-children-label';
+  wellLabel.textContent = 'children';
+  well.appendChild(wellLabel);
+
+  return well;
+}
+
+/**
+ * Connection handles + optional resize grip.
+ *
+ * @param {HTMLElement} nodeEl
+ * @param {object} node
+ * @param {{ head: boolean, isCollapsed: boolean }} flags
+ * @param {(nodeId: string, e: MouseEvent) => void} [onResizeStart]
+ */
+export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
+  const { head, isCollapsed } = flags;
+
+  // Heads have bottom handle only (source). No top handle (cannot be targets).
+  if (!head) {
+    const topHandle = document.createElement('div');
+    topHandle.className = 'handle top-handle';
+    topHandle.dataset.nodeId = node.id;
+    topHandle.dataset.handleType = 'top';
+    topHandle.title = 'Connect here (target)';
+    nodeEl.appendChild(topHandle);
+  }
+
+  const bottomHandle = document.createElement('div');
+  bottomHandle.className = 'handle bottom-handle';
+  bottomHandle.dataset.nodeId = node.id;
+  bottomHandle.dataset.handleType = 'bottom';
+  bottomHandle.title = 'Drag to connect (source)';
+  nodeEl.appendChild(bottomHandle);
+
+  // Resize grip (bottom-right) — skip when collapsed
+  if (!isCollapsed) {
+    const resizeHandle = document.createElement('div');
+    resizeHandle.className = 'node-resize-handle';
+    resizeHandle.dataset.nodeId = node.id;
+    resizeHandle.title = 'Drag to resize';
+    resizeHandle.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (typeof onResizeStart === 'function') onResizeStart(node.id, e);
+    });
+    nodeEl.appendChild(resizeHandle);
+  }
+}
+
+/**
+ * Build the node header (Head badge/gear or normal title slot owner is caller).
+ * Returns the header element with badge/gear/collapse when Head; for non-Head
+ * only the shell chrome (collapse). Callers attach title field editing.
+ *
+ * @param {object} project
+ * @param {object} node
+ * @param {{
+ *   head: boolean,
+ *   isActiveHead: boolean,
+ *   isContainer: boolean,
+ *   isCollapsed: boolean
+ * }} flags
+ * @param {{
+ *   onHeadSettings?: (nodeId: string, e: MouseEvent) => void,
+ *   onToggleCollapse?: (nodeId: string) => void
+ * }} [actions]
+ * @returns {HTMLElement}
+ */
+export function buildNodeHeaderShell(project, node, flags, actions = {}) {
+  const { head, isActiveHead, isContainer, isCollapsed } = flags;
+
+  const header = document.createElement('div');
+  header.className = 'node-header';
+  if (head) header.classList.add('head-header');
+  if (isContainer && !head) header.classList.add('container-header');
+
+  if (head) {
+    const badge = document.createElement('span');
+    badge.className = 'head-badge';
+    // Collapsed Head-container → "File Head" for easy identification (2.2)
+    if (isContainer && isCollapsed) {
+      badge.textContent = 'FILE HEAD';
+      badge.classList.add('file-head-badge');
+      badge.title = isActiveHead
+        ? 'Active File Head (collapsed Head container)'
+        : 'File Head (collapsed Head container — not active)';
+    } else {
+      badge.textContent = 'HEAD';
+      badge.title = isActiveHead
+        ? 'Active Head (assembly root)'
+        : 'Head (not active — right-click Set as active)';
+    }
+    header.appendChild(badge);
+
+    // Settings gear: Head assembly settings (type-filtered; 3.5). Primary
+    // structure lives on-node / in Head chrome when expanded.
+    const gear = document.createElement('button');
+    gear.type = 'button';
+    gear.className = 'node-settings-btn';
+    gear.title =
+      'Head assembly settings for this document type (structure is on-node)';
+    gear.textContent = '⚙';
+    gear.addEventListener('mousedown', (e) => e.stopPropagation());
+    gear.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof actions.onHeadSettings === 'function') {
+        actions.onHeadSettings(node.id, e);
+      }
+    });
+    header.appendChild(gear);
+  }
+
+  const collapseBtn = document.createElement('button');
+  collapseBtn.type = 'button';
+  collapseBtn.className = 'collapse-btn';
+  collapseBtn.textContent = isCollapsed ? '▶' : '▼';
+  collapseBtn.title = isCollapsed ? 'Expand' : 'Collapse';
+  collapseBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+  collapseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (typeof actions.onToggleCollapse === 'function') {
+      actions.onToggleCollapse(node.id);
+    }
+  });
+  header.appendChild(collapseBtn);
+
+  return header;
+}
+
+/**
+ * Geometry writeback from measured DOM after a full node re-render.
+ * Owns content-band height for Containers and free-node auto height.
+ * Collapsed nodes get collapsed height; expanded Containers keep fitted height.
+ *
+ * @param {HTMLElement} wrapperEl
+ * @param {object} project
+ * @param {Set<string>} hiddenIds
+ */
+export function writebackNodeGeometry(wrapperEl, project, hiddenIds) {
+  if (!wrapperEl || !project?.nodes) return;
+
+  for (const node of project.nodes) {
+    if (hiddenIds.has(node.id)) continue;
+    const head = isHeadNode(project, node);
+    if (node.collapsed) {
+      node.height = getCollapsedHeight(head);
+      continue;
+    }
+    // Expanded containers keep fitted height from hierarchy (don't shrink to content)
+    if (node.isContainer) {
+      // Measure content band so layout math matches rendered chrome
+      const bandEl = wrapperEl.querySelector(
+        `[data-node-id="${node.id}"] .container-content-band`
+      );
+      if (bandEl) {
+        const h = bandEl.offsetHeight;
+        if (h > 0) {
+          node.contentBandHeight = clampContentBandHeight(h);
+        }
+      }
+      continue;
+    }
+    const nodeEl = wrapperEl.querySelector(`[data-node-id="${node.id}"] > .node`);
+    if (nodeEl) {
+      node.height = nodeEl.offsetHeight || node.height;
+    }
+  }
+}
+
+/**
+ * Sort nodes for paint order: deeper nesting later; containers before free
+ * nodes at the same depth so children sit above the frame.
+ *
+ * @param {object[]} nodes
+ * @returns {object[]}
+ */
+export function sortNodesForPaint(nodes) {
+  const nodeById = new Map(nodes.map(n => [n.id, n]));
+  const depthCache = new Map();
+  function nestDepth(node) {
+    if (depthCache.has(node.id)) return depthCache.get(node.id);
+    let d = 0;
+    let cur = node;
+    const guard = new Set();
+    while (cur && cur.parentId) {
+      if (guard.has(cur.id)) break;
+      guard.add(cur.id);
+      d += 1;
+      cur = nodeById.get(cur.parentId);
+    }
+    depthCache.set(node.id, d);
+    return d;
+  }
+
+  return [...nodes].sort((a, b) => {
+    const da = nestDepth(a);
+    const db = nestDepth(b);
+    if (da !== db) return da - db;
+    const ac = a.isContainer ? 0 : 1;
+    const bc = b.isContainer ? 0 : 1;
+    return ac - bc;
+  });
+}
+
+export { getReachableNodes };
