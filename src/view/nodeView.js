@@ -215,7 +215,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     titleEl.textContent = node.title || '';
     titleEl.dataset.placeholder = 'title';
     applyEditable(titleEl, isEditing, () => {
-      cb('onTitleChange', node.id, titleEl.textContent);
+      cb('onTitleChange', node.id, getEditablePlainText(titleEl));
     });
     titleEl.addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -262,7 +262,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     titleBody.dataset.placeholder = 'title / note';
     // Editable only when expanded + editing (collapsed stays readable)
     applyEditable(titleBody, isEditing && !isCollapsed, () => {
-      cb('onTitleChange', node.id, titleBody.textContent);
+      cb('onTitleChange', node.id, getEditablePlainText(titleBody));
     });
     if (!isCollapsed) {
       titleBody.addEventListener('dblclick', (e) => {
@@ -293,7 +293,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
       body.spellcheck = false;
       body.textContent = node.content || '';
       applyEditable(body, isEditing, () => {
-        cb('onContentChange', node.id, body.textContent);
+        cb('onContentChange', node.id, getEditablePlainText(body));
       });
       body.addEventListener('dblclick', (e) => {
         e.stopPropagation();
@@ -332,7 +332,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
       body.spellcheck = false;
       body.textContent = node.content || '';
       applyEditable(body, isEditing, () => {
-        cb('onContentChange', node.id, body.textContent);
+        cb('onContentChange', node.id, getEditablePlainText(body));
       });
       body.addEventListener('dblclick', (e) => {
         e.stopPropagation();
@@ -842,6 +842,93 @@ function placeCaretAtEnd(el) {
   sel.addRange(range);
 }
 
+/**
+ * Normalize line endings to `\n`.
+ * @param {string} s
+ */
+function normalizeNewlines(s) {
+  return String(s).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+/**
+ * Read plain text from a contenteditable field, preserving real line breaks.
+ *
+ * Prefer `textContent` when the field is pure text (our Enter path inserts a
+ * real `\n` character). Do **not** use `innerText` — browsers often append a
+ * trailing `\n` for block-ish hosts, which showed up as phantom empty list
+ * rows in Document View until the user typed again.
+ *
+ * When paste/legacy content has `<br>` / line `<div>`s, convert those to `\n`
+ * via a clone so multi-line list bodies still split correctly.
+ *
+ * @param {HTMLElement|null|undefined} el
+ * @returns {string}
+ */
+export function getEditablePlainText(el) {
+  if (!el) return '';
+
+  // Normal typing path: only text nodes (newlines are real `\n` chars).
+  if (!el.querySelector?.('br, div, p, li')) {
+    return normalizeNewlines(el.textContent || '');
+  }
+
+  // Structural breaks (paste / older sessions) → plain text with `\n`
+  try {
+    const clone = el.cloneNode(true);
+    for (const br of clone.querySelectorAll('br')) {
+      br.replaceWith(document.createTextNode('\n'));
+    }
+    // Contenteditable line boxes: ensure a newline *between* blocks, not after
+    // the last one (avoids a trailing empty list item).
+    const blocks = clone.querySelectorAll('div, p, li');
+    for (const block of blocks) {
+      if (block.nextSibling) {
+        block.after(document.createTextNode('\n'));
+      }
+    }
+    return normalizeNewlines(clone.textContent || '');
+  } catch {
+    return normalizeNewlines(el.textContent || '');
+  }
+}
+
+/**
+ * Insert a real newline character at the caret (not a `<br>`).
+ * Keeps model text, `<pre>` display, and list-line splitting aligned.
+ * @param {HTMLElement} el
+ */
+function insertPlainNewline(el) {
+  el.focus();
+  // insertText updates undo stack + selection in Chromium
+  if (typeof document.execCommand === 'function') {
+    const ok = document.execCommand('insertText', false, '\n');
+    if (ok) return;
+  }
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) {
+    el.appendChild(document.createTextNode('\n'));
+    return;
+  }
+  const range = sel.getRangeAt(0);
+  range.deleteContents();
+  const textNode = document.createTextNode('\n');
+  range.insertNode(textNode);
+  range.setStartAfter(textNode);
+  range.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function isEnterKey(e) {
+  return (
+    e.key === 'Enter' ||
+    e.code === 'Enter' ||
+    e.code === 'NumpadEnter' ||
+    e.keyCode === 13 ||
+    e.which === 13
+  );
+}
+
 function applyEditable(el, isEditing, onInput) {
   if (isEditing) {
     el.contentEditable = 'true';
@@ -866,6 +953,22 @@ function applyEditable(el, isEditing, onInput) {
         return;
       }
 
+      // Body Enter → real `\n` (not `<br>`). Required for list contentTypes:
+      // Document View splits body by newline into bullet/numbered items.
+      const isBody = el.classList.contains('node-body');
+      if (
+        isBody &&
+        isEnterKey(e) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        insertPlainNewline(el);
+        onInput();
+        return;
+      }
+
       // Tab: title/note → body content; Shift+Tab: body → title/note
       if (e.key === 'Tab') {
         const nodeEl = el.closest('.node');
@@ -874,7 +977,6 @@ function applyEditable(el, isEditing, onInput) {
         const isTitle =
           el.classList.contains('node-title') ||
           el.classList.contains('head-title-edit');
-        const isBody = el.classList.contains('node-body');
 
         if (!e.shiftKey && isTitle) {
           e.preventDefault();

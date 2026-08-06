@@ -171,6 +171,8 @@ export function emitContentMarkdown(node) {
 
 /**
  * Simple (leaf) list: each non-empty line → one item.
+ * Blank lines (e.g. trailing `\n` right after Enter) are skipped so Document
+ * View does not flash empty bullets while the user is still on the new line.
  * Shared markers with container path so outputs stay isomorphic.
  * @param {string} raw
  * @param {'ul'|'ol'} listType
