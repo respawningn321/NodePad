@@ -16,9 +16,6 @@ import {
   beginGesture,
   tryConnect,
   doCreateAndConnectFromHandle,
-  doInsertNodeOnEdge,
-  doReparentManyOntoInGesture,
-  doUnparentIfOutsideInGesture,
   doResizeNode,
   commitResizeNode,
   refitContainers,
@@ -29,7 +26,8 @@ import {
   getHeadAssemblySettings,
   getDocumentType,
   getJsonIsArray,
-  getYamlIsSequence
+  getYamlIsSequence,
+  markDirty
 } from '../state.js';
 import { isHeadNode } from '../model/node.js';
 import {
@@ -39,6 +37,11 @@ import {
   DEFAULT_NODE_W,
   DEFAULT_NODE_H
 } from '../model/hierarchy.js';
+import {
+  classifyStructuralDrop,
+  applyStructuralDrop,
+  resolveInsertHover
+} from '../model/structuralDrop.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
 import {
@@ -580,7 +583,6 @@ function onMouseUp(e) {
           : null;
       }).filter(Boolean);
 
-      let didStructural = false;
       const intentional =
         getSelectedIds().length > 0 ? getSelectedIds() : [dragAnchorId];
       const onlyOneIntentional = intentional.length === 1;
@@ -588,142 +590,106 @@ function onMouseUp(e) {
         onlyOneIntentional
           ? intentional[0] || dragAnchorId
           : dragAnchorId;
-      const dragged = draggedId
-        ? getState().nodes.find(n => n.id === draggedId)
-        : null;
 
-      // Selected nested roots only (not expanded drag descendants)
+      // Nested intentional roots — arm skipFit before classify (fit would
+      // pull children back inside before Unparent bounds are measured).
       const nestedIntentional = intentional.filter(id => {
         const n = project.nodes.find(x => x.id === id);
         return n && n.parentId;
       });
-      const oldParentIds = [
-        ...new Set(
-          nestedIntentional
-            .map(id => project.nodes.find(x => x.id === id)?.parentId)
-            .filter(Boolean)
-        )
-      ];
+      const skipFit = !!(wantUnparent && nestedIntentional.length > 0);
 
-      // ── Shift-drag out of container → unparent (single or multi-select) ──
-      // Snap WITHOUT fit first — fit would pull children back inside the well.
-      if (wantUnparent && nestedIntentional.length > 0) {
-        commitMoveNodes(positions, { skipFit: true });
-        for (const p of positions) {
-          updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
-        }
-        if (!hadGesture) beginGesture();
-        const result = doUnparentIfOutsideInGesture(
-          nestedIntentional,
-          canvasPos
+      commitMoveNodes(positions, { skipFit });
+      for (const p of positions) {
+        updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
+      }
+
+      // Hits after snap so nest/insert see final geometry
+      const proj = getState();
+      const dragged = draggedId
+        ? proj.nodes.find(n => n.id === draggedId)
+        : null;
+
+      let edgeId = null;
+      if (onlyOneIntentional && dragged) {
+        edgeId = findEdgeNearNode(
+          proj,
+          dragged,
+          { x: canvasPos.x, y: canvasPos.y },
+          36
         );
+      }
+
+      let nestTargetId = null;
+      if (dragAnchorId && !collapseTo) {
+        const exclude = new Set(dragIds);
+        for (const id of intentional) {
+          if (!id) continue;
+          exclude.add(id);
+          for (const d of getDescendantIds(proj, id)) {
+            exclude.add(d);
+          }
+        }
+        const target = findNodeAtPoint(
+          proj,
+          canvasPos.x,
+          canvasPos.y,
+          [...exclude]
+        );
+        if (target) nestTargetId = target.id;
+      }
+
+      const plan = classifyStructuralDrop(proj, {
+        intentionalIds: intentional,
+        dragAnchorId,
+        dropPoint: canvasPos,
+        wantUnparent,
+        edgeId,
+        nestTargetId,
+        allowStructural: !!(dragAnchorId && !collapseTo)
+      });
+
+      // Still-inside unparent attempt: refit parents even when no action
+      if (plan.refitParentIds?.length) {
+        refitContainers(plan.refitParentIds);
+      }
+
+      // Blocked insert feedback (may still nest — toast first)
+      if (plan.feedback?.code === 'head_insert') {
+        showToast('Head cannot be inserted mid-chain');
+      } else if (plan.feedback?.code === 'already_connected') {
+        showToast('Node already has a connection');
+      }
+
+      if (plan.action) {
+        if (!hadGesture) beginGesture();
+        const result = applyStructuralDrop(getState(), plan, { gesture: true });
         if (result.ok) {
-          showToast(
-            result.count > 1
-              ? `Removed ${result.count} from container`
-              : 'Removed from container'
-          );
-          didStructural = true;
-          refitContainers(result.parentIds?.length ? result.parentIds : oldParentIds);
-        } else {
-          // Still inside — normal refit so the well stays clean
-          refitContainers(oldParentIds);
-        }
-      } else {
-        commitMoveNodes(positions);
-        for (const p of positions) {
-          updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
-        }
-      }
-
-      // Prefer edge-insert (single free only), then nest into container
-      // (single or multi-select intentional roots — ticket 4.13)
-      if (!didStructural && dragAnchorId && !collapseTo) {
-        const proj = getState();
-
-        // 1) Drop onto a connection → insert into chain (single free intentional only)
-        // Multi-select does not invent multi-insert; nest is the multi goal (4.13).
-        if (onlyOneIntentional) {
-          const freeForInsert =
-            !!dragged &&
-            !proj.edges.some(
-              e => e.source === draggedId || e.target === draggedId
+          markDirty();
+          if (result.code === 'unparent') {
+            showToast(
+              result.count > 1
+                ? `Removed ${result.count} from container`
+                : 'Removed from container'
             );
-
-          // Hit-test the dragged node body (center / vertical band), not only the
-          // pointer — otherwise a normal title-bar grab never reaches the curve.
-          const edgeId = findEdgeNearNode(
-            proj,
-            dragged,
-            { x: canvasPos.x, y: canvasPos.y },
-            36
-          );
-          if (edgeId) {
-            if (!freeForInsert) {
-              // Clear reason when over an edge but node is not free (do not sever)
-              if (dragged && isHeadNode(proj, dragged)) {
-                showToast('Head cannot be inserted mid-chain');
-              } else {
-                showToast('Node already has a connection');
-              }
-            } else {
-              if (!hadGesture) beginGesture();
-              const result = doInsertNodeOnEdge(draggedId, edgeId, {
-                withUndo: false
-              });
-              if (result.ok) {
-                showToast('Inserted into connection');
-                didStructural = true;
-              } else if (result.reason) {
-                showToast(result.reason);
-              }
-            }
+            const refit =
+              result.refitParentIds?.length
+                ? result.refitParentIds
+                : result.parentIds || [];
+            if (refit.length) refitContainers(refit);
+          } else if (result.code === 'insert') {
+            showToast('Inserted into connection');
+          } else if (result.code === 'nest') {
+            const n = result.count != null ? result.count : 1;
+            showToast(
+              n > 1 ? `Nested ${n} into container` : 'Nested into container'
+            );
           }
-        }
-
-        // 2) Drop onto a node → nest every intentional selection root
-        // Exclude full multi-selection + descendants so the group cannot nest into itself.
-        if (!didStructural) {
-          const exclude = new Set(dragIds);
-          for (const id of intentional) {
-            if (!id) continue;
-            exclude.add(id);
-            for (const d of getDescendantIds(getState(), id)) {
-              exclude.add(d);
-            }
-          }
-          const target = findNodeAtPoint(
-            getState(),
-            canvasPos.x,
-            canvasPos.y,
-            [...exclude]
-          );
-          if (target) {
-            if (!hadGesture) beginGesture();
-            // Batch API covers length-1 (delegates to single path) and multi
-            const nestIds =
-              intentional.length > 0
-                ? intentional
-                : draggedId
-                  ? [draggedId]
-                  : [];
-            const result = doReparentManyOntoInGesture(nestIds, target.id);
-            if (result.ok) {
-              const n = result.count != null ? result.count : nestIds.length;
-              showToast(
-                n > 1
-                  ? `Nested ${n} into container`
-                  : 'Nested into container'
-              );
-              didStructural = true;
-            } else if (result.reason) {
-              showToast(result.reason);
-            }
-          }
+        } else if (result.reason) {
+          showToast(result.reason);
         }
       }
 
-      void didStructural;
       clearInsertTargetHighlight();
       onRender();
     } else if (collapseTo) {
@@ -760,7 +726,7 @@ function onMouseUp(e) {
 
 /**
  * Highlight an edge under the dragged node if it can be inserted on that edge.
- * Uses node body samples + pointer (ticket 4.12).
+ * Hit geometry here; eligibility policy in structuralDrop.resolveInsertHover.
  */
 function updateInsertHover(canvasX, canvasY, nodeId) {
   const project = getState();
@@ -769,38 +735,16 @@ function updateInsertHover(canvasX, canvasY, nodeId) {
     clearInsertTargetHighlight();
     return;
   }
-  if (isHeadNode(project, node)) {
-    clearInsertTargetHighlight();
-    return;
-  }
-  const hasIn = project.edges.some(e => e.target === nodeId);
-  const hasOut = project.edges.some(e => e.source === nodeId);
-  if (hasIn || hasOut) {
-    clearInsertTargetHighlight();
-    return;
-  }
 
-  const edgeId = findEdgeNearNode(
+  const nearId = findEdgeNearNode(
     project,
     node,
     { x: canvasX, y: canvasY },
     36
   );
-  if (!edgeId) {
-    clearInsertTargetHighlight();
-    return;
-  }
-  const edge = project.edges.find(e => e.id === edgeId);
-  if (!edge) {
-    clearInsertTargetHighlight();
-    return;
-  }
-  // Don't highlight if node is already an endpoint
-  if (edge.source === nodeId || edge.target === nodeId) {
-    clearInsertTargetHighlight();
-    return;
-  }
-  setInsertTargetEdge(edgeId);
+  const edgeId = resolveInsertHover(project, nodeId, nearId);
+  if (edgeId) setInsertTargetEdge(edgeId);
+  else clearInsertTargetHighlight();
 }
 
 function finishConnection(e) {

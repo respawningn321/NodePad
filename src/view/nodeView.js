@@ -8,19 +8,15 @@
 
 import {
   getReachableNodes,
-  isNodeInactiveStyle,
-  normalizeDocumentType,
-  resolveHeadAssemblySettings
+  isNodeInactiveStyle
 } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
 import {
-  TITLE_TYPES,
-  CONTENT_TYPES,
-  CONTAINER_TYPES,
-  normalizeTitleType,
-  normalizeContentType,
-  normalizeContainerType
-} from '../model/translators/markdown.js';
+  normalizeDocumentType,
+  structureControlsForNode,
+  headAssemblyControls,
+  activeDocumentType
+} from '../model/documentStructure.js';
 import {
   isHiddenByCollapse,
   ensureHierarchyFields,
@@ -32,32 +28,6 @@ import {
 } from '../model/hierarchy.js';
 import { getCollapsedHeight } from '../utils.js';
 import { classifyEditKeydown } from '../interaction/editKeys.js';
-
-const TITLE_TYPE_LABELS = {
-  h1: 'H1',
-  h2: 'H2',
-  h3: 'H3',
-  h4: 'H4',
-  h5: 'H5',
-  h6: 'H6',
-  blockquote: 'Quote',
-  hr: 'HR',
-  plain: 'Plain'
-};
-
-const CONTENT_TYPE_LABELS = {
-  paragraph: 'Paragraph',
-  ul: 'Bullets',
-  ol: 'Numbered',
-  code: 'Code',
-  plain: 'Plain'
-};
-
-const CONTAINER_TYPE_LABELS = {
-  none: 'Group',
-  ul: 'List •',
-  ol: 'List 1.'
-};
 
 const DOC_TYPE_OPTIONS = [
   { value: 'plain', label: 'Plain Text' },
@@ -242,14 +212,10 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   nodeEl.appendChild(header);
 
   // ── Per-document-type structure controls (non-Head, expanded) ──
+  // Descriptors from documentStructure — view only renders.
   if (!head && !isCollapsed) {
-    if (isActiveMarkdownDoc(project)) {
-      nodeEl.appendChild(buildMdTypeRow(node, isContainer));
-    } else if (isActiveJsonDoc(project)) {
-      nodeEl.appendChild(buildJsonStructureRow(node));
-    } else if (isActiveYamlDoc(project)) {
-      nodeEl.appendChild(buildYamlStructureRow(node));
-    }
+    const structureRow = buildStructureControlsRow(project, node);
+    if (structureRow) nodeEl.appendChild(structureRow);
   }
 
   // ── Title under header for Head (always visible, including collapsed) ──
@@ -388,25 +354,21 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 }
 
 /**
- * Head inline chrome: document type picker + residual settings for the type (3.5/3.6).
- * Plain: spacing, first-line indent help, indent size.
- * JSON: layout + indent. YAML: indent. Markdown: structure-on-nodes note.
- * High-frequency structure (object/array, mapping/sequence, MD types) is on-node.
+ * Head inline chrome: document type picker + Head assembly settings descriptors.
+ * Structure controls (object/array, mapping/sequence, MD types) are on-node.
  */
 function buildHeadStructurePanel(project, node) {
   const panel = document.createElement('div');
   panel.className = 'head-structure-panel';
   panel.dataset.nodeId = node.id;
 
-  // Keep pointer interactions on the panel from starting a canvas drag
   panel.addEventListener('mousedown', e => e.stopPropagation());
   panel.addEventListener('pointerdown', e => e.stopPropagation());
   panel.addEventListener('dblclick', e => e.stopPropagation());
 
   const docType = normalizeDocumentType(node.documentType);
-  const headSettings = resolveHeadAssemblySettings(project, node);
 
-  // Document type row
+  // Document type is Head identity (not an assembly setting descriptor)
   const typeRow = document.createElement('div');
   typeRow.className = 'head-structure-row';
 
@@ -433,402 +395,190 @@ function buildHeadStructurePanel(project, node) {
   typeRow.appendChild(typeSelect);
   panel.appendChild(typeRow);
 
-  // Type-relevant settings
-  if (docType === 'plain') {
-    // Spacing
-    const spaceRow = document.createElement('div');
-    spaceRow.className = 'head-structure-row';
-    const spaceLabel = document.createElement('label');
-    spaceLabel.className = 'head-structure-label';
-    spaceLabel.textContent = 'Spacing';
-    const spaceSelect = document.createElement('select');
-    spaceSelect.className = 'head-structure-select';
-    spaceSelect.title = 'Gap between nodes in Document View';
-    for (const [val, lab] of [
-      ['double', 'Double'],
-      ['single', 'Single']
-    ]) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = lab;
-      if (val === headSettings.codeSpacing) o.selected = true;
-      spaceSelect.appendChild(o);
+  const controls = headAssemblyControls(project, node);
+  for (const control of controls) {
+    if (control.kind === 'note') {
+      const stub = document.createElement('div');
+      stub.className = 'head-structure-stub';
+      stub.textContent = control.label;
+      if (control.title) stub.title = control.title;
+      panel.appendChild(stub);
+      continue;
     }
-    spaceSelect.addEventListener('change', e => {
-      e.stopPropagation();
-      cb('onCodeSpacing', node.id, spaceSelect.value);
-    });
-    spaceRow.appendChild(spaceLabel);
-    spaceRow.appendChild(spaceSelect);
-    panel.appendChild(spaceRow);
 
-    // First-line indent help (opt-in)
-    const indentRow = document.createElement('div');
-    indentRow.className = 'head-structure-row head-structure-row-check';
-    const indentCheck = document.createElement('input');
-    indentCheck.type = 'checkbox';
-    indentCheck.className = 'head-structure-check';
-    indentCheck.id = `head-indent-help-${node.id}`;
-    indentCheck.checked = headSettings.plainIndentHelp === true;
-    indentCheck.title =
-      'When on, apply Word-style first-line indent only (never reformats your content)';
-    indentCheck.addEventListener('change', e => {
-      e.stopPropagation();
-      cb('onPlainIndentHelp', node.id, indentCheck.checked);
-    });
-    const indentCheckLabel = document.createElement('label');
-    indentCheckLabel.className = 'head-structure-check-label';
-    indentCheckLabel.htmlFor = indentCheck.id;
-    indentCheckLabel.textContent = 'First-line indent';
-    indentCheckLabel.title = indentCheck.title;
-    indentRow.appendChild(indentCheck);
-    indentRow.appendChild(indentCheckLabel);
-    panel.appendChild(indentRow);
+    if (control.kind === 'checkbox') {
+      const row = document.createElement('div');
+      row.className = 'head-structure-row head-structure-row-check';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'head-structure-check';
+      check.id = `head-ctrl-${control.id}-${node.id}`;
+      check.checked = control.value === true;
+      if (control.title) check.title = control.title;
+      check.addEventListener('change', e => {
+        e.stopPropagation();
+        dispatchHeadControl(node.id, control, check.checked);
+      });
+      const label = document.createElement('label');
+      label.className = 'head-structure-check-label';
+      label.htmlFor = check.id;
+      label.textContent = control.label;
+      if (control.title) label.title = control.title;
+      row.appendChild(check);
+      row.appendChild(label);
+      panel.appendChild(row);
+      continue;
+    }
 
-    // Indent size (relevant when help is on; still shown for discovery)
-    const sizeRow = document.createElement('div');
-    sizeRow.className = 'head-structure-row';
-    const sizeLabel = document.createElement('label');
-    sizeLabel.className = 'head-structure-label';
-    sizeLabel.textContent = 'Indent';
-    const sizeSelect = document.createElement('select');
-    sizeSelect.className = 'head-structure-select';
-    sizeSelect.title = 'Spaces per indent level (first-line help)';
-    sizeSelect.disabled = headSettings.plainIndentHelp !== true;
-    for (const size of [2, 4]) {
-      const o = document.createElement('option');
-      o.value = String(size);
-      o.textContent = `${size} spaces`;
-      if (size === headSettings.indentSize) o.selected = true;
-      sizeSelect.appendChild(o);
+    if (control.kind === 'select') {
+      const row = document.createElement('div');
+      row.className = 'head-structure-row';
+      const label = document.createElement('label');
+      label.className = 'head-structure-label';
+      label.textContent = control.label;
+      const select = document.createElement('select');
+      select.className = 'head-structure-select';
+      if (control.title) select.title = control.title;
+      if (control.disabled) select.disabled = true;
+      const options = [...(control.options || [])];
+      const current = String(control.value ?? '');
+      if (current && !options.some(o => o.value === current)) {
+        options.push({ value: current, label: `${current} spaces` });
+      }
+      for (const opt of options) {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if (opt.value === current) o.selected = true;
+        select.appendChild(o);
+      }
+      select.addEventListener('change', e => {
+        e.stopPropagation();
+        dispatchHeadControl(node.id, control, select.value);
+      });
+      row.appendChild(label);
+      row.appendChild(select);
+      panel.appendChild(row);
     }
-    // Allow custom stored sizes
-    if (headSettings.indentSize !== 2 && headSettings.indentSize !== 4) {
-      const o = document.createElement('option');
-      o.value = String(headSettings.indentSize);
-      o.textContent = `${headSettings.indentSize} spaces`;
-      o.selected = true;
-      sizeSelect.appendChild(o);
-    }
-    sizeSelect.addEventListener('change', e => {
-      e.stopPropagation();
-      cb('onIndentSize', node.id, Number(sizeSelect.value));
-    });
-    sizeRow.appendChild(sizeLabel);
-    sizeRow.appendChild(sizeSelect);
-    panel.appendChild(sizeRow);
-  } else if (docType === 'json') {
-    // Layout: pretty (multi-line) vs compact (single-line) — Head-global
-    const layoutRow = document.createElement('div');
-    layoutRow.className = 'head-structure-row';
-    const layoutLabel = document.createElement('label');
-    layoutLabel.className = 'head-structure-label';
-    layoutLabel.textContent = 'Layout';
-    const layoutSelect = document.createElement('select');
-    layoutSelect.className = 'head-structure-select';
-    layoutSelect.title =
-      'Pretty: expand each object/array across lines. Compact: each object/array node stays one line (siblings still get their own lines).';
-    for (const [val, lab] of [
-      ['pretty', 'Pretty'],
-      ['compact', 'Compact']
-    ]) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = lab;
-      if (val === (headSettings.jsonLayout || 'pretty')) o.selected = true;
-      layoutSelect.appendChild(o);
-    }
-    layoutSelect.addEventListener('change', e => {
-      e.stopPropagation();
-      cb('onJsonLayout', node.id, layoutSelect.value);
-    });
-    layoutRow.appendChild(layoutLabel);
-    layoutRow.appendChild(layoutSelect);
-    panel.appendChild(layoutRow);
+  }
 
-    // Indent size still applies to pretty layout
-    const sizeRow = document.createElement('div');
-    sizeRow.className = 'head-structure-row';
-    const sizeLabel = document.createElement('label');
-    sizeLabel.className = 'head-structure-label';
-    sizeLabel.textContent = 'Indent';
-    const sizeSelect = document.createElement('select');
-    sizeSelect.className = 'head-structure-select';
-    sizeSelect.title = 'Spaces per indent level (pretty layout)';
-    sizeSelect.disabled = headSettings.jsonLayout === 'compact';
-    for (const size of [2, 4]) {
-      const o = document.createElement('option');
-      o.value = String(size);
-      o.textContent = `${size} spaces`;
-      if (size === headSettings.indentSize) o.selected = true;
-      sizeSelect.appendChild(o);
-    }
-    if (headSettings.indentSize !== 2 && headSettings.indentSize !== 4) {
-      const o = document.createElement('option');
-      o.value = String(headSettings.indentSize);
-      o.textContent = `${headSettings.indentSize} spaces`;
-      o.selected = true;
-      sizeSelect.appendChild(o);
-    }
-    sizeSelect.addEventListener('change', e => {
-      e.stopPropagation();
-      cb('onIndentSize', node.id, Number(sizeSelect.value));
-    });
-    sizeRow.appendChild(sizeLabel);
-    sizeRow.appendChild(sizeSelect);
-    panel.appendChild(sizeRow);
-
+  // Brief on-node structure hint for JSON/YAML (parity with prior stubs)
+  if (docType === 'json') {
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'Structure: Object {} / Array [] on each node';
+    stub.textContent = 'Structure: Object/Array on each node';
     stub.title =
-      'JSON structure is chosen with the always-visible selector on each node (right-click is secondary). Layout & indent are residual Head settings above.';
+      'Per-node Object {} vs Array [] is always visible on the node (not only in this panel).';
     panel.appendChild(stub);
   } else if (docType === 'yaml') {
-    // Indent size for significant whitespace
-    const sizeRow = document.createElement('div');
-    sizeRow.className = 'head-structure-row';
-    const sizeLabel = document.createElement('label');
-    sizeLabel.className = 'head-structure-label';
-    sizeLabel.textContent = 'Indent';
-    const sizeSelect = document.createElement('select');
-    sizeSelect.className = 'head-structure-select';
-    sizeSelect.title = 'Spaces per YAML indent level';
-    for (const size of [2, 4]) {
-      const o = document.createElement('option');
-      o.value = String(size);
-      o.textContent = `${size} spaces`;
-      if (size === headSettings.indentSize) o.selected = true;
-      sizeSelect.appendChild(o);
-    }
-    if (headSettings.indentSize !== 2 && headSettings.indentSize !== 4) {
-      const o = document.createElement('option');
-      o.value = String(headSettings.indentSize);
-      o.textContent = `${headSettings.indentSize} spaces`;
-      o.selected = true;
-      sizeSelect.appendChild(o);
-    }
-    sizeSelect.addEventListener('change', e => {
-      e.stopPropagation();
-      cb('onIndentSize', node.id, Number(sizeSelect.value));
-    });
-    sizeRow.appendChild(sizeLabel);
-    sizeRow.appendChild(sizeSelect);
-    panel.appendChild(sizeRow);
-
     const stub = document.createElement('div');
     stub.className = 'head-structure-stub';
-    stub.textContent = 'Structure: Mapping / Sequence on each node';
+    stub.textContent = 'Structure: Mapping/Sequence on each node';
     stub.title =
-      'YAML structure is chosen with the always-visible selector on each node (right-click is secondary). Indent is the residual Head setting above.';
-    panel.appendChild(stub);
-  } else if (docType === 'markdown') {
-    const stub = document.createElement('div');
-    stub.className = 'head-structure-stub';
-    stub.textContent =
-      'Structure: title / content / list types on each node';
-    stub.title =
-      'No residual Head structure flags — use the always-visible selectors on nodes. Leaf ul/ol splits content lines; container ul/ol treats each child as a list item.';
+      'Per-node Mapping vs Sequence is always visible on the node (not only in this panel).';
     panel.appendChild(stub);
   }
 
   return panel;
 }
 
-/** Active Head document type, or null. */
-function activeDocType(project) {
-  if (!project?.activeHeadId) return null;
-  const head = project.nodes.find(n => n.id === project.activeHeadId);
-  if (!head) return null;
-  return normalizeDocumentType(head.documentType);
-}
-
-/** True when the active Head’s document type is Markdown. */
-function isActiveMarkdownDoc(project) {
-  return activeDocType(project) === 'markdown';
-}
-
-/** True when the active Head’s document type is JSON. */
-function isActiveJsonDoc(project) {
-  return activeDocType(project) === 'json';
-}
-
-/** True when the active Head’s document type is YAML. */
-function isActiveYamlDoc(project) {
-  return activeDocType(project) === 'yaml';
+/**
+ * @param {string} nodeId
+ * @param {{ action?: string }} control
+ * @param {string|boolean} value
+ */
+function dispatchHeadControl(nodeId, control, value) {
+  switch (control.action) {
+    case 'codeSpacing':
+      cb('onCodeSpacing', nodeId, value);
+      break;
+    case 'plainIndentHelp':
+      cb('onPlainIndentHelp', nodeId, value);
+      break;
+    case 'jsonLayout':
+      cb('onJsonLayout', nodeId, value);
+      break;
+    case 'indentSize':
+      cb('onIndentSize', nodeId, Number(value));
+      break;
+    default:
+      break;
+  }
 }
 
 /**
- * Always-visible Object vs Array selector (ticket 3.11).
- * Source of truth: node.settings.jsonIsArray (same as dual-path assembly / right-click).
+ * On-node Structure controls from documentStructure descriptors.
+ * @param {object} project
  * @param {object} node
+ * @returns {HTMLElement|null}
  */
-function buildJsonStructureRow(node) {
+function buildStructureControlsRow(project, node) {
+  const controls = structureControlsForNode(project, node);
+  if (!controls.length) return null;
+
+  const docType = activeDocumentType(project);
   const row = document.createElement('div');
-  row.className = 'node-md-type-row node-struct-type-row';
+  row.className =
+    docType === 'markdown'
+      ? 'node-md-type-row'
+      : 'node-md-type-row node-struct-type-row';
   row.dataset.nodeId = node.id;
-  row.dataset.structKind = 'json';
+  if (docType === 'json' || docType === 'yaml') {
+    row.dataset.structKind = docType;
+  }
 
   row.addEventListener('mousedown', e => e.stopPropagation());
   row.addEventListener('pointerdown', e => e.stopPropagation());
   row.addEventListener('dblclick', e => e.stopPropagation());
 
-  const isArray = !!(node.settings && node.settings.jsonIsArray === true);
-  const mode = isArray ? 'array' : 'object';
-
-  const select = document.createElement('select');
-  select.className = 'node-md-type-select';
-  select.title =
-    'JSON structure: Object {} (title=key, content=value) or Array [] (each content line is an element)';
-  select.setAttribute('aria-label', 'JSON structure');
-  for (const [val, lab] of [
-    ['object', 'Object {}'],
-    ['array', 'Array []']
-  ]) {
-    const o = document.createElement('option');
-    o.value = val;
-    o.textContent = lab;
-    if (val === mode) o.selected = true;
-    select.appendChild(o);
-  }
-  select.addEventListener('change', e => {
-    e.stopPropagation();
-    cb('onJsonStructure', node.id, select.value === 'array');
-  });
-  row.appendChild(select);
-  return row;
-}
-
-/**
- * Always-visible Mapping vs Sequence selector (ticket 3.12).
- * Source of truth: node.settings.yamlIsSequence.
- * @param {object} node
- */
-function buildYamlStructureRow(node) {
-  const row = document.createElement('div');
-  row.className = 'node-md-type-row node-struct-type-row';
-  row.dataset.nodeId = node.id;
-  row.dataset.structKind = 'yaml';
-
-  row.addEventListener('mousedown', e => e.stopPropagation());
-  row.addEventListener('pointerdown', e => e.stopPropagation());
-  row.addEventListener('dblclick', e => e.stopPropagation());
-
-  const isSeq = !!(node.settings && node.settings.yamlIsSequence === true);
-  const mode = isSeq ? 'sequence' : 'mapping';
-
-  const select = document.createElement('select');
-  select.className = 'node-md-type-select';
-  select.title =
-    'YAML structure: Mapping (title=key, content=value) or Sequence (each content line is a list item)';
-  select.setAttribute('aria-label', 'YAML structure');
-  for (const [val, lab] of [
-    ['mapping', 'Mapping'],
-    ['sequence', 'Sequence']
-  ]) {
-    const o = document.createElement('option');
-    o.value = val;
-    o.textContent = lab;
-    if (val === mode) o.selected = true;
-    select.appendChild(o);
-  }
-  select.addEventListener('change', e => {
-    e.stopPropagation();
-    cb('onYamlStructure', node.id, select.value === 'sequence');
-  });
-  row.appendChild(select);
-  return row;
-}
-
-/**
- * Compact controls for Markdown structure.
- * Leaves: titleType + contentType.
- * Containers: titleType + containerType (ul/ol/none); contentType only when not a list container.
- *
- * @param {object} node
- * @param {boolean} isContainer
- */
-function buildMdTypeRow(node, isContainer) {
-  const row = document.createElement('div');
-  row.className = 'node-md-type-row';
-  row.dataset.nodeId = node.id;
-
-  // Don’t start canvas drag / node select from these controls
-  row.addEventListener('mousedown', e => e.stopPropagation());
-  row.addEventListener('pointerdown', e => e.stopPropagation());
-  row.addEventListener('dblclick', e => e.stopPropagation());
-
-  const titleType = normalizeTitleType(node.titleType);
-  const contentType = normalizeContentType(node.contentType);
-  const containerType = normalizeContainerType(node.containerType);
-
-  const titleSelect = document.createElement('select');
-  titleSelect.className = 'node-md-type-select';
-  titleSelect.title = 'Title type (Markdown)';
-  titleSelect.setAttribute('aria-label', 'Title type');
-  for (const val of TITLE_TYPES) {
-    const o = document.createElement('option');
-    o.value = val;
-    o.textContent = TITLE_TYPE_LABELS[val] || val;
-    if (val === titleType) o.selected = true;
-    titleSelect.appendChild(o);
-  }
-  titleSelect.addEventListener('change', e => {
-    e.stopPropagation();
-    cb('onTitleType', node.id, titleSelect.value);
-  });
-  row.appendChild(titleSelect);
-
-  if (isContainer) {
-    const containerSelect = document.createElement('select');
-    containerSelect.className = 'node-md-type-select';
-    containerSelect.title =
-      'Container list type: children become list items (ul/ol), or plain group';
-    containerSelect.setAttribute('aria-label', 'Container list type');
-    for (const val of CONTAINER_TYPES) {
+  for (const control of controls) {
+    if (control.kind !== 'select') continue;
+    const select = document.createElement('select');
+    select.className = 'node-md-type-select';
+    if (control.title) select.title = control.title;
+    select.setAttribute('aria-label', control.label || control.id);
+    for (const opt of control.options || []) {
       const o = document.createElement('option');
-      o.value = val;
-      o.textContent = CONTAINER_TYPE_LABELS[val] || val;
-      if (val === containerType) o.selected = true;
-      containerSelect.appendChild(o);
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (opt.value === control.value) o.selected = true;
+      select.appendChild(o);
     }
-    containerSelect.addEventListener('change', e => {
+    select.addEventListener('change', e => {
       e.stopPropagation();
-      cb('onContainerType', node.id, containerSelect.value);
+      dispatchNodeStructureControl(node.id, control, select.value);
     });
-    row.appendChild(containerSelect);
-
-    // Content type only when container is a plain group (not structured list)
-    if (containerType === 'none') {
-      const contentSelect = makeContentTypeSelect(node, contentType);
-      row.appendChild(contentSelect);
-    }
-  } else {
-    const contentSelect = makeContentTypeSelect(node, contentType);
-    row.appendChild(contentSelect);
+    row.appendChild(select);
   }
 
-  return row;
+  return row.childNodes.length ? row : null;
 }
 
-function makeContentTypeSelect(node, contentType) {
-  const contentSelect = document.createElement('select');
-  contentSelect.className = 'node-md-type-select';
-  contentSelect.title =
-    'Content type (Markdown). Leaf ul/ol: one list item per non-empty line.';
-  contentSelect.setAttribute('aria-label', 'Content type');
-  for (const val of CONTENT_TYPES) {
-    const o = document.createElement('option');
-    o.value = val;
-    o.textContent = CONTENT_TYPE_LABELS[val] || val;
-    if (val === contentType) o.selected = true;
-    contentSelect.appendChild(o);
+/**
+ * @param {string} nodeId
+ * @param {{ action?: string }} control
+ * @param {string} value
+ */
+function dispatchNodeStructureControl(nodeId, control, value) {
+  switch (control.action) {
+    case 'jsonStructure':
+      cb('onJsonStructure', nodeId, value === 'array');
+      break;
+    case 'yamlStructure':
+      cb('onYamlStructure', nodeId, value === 'sequence');
+      break;
+    case 'titleType':
+      cb('onTitleType', nodeId, value);
+      break;
+    case 'contentType':
+      cb('onContentType', nodeId, value);
+      break;
+    case 'containerType':
+      cb('onContainerType', nodeId, value);
+      break;
+    default:
+      break;
   }
-  contentSelect.addEventListener('change', e => {
-    e.stopPropagation();
-    cb('onContentType', node.id, contentSelect.value);
-  });
-  return contentSelect;
 }
 
 function placeCaretAtEnd(el) {

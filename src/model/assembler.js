@@ -3,28 +3,45 @@
  *
  * 1. Reachability from active Head (edge BFS + connected container children)
  * 2. Hierarchy-aware order (topo-sort + Y-then-X within sibling groups)
- * 3. Dispatch by active Head documentType to a translator
+ * 3. Structure DTO + dispatch by active Head documentType to a translator
+ *
+ * Document structure (flags, Dual-path helpers, assembly DTO, controls) lives in
+ * documentStructure.js. This module owns Active path walk and emission orchestration.
  *
  * Translators never re-parse or mutate free-form node content.
  * Head content is never included in output (pure config root).
  */
 
-import { getHierarchyDepth, getChildIds, getNode } from './hierarchy.js';
+import { getChildIds, getNode } from './hierarchy.js';
 import { translatePlain } from './translators/plain.js';
 import { translateJson } from './translators/json.js';
 import { translateYaml } from './translators/yaml.js';
+import { translateMarkdown } from './translators/markdown.js';
 import {
-  translateMarkdown,
-  normalizeTitleType,
-  normalizeContentType,
-  normalizeContainerType
-} from './translators/markdown.js';
+  DEFAULT_INDENT_SIZE,
+  normalizeDocumentType,
+  resolveHeadAssemblySettings,
+  ensureHeadSettings,
+  residualHeadControls,
+  buildAssemblyItems,
+  buildAssemblyTree,
+  getNodeIndentDepth
+} from './documentStructure.js';
 
 // Re-export indent helpers for callers that already import from assembler
 export { indentText, firstLineIndent } from './translators/plain.js';
 
-/** Default spaces per hierarchy level when Head has no indentSize */
-export const DEFAULT_INDENT_SIZE = 2;
+// Re-export structure seam for callers that imported these from assembler
+export {
+  DEFAULT_INDENT_SIZE,
+  normalizeDocumentType,
+  resolveHeadAssemblySettings,
+  ensureHeadSettings,
+  residualHeadControls,
+  buildAssemblyItems,
+  buildAssemblyTree,
+  getNodeIndentDepth
+};
 
 /**
  * Nodes reachable from activeHeadId: edge BFS, then expand into *connected*
@@ -156,15 +173,6 @@ function connectedChildrenOf(container, nodeMap, outAdj) {
   }
 
   return kids.filter(id => linked.has(id));
-}
-
-/**
- * Indent depth for a node under containers with applyIndentation.
- * Counts only ancestors that are containers with applyIndentation !== false.
- * No artificial depth limit (ticket 4.2) — walks the parent chain fully.
- */
-export function getNodeIndentDepth(project, nodeId) {
-  return getHierarchyDepth(project, nodeId);
 }
 
 /**
@@ -306,194 +314,6 @@ export function orderNodesForAssembly(project, reachable) {
   for (const id of remaining) visit(id);
 
   return out;
-}
-
-/**
- * Normalize Head documentType for dispatch.
- * @returns {'plain'|'json'|'yaml'|'markdown'}
- */
-export function normalizeDocumentType(documentType) {
-  const t = (documentType || 'plain').toString().toLowerCase().trim();
-  if (t === 'text' || t === 'plain' || t === 'plaintext') return 'plain';
-  if (t === 'json') return 'json';
-  if (t === 'yaml' || t === 'yml') return 'yaml';
-  if (t === 'markdown' || t === 'md') return 'markdown';
-  return 'plain';
-}
-
-/**
- * Residual Head-level controls relevant to a document type (ticket 3.5).
- * High-frequency structure (JSON object/array, YAML mapping/sequence,
- * Markdown title/content/container types) lives on always-visible node
- * selectors — never returned here. Use this to filter gear / menus so
- * only type-relevant residual settings appear.
- *
- * @param {unknown} documentType
- * @returns {{
- *   spacing: boolean,
- *   plainIndentHelp: boolean,
- *   indentSize: boolean,
- *   jsonLayout: boolean,
- *   structureOnNodesOnly: boolean
- * }}
- */
-export function residualHeadControls(documentType) {
-  const t = normalizeDocumentType(documentType);
-  if (t === 'json') {
-    return {
-      spacing: false,
-      plainIndentHelp: false,
-      indentSize: true,
-      jsonLayout: true,
-      structureOnNodesOnly: false
-    };
-  }
-  if (t === 'yaml') {
-    return {
-      spacing: false,
-      plainIndentHelp: false,
-      indentSize: true,
-      jsonLayout: false,
-      structureOnNodesOnly: false
-    };
-  }
-  if (t === 'markdown') {
-    return {
-      spacing: false,
-      plainIndentHelp: false,
-      indentSize: false,
-      jsonLayout: false,
-      structureOnNodesOnly: true
-    };
-  }
-  // plain (default)
-  return {
-    spacing: true,
-    plainIndentHelp: true,
-    indentSize: true,
-    jsonLayout: false,
-    structureOnNodesOnly: false
-  };
-}
-
-/**
- * Resolve plain-structure settings for a Head.
- * Prefers Head.settings; migrates project.codeSpacing as fallback.
- *
- * plainIndentHelp (3.6): opt-in first-line indent for Plain Text only.
- * Default false — hierarchy depth alone never applies assembler indent.
- *
- * @returns {{
- *   codeSpacing: 'single'|'double',
- *   indentSize: number,
- *   plainIndentHelp: boolean,
- *   jsonLayout: 'pretty'|'compact'
- * }}
- */
-export function resolveHeadAssemblySettings(project, headNode = null) {
-  const head =
-    headNode ||
-    (project.activeHeadId ? getNode(project, project.activeHeadId) : null);
-  const settings =
-    head && head.settings && typeof head.settings === 'object'
-      ? head.settings
-      : {};
-
-  let codeSpacing = settings.codeSpacing;
-  if (codeSpacing !== 'single' && codeSpacing !== 'double') {
-    // Migrate legacy project-level spacing
-    codeSpacing = project.codeSpacing === 'single' ? 'single' : 'double';
-  }
-
-  let indentSize = settings.indentSize;
-  if (!Number.isFinite(indentSize) || indentSize < 0) {
-    indentSize = DEFAULT_INDENT_SIZE;
-  } else {
-    indentSize = Math.floor(indentSize);
-  }
-
-  // Explicit true only — missing / false / other → off (opt-in)
-  const plainIndentHelp = settings.plainIndentHelp === true;
-
-  // JSON layout (Head-global): pretty (default) | compact
-  const jsonLayout =
-    String(settings.jsonLayout || '').toLowerCase() === 'compact'
-      ? 'compact'
-      : 'pretty';
-
-  return { codeSpacing, indentSize, plainIndentHelp, jsonLayout };
-}
-
-/**
- * Ensure a Head node has a settings object (in-place).
- */
-export function ensureHeadSettings(headNode) {
-  if (!headNode) return null;
-  if (!headNode.settings || typeof headNode.settings !== 'object') {
-    headNode.settings = {};
-  }
-  return headNode.settings;
-}
-
-/**
- * Build ordered assembly items (non-Head) with indent depths.
- * Shared flat input shape for plain (and simple) translators.
- */
-export function buildAssemblyItems(project, orderedIds) {
-  const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
-  const items = [];
-
-  for (const id of orderedIds) {
-    const node = nodeMap.get(id);
-    // Defensive: Heads never contribute content
-    if (!node || node.isHead || id === project.activeHeadId) continue;
-
-    const settings =
-      node.settings && typeof node.settings === 'object' ? node.settings : {};
-
-    items.push({
-      id,
-      title: node.title || '',
-      content: node.content || '',
-      isContainer: !!node.isContainer,
-      indentDepth: getNodeIndentDepth(project, id),
-      jsonIsArray: settings.jsonIsArray === true,
-      yamlIsSequence: settings.yamlIsSequence === true,
-      // Markdown (independent fields on the node)
-      titleType: normalizeTitleType(node.titleType),
-      contentType: normalizeContentType(node.contentType),
-      containerType: normalizeContainerType(node.containerType),
-      parentId: node.parentId || null
-    });
-  }
-
-  return items;
-}
-
-/**
- * Build a forest of assembly nodes for structured translators (JSON / YAML).
- * Children follow assembly order; only nodes present in orderedIds are included.
- *
- * @returns {Array<object>} root items (parent not in the ordered set / no parent)
- */
-export function buildAssemblyTree(project, orderedIds) {
-  const flat = buildAssemblyItems(project, orderedIds);
-  const byId = new Map();
-  for (const item of flat) {
-    byId.set(item.id, { ...item, children: [] });
-  }
-
-  const roots = [];
-  for (const item of flat) {
-    const node = byId.get(item.id);
-    const parentId = item.parentId;
-    if (parentId && byId.has(parentId)) {
-      byId.get(parentId).children.push(node);
-    } else {
-      roots.push(node);
-    }
-  }
-  return roots;
 }
 
 /**

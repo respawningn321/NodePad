@@ -39,10 +39,20 @@ import {
   DEFAULT_INDENT_SIZE
 } from './model/assembler.js';
 import {
-  normalizeTitleType,
-  normalizeContentType,
-  normalizeContainerType
-} from './model/translators/markdown.js';
+  applyJsonIsArray,
+  applyToggleJsonIsArray,
+  applyYamlIsSequence,
+  applyToggleYamlIsSequence,
+  applyTitleType,
+  applyContentType,
+  applyContainerType,
+  readJsonIsArray,
+  readYamlIsSequence,
+  readTitleType,
+  readContentType,
+  readContainerType,
+  ensureNodeSettings as ensureNodeSettingsDomain
+} from './model/documentStructure.js';
 import {
   pushNodesForExpand,
   reverseExpandPushes,
@@ -1149,32 +1159,12 @@ export function doDeleteEdge(edgeId) {
 export function doInsertNodeOnEdge(nodeId, edgeId, opts = {}) {
   const withUndo = opts.withUndo !== false;
   if (withUndo) pushUndo();
+  // Graph-only insert. Nest-after-insert policy lives in structuralDrop.apply
+  // (Structural drop / Insert into connection).
   const result = insertNodeOnEdge(project, nodeId, edgeId);
   if (!result.ok) {
     if (withUndo) undoStack.pop();
     return result;
-  }
-  // Nest only when the cut edge was *inside* a container family:
-  // - siblings sharing parentId, or
-  // - parent→child edge (source container lists target as child)
-  // Do NOT nest when the edge is an external chain between free peers
-  // (including container→container), or rewire will steal the new edges (4.12).
-  const src = project.nodes.find(n => n.id === result.sourceId);
-  const tgt = project.nodes.find(n => n.id === result.targetId);
-  let nestParent = null;
-  if (src && tgt && src.parentId && src.parentId === tgt.parentId) {
-    nestParent = src.parentId;
-  } else if (
-    src &&
-    tgt &&
-    src.isContainer &&
-    Array.isArray(src.children) &&
-    src.children.includes(tgt.id)
-  ) {
-    nestParent = src.id;
-  }
-  if (nestParent) {
-    reparentOnto(project, nodeId, nestParent);
   }
   scheduleAutosave();
   return result;
@@ -1364,27 +1354,22 @@ export function getJsonLayout(headId = null) {
  * @param {object} node
  */
 export function ensureNodeSettings(node) {
-  if (!node) return null;
-  if (!node.settings || typeof node.settings !== 'object') {
-    node.settings = {};
-  }
-  return node.settings;
+  return ensureNodeSettingsDomain(node);
 }
 
 /**
  * Toggle JSON object {} ↔ array [] on a node (ticket 3.2).
- * Stored as node.settings.jsonIsArray.
+ * Domain write in documentStructure; session wires undo/autosave.
  * @param {string} nodeId
- * @returns {boolean|null} new jsonIsArray value, or null if node missing
+ * @returns {boolean|null}
  */
 export function toggleJsonIsArray(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const settings = ensureNodeSettings(node);
   pushUndo();
-  settings.jsonIsArray = settings.jsonIsArray !== true;
+  const result = applyToggleJsonIsArray(node);
   scheduleAutosave();
-  return settings.jsonIsArray === true;
+  return result.value;
 }
 
 /**
@@ -1396,13 +1381,12 @@ export function toggleJsonIsArray(nodeId) {
 export function setJsonIsArray(nodeId, isArray) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const settings = ensureNodeSettings(node);
   const next = isArray === true;
-  if (settings.jsonIsArray === next) return next;
+  if (readJsonIsArray(node) === next) return next;
   pushUndo();
-  settings.jsonIsArray = next;
+  const result = applyJsonIsArray(node, next);
   scheduleAutosave();
-  return next;
+  return result.value;
 }
 
 /**
@@ -1411,24 +1395,21 @@ export function setJsonIsArray(nodeId, isArray) {
  */
 export function getJsonIsArray(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node || !node.settings) return false;
-  return node.settings.jsonIsArray === true;
+  return readJsonIsArray(node);
 }
 
 /**
  * Toggle YAML mapping ↔ sequence on a node (ticket 3.3).
- * Stored as node.settings.yamlIsSequence.
  * @param {string} nodeId
  * @returns {boolean|null}
  */
 export function toggleYamlIsSequence(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const settings = ensureNodeSettings(node);
   pushUndo();
-  settings.yamlIsSequence = settings.yamlIsSequence !== true;
+  const result = applyToggleYamlIsSequence(node);
   scheduleAutosave();
-  return settings.yamlIsSequence === true;
+  return result.value;
 }
 
 /**
@@ -1439,13 +1420,12 @@ export function toggleYamlIsSequence(nodeId) {
 export function setYamlIsSequence(nodeId, isSequence) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const settings = ensureNodeSettings(node);
   const next = isSequence === true;
-  if (settings.yamlIsSequence === next) return next;
+  if (readYamlIsSequence(node) === next) return next;
   pushUndo();
-  settings.yamlIsSequence = next;
+  const result = applyYamlIsSequence(node, next);
   scheduleAutosave();
-  return next;
+  return result.value;
 }
 
 /**
@@ -1454,25 +1434,24 @@ export function setYamlIsSequence(nodeId, isSequence) {
  */
 export function getYamlIsSequence(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node || !node.settings) return false;
-  return node.settings.yamlIsSequence === true;
+  return readYamlIsSequence(node);
 }
 
 /**
  * Set Markdown titleType on a node (independent of contentType).
  * @param {string} nodeId
  * @param {string} titleType
- * @returns {string|null} normalized type, or null if node missing
+ * @returns {string|null}
  */
 export function setTitleType(nodeId, titleType) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const next = normalizeTitleType(titleType);
-  if (normalizeTitleType(node.titleType) === next) return next;
+  const probe = applyTitleType({ titleType: node.titleType }, titleType);
+  if (!probe.changed) return probe.value;
   pushUndo();
-  node.titleType = next;
+  const result = applyTitleType(node, titleType);
   scheduleAutosave();
-  return next;
+  return result.value;
 }
 
 /**
@@ -1481,8 +1460,7 @@ export function setTitleType(nodeId, titleType) {
  */
 export function getTitleType(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node) return 'h1';
-  return normalizeTitleType(node.titleType);
+  return readTitleType(node);
 }
 
 /**
@@ -1494,12 +1472,12 @@ export function getTitleType(nodeId) {
 export function setContentType(nodeId, contentType) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const next = normalizeContentType(contentType);
-  if (normalizeContentType(node.contentType) === next) return next;
+  const probe = applyContentType({ contentType: node.contentType }, contentType);
+  if (!probe.changed) return probe.value;
   pushUndo();
-  node.contentType = next;
+  const result = applyContentType(node, contentType);
   scheduleAutosave();
-  return next;
+  return result.value;
 }
 
 /**
@@ -1508,13 +1486,11 @@ export function setContentType(nodeId, contentType) {
  */
 export function getContentType(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node) return 'paragraph';
-  return normalizeContentType(node.contentType);
+  return readContentType(node);
 }
 
 /**
- * Set Markdown containerType (none | ul | ol). Independent of title/content types.
- * Meaningful when the node is a container; stored on all nodes for simplicity.
+ * Set Markdown containerType (none | ul | ol).
  * @param {string} nodeId
  * @param {string} containerType
  * @returns {string|null}
@@ -1522,12 +1498,15 @@ export function getContentType(nodeId) {
 export function setContainerType(nodeId, containerType) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return null;
-  const next = normalizeContainerType(containerType);
-  if (normalizeContainerType(node.containerType) === next) return next;
+  const probe = applyContainerType(
+    { containerType: node.containerType },
+    containerType
+  );
+  if (!probe.changed) return probe.value;
   pushUndo();
-  node.containerType = next;
+  const result = applyContainerType(node, containerType);
   scheduleAutosave();
-  return next;
+  return result.value;
 }
 
 /**
@@ -1536,8 +1515,7 @@ export function setContainerType(nodeId, containerType) {
  */
 export function getContainerType(nodeId) {
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node) return 'none';
-  return normalizeContainerType(node.containerType);
+  return readContainerType(node);
 }
 
 /** Store measured height after render */

@@ -28,6 +28,8 @@
  *   pre-structured multi-line bodies are not folded (4.1)
  */
 
+import { splitNonEmptyLines as splitNonEmptyLinesShared } from '../documentStructure.js';
+
 /**
  * Escape a string for use as a JSON object key (always double-quoted).
  * @param {string} title
@@ -68,18 +70,12 @@ export function normalizeJsonLayout(layout) {
 }
 
 /**
- * Non-empty trimmed lines of free-form text (blank lines dropped).
- * Shared by array leaf dual-path and smart-comma value joining.
+ * Non-empty trimmed lines (Dual-path). Re-export from documentStructure.
  * @param {string|null|undefined} text
  * @returns {string[]}
  */
 export function splitNonEmptyLines(text) {
-  const lines = [];
-  for (const line of String(text ?? '').split('\n')) {
-    const t = line.trim();
-    if (t) lines.push(t);
-  }
-  return lines;
+  return splitNonEmptyLinesShared(text);
 }
 
 /**

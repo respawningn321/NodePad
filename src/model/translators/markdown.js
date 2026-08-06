@@ -6,12 +6,8 @@
  * - Container: containerType ul/ol → each direct child is one list item;
  *   child list-containers nest with consistent indentation.
  *
- * Independent fields:
- * - titleType: h1–h6 | blockquote | hr | plain  (default h1)
- * - contentType: paragraph | ul | ol | code | plain  (default paragraph)
- * - containerType: none | ul | ol  (default none; only meaningful on containers)
- *
- * Changing one field never forces a change on the others.
+ * Structure field normalizers and Dual-path line-split live in documentStructure.
+ * This module only emits Markdown text from the assembly shape.
  *
  * Edge cases (ticket 4.1):
  * - Empty containers still emit title chrome (heading / list title) so the
@@ -20,73 +16,36 @@
  *   the graph only adds title chrome around it — never re-parses the body.
  */
 
+import {
+  TITLE_TYPES,
+  CONTENT_TYPES,
+  CONTAINER_TYPES,
+  DEFAULT_TITLE_TYPE,
+  DEFAULT_CONTENT_TYPE,
+  DEFAULT_CONTAINER_TYPE,
+  normalizeTitleType,
+  normalizeContentType,
+  normalizeContainerType,
+  isListContainer,
+  splitNonEmptyLines
+} from '../documentStructure.js';
+
+// Re-export structure constants/normalizers for existing markdown.js importers
+export {
+  TITLE_TYPES,
+  CONTENT_TYPES,
+  CONTAINER_TYPES,
+  DEFAULT_TITLE_TYPE,
+  DEFAULT_CONTENT_TYPE,
+  DEFAULT_CONTAINER_TYPE,
+  normalizeTitleType,
+  normalizeContentType,
+  normalizeContainerType,
+  isListContainer
+};
+
 /** Spaces per nested list level (and multi-line list-item continuation). */
 export const LIST_INDENT = '  ';
-
-/** @type {readonly string[]} */
-export const TITLE_TYPES = Object.freeze([
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'blockquote',
-  'hr',
-  'plain'
-]);
-
-/** @type {readonly string[]} */
-export const CONTENT_TYPES = Object.freeze([
-  'paragraph',
-  'ul',
-  'ol',
-  'code',
-  'plain'
-]);
-
-/** @type {readonly string[]} */
-export const CONTAINER_TYPES = Object.freeze(['none', 'ul', 'ol']);
-
-export const DEFAULT_TITLE_TYPE = 'h1';
-export const DEFAULT_CONTENT_TYPE = 'paragraph';
-export const DEFAULT_CONTAINER_TYPE = 'none';
-
-/**
- * @param {unknown} value
- * @returns {'h1'|'h2'|'h3'|'h4'|'h5'|'h6'|'blockquote'|'hr'|'plain'}
- */
-export function normalizeTitleType(value) {
-  const t = String(value ?? '')
-    .toLowerCase()
-    .trim();
-  if (TITLE_TYPES.includes(t)) return /** @type {any} */ (t);
-  return DEFAULT_TITLE_TYPE;
-}
-
-/**
- * @param {unknown} value
- * @returns {'paragraph'|'ul'|'ol'|'code'|'plain'}
- */
-export function normalizeContentType(value) {
-  const t = String(value ?? '')
-    .toLowerCase()
-    .trim();
-  if (CONTENT_TYPES.includes(t)) return /** @type {any} */ (t);
-  return DEFAULT_CONTENT_TYPE;
-}
-
-/**
- * @param {unknown} value
- * @returns {'none'|'ul'|'ol'}
- */
-export function normalizeContainerType(value) {
-  const t = String(value ?? '')
-    .toLowerCase()
-    .trim();
-  if (t === 'ul' || t === 'ol') return t;
-  return DEFAULT_CONTAINER_TYPE;
-}
 
 /**
  * @typedef {object} MdNode
@@ -99,13 +58,6 @@ export function normalizeContainerType(value) {
  * @property {boolean} [isContainer]
  * @property {MdNode[]} [children]
  */
-
-/** True when this node is a structured list container (ul/ol). */
-export function isListContainer(node) {
-  if (!node || !node.isContainer) return false;
-  const t = normalizeContainerType(node.containerType);
-  return t === 'ul' || t === 'ol';
-}
 
 /**
  * Emit the title / block-starter line(s) for one node.
@@ -183,9 +135,7 @@ export function leafListFromLines(raw, listType, depth = 0) {
   const pad = LIST_INDENT.repeat(depth);
   const lines = [];
   let n = 0;
-  for (const line of String(raw).split('\n')) {
-    const t = line.trim();
-    if (!t) continue;
+  for (const t of splitNonEmptyLines(raw)) {
     n += 1;
     const marker = listType === 'ol' ? `${n}. ` : '- ';
     lines.push(`${pad}${marker}${t}`);

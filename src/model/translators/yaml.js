@@ -19,19 +19,15 @@
  * Indentation uses Head indentSize (significant whitespace).
  */
 
+import { splitNonEmptyLines as splitNonEmptyLinesShared } from '../documentStructure.js';
+
 /**
- * Non-empty trimmed lines (blank lines dropped).
- * Shared by sequence leaf dual-path.
+ * Non-empty trimmed lines (Dual-path). Re-export from documentStructure.
  * @param {string|null|undefined} text
  * @returns {string[]}
  */
 export function splitNonEmptyLines(text) {
-  const lines = [];
-  for (const line of String(text ?? '').split('\n')) {
-    const t = line.trim();
-    if (t) lines.push(t);
-  }
-  return lines;
+  return splitNonEmptyLinesShared(text);
 }
 
 /**

@@ -2,7 +2,7 @@
  * UI — sidebar, top tabs, chrome, context menus, HEAD settings
  */
 
-import { residualHeadControls } from '../model/assembler.js';
+import { residualHeadControls } from '../model/documentStructure.js';
 
 /** Initialize the UI chrome. Returns helpers for name updates etc. */
 export function initUI(handlers) {

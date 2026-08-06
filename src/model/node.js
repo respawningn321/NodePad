@@ -10,7 +10,7 @@ import {
   normalizeTitleType,
   normalizeContentType,
   normalizeContainerType
-} from './translators/markdown.js';
+} from './documentStructure.js';
 
 let _nextId = 1;
 
