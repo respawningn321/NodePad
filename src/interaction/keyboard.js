@@ -8,6 +8,7 @@
 
 import {
   undo,
+  redo,
   stopEditing,
   getEditing
 } from '../session/store.js';
@@ -16,6 +17,7 @@ import {
   doDuplicateSelected
 } from '../session/graphCommands.js';
 import { toggleCodeView } from '../session/documentCommands.js';
+import { toastDuplicateResult } from '../view/toast.js';
 
 /**
  * @param {{
@@ -58,7 +60,20 @@ export function initKeyboard(options = {}) {
 
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
       e.preventDefault();
-      if (doDuplicateSelected()) onRender();
+      const copies = doDuplicateSelected();
+      toastDuplicateResult(copies);
+      if (copies) onRender();
+      return;
+    }
+
+    // Redo: Ctrl/Cmd+Shift+Z or Ctrl+Y (Windows/common)
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      ((e.key.toLowerCase() === 'z' && e.shiftKey) ||
+        e.key.toLowerCase() === 'y')
+    ) {
+      e.preventDefault();
+      if (redo()) onRender();
       return;
     }
 

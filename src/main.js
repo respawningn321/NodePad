@@ -81,7 +81,7 @@ import {
   getHeadAssemblySettings
 } from './session/documentCommands.js';
 import { createAppShell } from './appShell.js';
-import { showToast } from './view/toast.js';
+import { showToast, toastDuplicateResult } from './view/toast.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
@@ -527,11 +527,13 @@ async function init() {
     onDuplicate(nodeId) {
       // Prefer selection captured when the context menu opened
       const ids = appShell.contextSelectedIds || getSelectedIds();
+      let copies = null;
       if (ids && ids.length > 0) {
-        doDuplicateSelected(ids);
+        copies = doDuplicateSelected(ids);
       } else if (nodeId) {
-        doDuplicateNode(nodeId);
+        copies = doDuplicateNode(nodeId);
       }
+      toastDuplicateResult(copies);
       renderAll();
     },
     onDelete(nodeId) {

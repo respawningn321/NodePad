@@ -22,6 +22,7 @@ export {
   getEditingField,
   beginGesture,
   undo,
+  redo,
   flushAutosave,
   markDirty,
   saveName,

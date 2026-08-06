@@ -1,7 +1,7 @@
 /**
  * Session store — thin live state only.
  *
- * Owns: project, selection, edit mode, undo stack, autosave scheduling.
+ * Owns: project, selection, edit mode, undo/redo stacks, autosave scheduling.
  * Mutation commands live in graphCommands / hierarchyCommands / documentCommands.
  */
 
@@ -25,6 +25,8 @@ let editingNodeId = null;
 /** Preferred focus target when entering edit: 'title' | 'body' | null */
 let editingField = null;
 let undoStack = [];
+/** Snapshots restored by undo; cleared on a new mutation (pushUndo). */
+let redoStack = [];
 let autosaveTimer = null;
 
 function clearEditIfOutsideSelection() {
@@ -51,10 +53,11 @@ export function flushAutosave() {
   autosaveProject(project);
 }
 
-/** @internal command modules — snapshot project for undo */
+/** @internal command modules — snapshot project for undo (clears redo) */
 export function pushUndo() {
   undoStack.push(JSON.stringify(project));
   if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack = [];
 }
 
 /** @internal command modules — drop last undo frame (failed mutation) */
@@ -77,6 +80,7 @@ export function setState(p) {
   project = p;
   selectedIds = [];
   undoStack = [];
+  redoStack = [];
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
 }
@@ -224,10 +228,29 @@ export function beginGesture() {
 /** Undo last action */
 export function undo() {
   if (undoStack.length === 0) return false;
+  redoStack.push(JSON.stringify(project));
+  if (redoStack.length > MAX_UNDO) redoStack.shift();
   project = JSON.parse(undoStack.pop());
   selectedIds = [];
   editingNodeId = null;
   editingField = null;
+  syncIdCounterFromProject(project);
+  syncEdgeIdCounterFromProject(project);
+  scheduleAutosave();
+  return true;
+}
+
+/** Redo last undone action */
+export function redo() {
+  if (redoStack.length === 0) return false;
+  undoStack.push(JSON.stringify(project));
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  project = JSON.parse(redoStack.pop());
+  selectedIds = [];
+  editingNodeId = null;
+  editingField = null;
+  syncIdCounterFromProject(project);
+  syncEdgeIdCounterFromProject(project);
   scheduleAutosave();
   return true;
 }
@@ -256,6 +279,7 @@ export function loadIntoState(data) {
   editingNodeId = null;
   editingField = null;
   undoStack = [];
+  redoStack = [];
   scheduleAutosave();
   return project;
 }
@@ -269,6 +293,7 @@ export function tryRestoreAutosave() {
   editingNodeId = null;
   editingField = null;
   undoStack = [];
+  redoStack = [];
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
   return true;

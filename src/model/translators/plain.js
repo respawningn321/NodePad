@@ -112,7 +112,12 @@ export function translatePlain(items, options = {}) {
 
   for (const item of items) {
     if (!item) continue;
-    const depth = indentHelp ? item.indentDepth || 0 : 0;
+    // Head-gated first-line help applies even at hierarchy depth 0 (free nodes).
+    // Free nodes get one indent unit; nested nodes keep hierarchy depth.
+    const FREE_NODE_FIRST_LINE_UNITS = 1;
+    const depth = indentHelp
+      ? Math.max(FREE_NODE_FIRST_LINE_UNITS, item.indentDepth || 0)
+      : 0;
 
     if (showTitles && item.title) {
       parts.push(

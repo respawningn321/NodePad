@@ -44,16 +44,13 @@ export {
 };
 
 /**
- * Nodes reachable from activeHeadId: edge BFS, then expand into *connected*
- * children of reachable containers.
+ * Nodes reachable from activeHeadId: edge BFS, then expand into children of
+ * reachable containers (Dual-path nest path + optional sibling chains).
  *
- * Orphan children (no edges to other siblings) stay inactive and out of Code
- * View — except a sole child, which is treated as the container's content.
- *
- * Multi-child expansion follows the sibling chain from its free-in entry
- * (no incoming sibling edge), directed along outgoing edges only. Cutting a
- * mid-chain edge therefore drops the downstream fragment from the active path
- * (ticket 4.11) instead of keeping any undirected linked component.
+ * Multi-child expansion: when sibling edges exist, follow the directed chain
+ * from the free-in entry so a mid-chain cut drops the downstream fragment
+ * (ticket 4.11). When no sibling edges exist, all nested children participate
+ * in spatial order (Dual-path container path ≡ leaf multi-line path).
  *
  * Uses an adjacency list so the walk is O(V+E), not O(V·E) (ticket 4.6).
  */
@@ -105,10 +102,11 @@ export function getReachableNodes(project) {
 /**
  * Children of a container that participate in the active path:
  * - Sole child → always included (even with no edges)
- * - Multiple children → directed sibling chain from the spatial-first free-in
- *   entry (no incoming sibling edge). Unlinked multi-children stay out (4.2).
- *   After a mid-chain cut, only the upstream fragment from the free-in entry
- *   remains; the downstream free-in fragment does not rejoin (4.11).
+ * - Multiple children with sibling edges → directed chain from the spatial-first
+ *   free-in entry. After a mid-chain cut, only the upstream fragment remains
+ *   (ticket 4.11); the downstream free-in fragment does not rejoin.
+ * - Multiple children with no sibling edges → all children in spatial order
+ *   (Dual-path: nest hierarchy alone is enough for container list/object paths).
  *
  * @param {object} container
  * @param {Map<string, object>} nodeMap
@@ -134,8 +132,16 @@ function connectedChildrenOf(container, nodeMap, outAdj) {
     }
   }
 
-  // Multi-child with no sibling edges → all orphans (4.2)
-  if (!anySiblingEdge) return [];
+  // No sibling chain: Dual-path uses hierarchy + spatial document order
+  if (!anySiblingEdge) {
+    return kids.slice().sort((a, b) => {
+      const na = nodeMap.get(a);
+      const nb = nodeMap.get(b);
+      if (!na || !nb) return 0;
+      if (na.position.y !== nb.position.y) return na.position.y - nb.position.y;
+      return na.position.x - nb.position.x;
+    });
+  }
 
   // Free-in entries: no incoming edge from another sibling
   const freeIn = kids.filter(id => !hasIn.has(id));

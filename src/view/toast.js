@@ -22,3 +22,16 @@ export function showToast(message, durationMs = 2800) {
     toastEl.classList.remove('visible');
   }, durationMs);
 }
+
+/**
+ * Feedback for Duplicate (keyboard or context menu).
+ * @param {object|object[]|null|undefined} copies result of doDuplicateSelected / doDuplicateNode
+ */
+export function toastDuplicateResult(copies) {
+  if (!copies) {
+    showToast('Select a node to duplicate');
+    return;
+  }
+  const n = Array.isArray(copies) ? copies.length : 1;
+  showToast(n === 1 ? 'Duplicated' : `Duplicated ${n}`);
+}

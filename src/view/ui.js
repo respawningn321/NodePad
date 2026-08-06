@@ -524,10 +524,25 @@ export function initUI(handlers) {
     if (e.key === 'Escape') hideMenus();
   });
 
+  /**
+   * Place a fixed menu at client (x, y), clamped so it stays on-screen.
+   * Measures the menu after display so short menus (canvas) and tall menus
+   * (node/head) both track the pointer instead of a fixed vertical bias.
+   */
   function placeMenu(menu, x, y) {
+    const pad = 8;
+    menu.style.visibility = 'hidden';
     menu.style.display = 'block';
-    menu.style.left = Math.min(x, window.innerWidth - 240) + 'px';
-    menu.style.top = Math.min(y, window.innerHeight - 360) + 'px';
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const rect = menu.getBoundingClientRect();
+    const w = rect.width || 180;
+    const h = rect.height || 40;
+    const left = Math.max(pad, Math.min(x, window.innerWidth - w - pad));
+    const top = Math.max(pad, Math.min(y, window.innerHeight - h - pad));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menu.style.visibility = '';
   }
 
   function markSpacingActive(spacing) {
