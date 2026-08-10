@@ -1016,8 +1016,13 @@
       cursor: pointer;
     }
 
-    .ui-btn:hover {
+    .ui-btn:hover:not(:disabled) {
       border-color: var(--blue);
+    }
+
+    .ui-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
     }
 
     #toggle-code-view.active {
@@ -1071,6 +1076,6 @@
 </head>
 <body>
   <!-- Cache-bust when shipping chrome string changes (ES modules stick hard) -->
-  <script type="module" src="src/main.js?v=0.1.1-disk-status"></script>
+  <script type="module" src="src/main.js?v=0.1.1-undo-redo"></script>
 </body>
 </html>

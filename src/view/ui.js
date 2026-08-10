@@ -12,6 +12,15 @@ import { residualHeadControls } from '../model/documentStructure.js';
  * @param {object} handlers
  * @param {ReturnType<typeof import('../appShell.js').createAppShell>} [handlers.shell]
  */
+/** Shortcut modifier label for tooltips (⌘ on Apple, Ctrl elsewhere). */
+function historyModKey() {
+  if (typeof navigator === 'undefined') return 'Ctrl';
+  const plat = navigator.platform || '';
+  const ua = navigator.userAgent || '';
+  if (/Mac|iPhone|iPad|iPod/i.test(plat) || /Mac OS X/i.test(ua)) return '⌘';
+  return 'Ctrl';
+}
+
 export function initUI(handlers) {
   const {
     shell = null,
@@ -19,6 +28,8 @@ export function initUI(handlers) {
     onNewProject,
     onLoadProject,
     onSaveProject,
+    onUndo,
+    onRedo,
     onNewNodeAtCenter,
     onSetActiveHead,
     onDuplicate,
@@ -129,6 +140,17 @@ export function initUI(handlers) {
   topBar.appendChild(mkBtn('New', onNewProject));
   topBar.appendChild(mkBtn('Open', onLoadProject));
   topBar.appendChild(mkBtn('Save', onSaveProject));
+
+  const mod = historyModKey();
+  const undoBtn = mkBtn('Undo', () => onUndo && onUndo(), 'btn-undo');
+  const redoBtn = mkBtn('Redo', () => onRedo && onRedo(), 'btn-redo');
+  undoBtn.title = `Undo (${mod}+Z)`;
+  redoBtn.title =
+    mod === '⌘' ? `Redo (${mod}+Shift+Z)` : `Redo (${mod}+Y or ${mod}+Shift+Z)`;
+  undoBtn.disabled = true;
+  redoBtn.disabled = true;
+  topBar.appendChild(undoBtn);
+  topBar.appendChild(redoBtn);
 
   const saveStatus = document.createElement('span');
   saveStatus.id = 'save-status';
@@ -920,6 +942,14 @@ export function initUI(handlers) {
               ? 'Project file on disk matches the last successful Save.'
               : 'No project file on disk for this session yet. Use Save. (Browser autosave is separate.)';
       saveStatus.title = text ? `${text} — ${detail}` : detail;
+    },
+    /**
+     * Enable/disable Undo and Redo from session history stacks.
+     * @param {{ canUndo?: boolean, canRedo?: boolean }} avail
+     */
+    setHistoryAvailability(avail = {}) {
+      undoBtn.disabled = !avail.canUndo;
+      redoBtn.disabled = !avail.canRedo;
     },
     hideMenus,
     showContextMenu,

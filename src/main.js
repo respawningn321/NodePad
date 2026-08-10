@@ -32,7 +32,10 @@ import {
   markDirty,
   getDiskStatusLabel,
   markDiskSaved,
-  markDiskSaveFailed
+  markDiskSaveFailed,
+  undo,
+  redo,
+  getHistoryAvailability
 } from './session/store.js';
 import {
   addNode,
@@ -129,12 +132,22 @@ function scheduleEdgesRender() {
   });
 }
 
-/** Disk save chrome (set after initUI). */
+/** Top-bar chrome (disk status + history) — set after initUI. */
 let saveChrome = null;
 
 function refreshDiskStatus() {
   if (!saveChrome) return;
   saveChrome.setDiskStatus(getDiskStatusLabel());
+}
+
+function refreshHistoryChrome() {
+  if (!saveChrome || !saveChrome.setHistoryAvailability) return;
+  saveChrome.setHistoryAvailability(getHistoryAvailability());
+}
+
+function refreshTopChrome() {
+  refreshDiskStatus();
+  refreshHistoryChrome();
 }
 
 // ── Render ─────────────────────────────────────────────
@@ -159,7 +172,7 @@ function renderAll() {
   }
   renderEdges(project, reachable);
   flushCodeViewUpdate(project, reachable);
-  refreshDiskStatus();
+  refreshTopChrome();
 }
 
 function reportChainResult(result) {
@@ -484,18 +497,26 @@ async function init() {
         flushAutosave();
         // Download fallback still counts as a successful disk Save for trust chrome.
         markDiskSaved(result.fileName);
-        refreshDiskStatus();
+        refreshTopChrome();
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         markDiskSaveFailed();
-        refreshDiskStatus();
+        refreshTopChrome();
         alert('Could not save project: ' + (err.message || err));
       }
+    },
+    onUndo() {
+      if (undo()) renderAll();
+      else refreshHistoryChrome();
+    },
+    onRedo() {
+      if (redo()) renderAll();
+      else refreshHistoryChrome();
     },
     onSaveName(name) {
       saveName(name);
       ui.setFileName(name);
-      refreshDiskStatus();
+      refreshTopChrome();
     },
     onNewNodeAtCenter() {
       const rect = canvasContainer.getBoundingClientRect();

@@ -264,6 +264,24 @@ export function beginGesture() {
   pushUndo();
 }
 
+/** Whether Undo would change the project (history stack non-empty). */
+export function canUndo() {
+  return undoStack.length > 0;
+}
+
+/** Whether Redo would change the project (redo stack non-empty). */
+export function canRedo() {
+  return redoStack.length > 0;
+}
+
+/**
+ * History availability for chrome enable/disable.
+ * @returns {{ canUndo: boolean, canRedo: boolean }}
+ */
+export function getHistoryAvailability() {
+  return { canUndo: canUndo(), canRedo: canRedo() };
+}
+
 /** Undo last action */
 export function undo() {
   if (undoStack.length === 0) return false;
