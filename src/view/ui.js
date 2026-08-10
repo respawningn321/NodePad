@@ -25,6 +25,7 @@ export function initUI(handlers) {
   const {
     shell = null,
     onToggleCodeView,
+    onShowShortcuts,
     onNewProject,
     onLoadProject,
     onSaveProject,
@@ -177,6 +178,13 @@ export function initUI(handlers) {
   const toggleBtn = mkBtn('Document View', onToggleCodeView, 'toggle-code-view');
   toggleBtn.style.marginLeft = 'auto';
   topBar.appendChild(toggleBtn);
+
+  const keysBtn = mkBtn('Keys', () => onShowShortcuts && onShowShortcuts(), 'btn-shortcuts');
+  keysBtn.title =
+    mod === '⌘'
+      ? 'Keyboard shortcuts (⌘+/)'
+      : 'Keyboard shortcuts (Ctrl+/)';
+  topBar.appendChild(keysBtn);
 
   document.body.appendChild(topBar);
 

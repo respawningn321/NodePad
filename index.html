@@ -806,6 +806,76 @@
       transform: translateX(-50%) translateY(0);
     }
 
+    /* ── Shortcuts panel ── */
+    .nc-shortcuts-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .nc-shortcuts-overlay[hidden] {
+      display: none;
+    }
+
+    .nc-shortcuts-panel {
+      background: var(--bg-storm);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px 14px;
+      min-width: min(360px, 92vw);
+      max-width: 420px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .nc-shortcuts-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--fg);
+      margin-bottom: 6px;
+    }
+
+    .nc-shortcuts-hint {
+      font-size: 11px;
+      color: var(--comment);
+      margin-bottom: 12px;
+      line-height: 1.35;
+    }
+
+    .nc-shortcuts-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .nc-shortcuts-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+      font-size: 13px;
+    }
+
+    .nc-shortcuts-action {
+      color: var(--fg-dim);
+    }
+
+    .nc-shortcuts-keys {
+      color: var(--cyan);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .nc-shortcuts-close {
+      width: 100%;
+    }
+
     /* ── Context Menu ── */
     .context-menu {
       display: none;
@@ -1076,6 +1146,6 @@
 </head>
 <body>
   <!-- Cache-bust when shipping chrome string changes (ES modules stick hard) -->
-  <script type="module" src="src/main.js?v=0.1.1-undo-redo"></script>
+  <script type="module" src="src/main.js?v=0.1.1-toast-keys"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 /**
- * Lightweight transient toast messages (connect errors, etc.)
+ * Lightweight transient toast messages (connect errors, guidance, etc.)
+ * No notification framework — one status element.
  */
 
 let toastEl = null;
@@ -23,15 +24,101 @@ export function showToast(message, durationMs = 2800) {
   }, durationMs);
 }
 
+// ── Pure message helpers (testable; keep call sites honest) ──
+
+/**
+ * @param {object|object[]|null|undefined} copies
+ * @returns {string}
+ */
+export function messageForDuplicate(copies) {
+  if (!copies) return 'Select a node to duplicate';
+  const n = Array.isArray(copies) ? copies.length : 1;
+  return n === 1 ? 'Duplicated' : `Duplicated ${n}`;
+}
+
+/**
+ * @param {boolean} ok
+ * @param {number} [count]
+ * @returns {string}
+ */
+export function messageForDelete(ok, count = 0) {
+  if (!ok) return 'Select a node to delete';
+  const n = count > 0 ? count : 1;
+  return n === 1 ? 'Deleted' : `Deleted ${n}`;
+}
+
+/**
+ * @param {boolean} ok
+ * @param {{ empty?: boolean }} [opts]
+ * @returns {string}
+ */
+export function messageForGroup(ok, opts = {}) {
+  if (ok) return 'Grouped into container';
+  if (opts.empty) return 'Select at least one node to group';
+  return 'Could not group selection';
+}
+
+/**
+ * @param {boolean} ok
+ * @param {{ empty?: boolean }} [opts]
+ * @returns {string}
+ */
+export function messageForSelectionToFile(ok, opts = {}) {
+  if (ok) return 'Wrapped as new File Head';
+  if (opts.empty) return 'Select at least one node to wrap as a file';
+  return 'Could not create file from selection';
+}
+
+/**
+ * @param {boolean} ok
+ * @param {{ empty?: boolean, bridged?: number }} [opts]
+ * @returns {string}
+ */
+export function messageForDisconnect(ok, opts = {}) {
+  if (opts.empty) return 'Select nodes to disconnect';
+  if (!ok) return 'No external edges on this selection';
+  const bridged = opts.bridged || 0;
+  if (bridged > 0) {
+    return `Disconnected outside; rejoined ${bridged} link${bridged > 1 ? 's' : ''}`;
+  }
+  return 'Removed edges leaving the selection';
+}
+
+/**
+ * @param {boolean} ok
+ * @param {{ alreadyActive?: boolean, notHead?: boolean }} [opts]
+ * @returns {string}
+ */
+export function messageForSetActiveHead(ok, opts = {}) {
+  if (opts.notHead) return 'Only Head nodes can be set as active';
+  if (opts.alreadyActive) return 'Already the active Head';
+  if (ok) return 'Active Head updated';
+  return 'Could not set active Head';
+}
+
+/**
+ * @param {boolean} ok
+ * @param {{ empty?: boolean, reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForConnect(ok, opts = {}) {
+  if (opts.empty) return 'Select two nodes to connect';
+  if (ok) return 'Connected';
+  return opts.reason || 'Could not connect';
+}
+
 /**
  * Feedback for Duplicate (keyboard or context menu).
- * @param {object|object[]|null|undefined} copies result of doDuplicateSelected / doDuplicateNode
+ * @param {object|object[]|null|undefined} copies
  */
 export function toastDuplicateResult(copies) {
-  if (!copies) {
-    showToast('Select a node to duplicate');
-    return;
-  }
-  const n = Array.isArray(copies) ? copies.length : 1;
-  showToast(n === 1 ? 'Duplicated' : `Duplicated ${n}`);
+  showToast(messageForDuplicate(copies));
+}
+
+/**
+ * @param {boolean} ok
+ * @param {number} [count]
+ */
+export function toastDeleteResult(ok, count) {
+  showToast(messageForDelete(ok, count));
 }

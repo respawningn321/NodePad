@@ -86,7 +86,17 @@ import {
   getHeadAssemblySettings
 } from './session/documentCommands.js';
 import { createAppShell } from './appShell.js';
-import { showToast, toastDuplicateResult } from './view/toast.js';
+import {
+  showToast,
+  toastDuplicateResult,
+  toastDeleteResult,
+  messageForGroup,
+  messageForSelectionToFile,
+  messageForDisconnect,
+  messageForSetActiveHead,
+  messageForConnect
+} from './view/toast.js';
+import { createShortcutsPanel } from './view/shortcuts.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
@@ -454,12 +464,55 @@ async function init() {
   });
   main.appendChild(codePanel);
 
+  const shortcutsPanel = createShortcutsPanel();
+  document.body.appendChild(shortcutsPanel.el);
+
+  /** Shared with keyboard chords (Ctrl/Cmd+S / +O). */
+  let setFileNameChrome = (name) => {};
+
+  async function handleLoadProject() {
+    try {
+      const project = await loadProjectFromDisk();
+      loadIntoState(project, { fileName: getBoundFileName() || null });
+      setViewport(project.viewport);
+      showCodeView(!!project.codeViewOpen);
+      setCodeViewOpen(!!project.codeViewOpen);
+      setFileNameChrome(project.name);
+      renderAll();
+    } catch (err) {
+      if (err && err.message === 'No file selected') return;
+      if (err && (err.name === 'AbortError' || err.message?.includes('aborted'))) return;
+      alert('Could not load project: ' + (err.message || err));
+    }
+  }
+
+  async function handleSaveProject() {
+    const project = getState();
+    const vp = getViewport();
+    project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
+    try {
+      const result = await saveProjectToDisk(project);
+      flushAutosave();
+      // Download fallback still counts as a successful disk Save for trust chrome.
+      markDiskSaved(result.fileName);
+      refreshTopChrome();
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      markDiskSaveFailed();
+      refreshTopChrome();
+      alert('Could not save project: ' + (err.message || err));
+    }
+  }
+
   const ui = initUI({
     shell: appShell,
     onToggleCodeView() {
       const open = toggleCodeView();
       showCodeView(open);
       updateCodeView(getState());
+    },
+    onShowShortcuts() {
+      shortcutsPanel.toggle();
     },
     onNewProject() {
       if (getState().nodes.length > 0) {
@@ -473,38 +526,8 @@ async function init() {
       ui.setFileName('untitled');
       renderAll();
     },
-    async onLoadProject() {
-      try {
-        const project = await loadProjectFromDisk();
-        loadIntoState(project, { fileName: getBoundFileName() || null });
-        setViewport(project.viewport);
-        showCodeView(!!project.codeViewOpen);
-        setCodeViewOpen(!!project.codeViewOpen);
-        ui.setFileName(project.name);
-        renderAll();
-      } catch (err) {
-        if (err && err.message === 'No file selected') return;
-        if (err && (err.name === 'AbortError' || err.message?.includes('aborted'))) return;
-        alert('Could not load project: ' + (err.message || err));
-      }
-    },
-    async onSaveProject() {
-      const project = getState();
-      const vp = getViewport();
-      project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
-      try {
-        const result = await saveProjectToDisk(project);
-        flushAutosave();
-        // Download fallback still counts as a successful disk Save for trust chrome.
-        markDiskSaved(result.fileName);
-        refreshTopChrome();
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        markDiskSaveFailed();
-        refreshTopChrome();
-        alert('Could not save project: ' + (err.message || err));
-      }
-    },
+    onLoadProject: handleLoadProject,
+    onSaveProject: handleSaveProject,
     onUndo() {
       if (undo()) renderAll();
       else refreshHistoryChrome();
@@ -532,12 +555,18 @@ async function init() {
       const project = getState();
       const node = project.nodes.find(n => n.id === nodeId);
       if (!node || !node.isHead) {
-        showToast('Only Head nodes can be set as active');
+        showToast(messageForSetActiveHead(false, { notHead: true }));
+        return;
+      }
+      if (project.activeHeadId === nodeId) {
+        showToast(messageForSetActiveHead(false, { alreadyActive: true }));
         return;
       }
       if (doSetActiveHead(nodeId)) {
-        showToast('Active Head updated');
+        showToast(messageForSetActiveHead(true));
         renderAll();
+      } else {
+        showToast(messageForSetActiveHead(false));
       }
     },
     onCreateHeadAt(x, y) {
@@ -564,12 +593,17 @@ async function init() {
     onDelete(nodeId) {
       // Prefer selection captured when the context menu opened
       const ids = appShell.contextSelectedIds || getSelectedIds();
+      let ok = false;
+      let count = 0;
       if (ids && ids.length > 0) {
-        doDeleteSelected(ids);
+        count = ids.length;
+        ok = doDeleteSelected(ids);
       } else if (nodeId) {
-        doDeleteNode(nodeId);
+        count = 1;
+        ok = doDeleteNode(nodeId);
       }
-      renderAll();
+      toastDeleteResult(ok, count);
+      if (ok) renderAll();
     },
     onCodeSpacing(mode, headId = null) {
       setCodeSpacing(mode, headId);
@@ -589,7 +623,7 @@ async function init() {
     onConnectSelection() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids.length < 2) {
-        showToast('Select two nodes to connect');
+        showToast(messageForConnect(false, { empty: true }));
         return;
       }
       // Two-node quick-connect: first selected → second selected
@@ -597,16 +631,16 @@ async function init() {
       const b = ids[1];
       const result = tryConnect(a, b);
       if (result.ok) {
-        showToast('Connected');
+        showToast(messageForConnect(true));
         renderAll();
       } else {
-        showToast(result.reason || 'Could not connect');
+        showToast(messageForConnect(false, { reason: result.reason }));
       }
     },
     onConnectSelectionOrder() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids.length < 2) {
-        showToast('Select at least two nodes');
+        showToast('Select at least two nodes to connect in order');
         return;
       }
       const result = tryConnectChain(ids);
@@ -616,7 +650,7 @@ async function init() {
     onConnectSpatial() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
       if (ids.length < 2) {
-        showToast('Select at least two nodes');
+        showToast('Select at least two nodes to connect by layout');
         return;
       }
       const ordered = sortIdsSpatially(ids);
@@ -627,23 +661,28 @@ async function init() {
     onDisconnectSelection() {
       // Use the selection captured when the menu opened (not live state)
       const ids = appShell.contextSelectedIds || getSelectedIds();
+      if (!ids || ids.length === 0) {
+        showToast(messageForDisconnect(false, { empty: true }));
+        return;
+      }
       if (doDisconnectSelection(ids)) {
         const bridged = doDisconnectSelection._lastBridged || 0;
-        showToast(
-          bridged > 0
-            ? `Disconnected outside; rejoined ${bridged} link${bridged > 1 ? 's' : ''}`
-            : 'Removed edges leaving the selection'
-        );
+        showToast(messageForDisconnect(true, { bridged }));
         renderAll();
       } else {
-        showToast('No external edges on this selection');
+        showToast(messageForDisconnect(false));
       }
     },
     onSetAsContainer(nodeId, asContainer) {
-      if (!nodeId) return;
+      if (!nodeId) {
+        showToast('Select a node to mark as container');
+        return;
+      }
       if (doSetAsContainer(nodeId, asContainer !== false)) {
         showToast(asContainer !== false ? 'Marked as container' : 'Container flag removed');
         renderAll();
+      } else {
+        showToast('Could not change container flag');
       }
     },
     onToggleApplyIndentation(nodeId) {
@@ -660,26 +699,24 @@ async function init() {
     },
     onGroupSelection() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
+      const empty = !ids || ids.length === 0;
       const container = doGroupSelection(ids);
-      if (container) {
-        showToast('Grouped into container');
-        renderAll();
-      } else {
-        showToast('Could not group selection');
-      }
+      showToast(messageForGroup(!!container, { empty }));
+      if (container) renderAll();
     },
     onSelectionToFile() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
+      const empty = !ids || ids.length === 0;
       const head = doSelectionToFile(ids);
-      if (head) {
-        showToast('Wrapped as new File Head');
-        renderAll();
-      } else {
-        showToast('Could not create file from selection');
-      }
+      showToast(messageForSelectionToFile(!!head, { empty }));
+      if (head) renderAll();
     },
     onRemoveFromContainer() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
+      if (!ids || ids.length === 0) {
+        showToast('Select nodes inside a container');
+        return;
+      }
       const n = doRemoveFromContainer(ids);
       if (n > 0) {
         showToast(n === 1 ? 'Removed from container' : `Removed ${n} from container`);
@@ -690,9 +727,15 @@ async function init() {
     },
     onResetNodeSize(nodeId) {
       const id = nodeId || appShell.contextNodeId;
+      if (!id) {
+        showToast('Select a node to reset size');
+        return;
+      }
       if (doResetNodeSize(id)) {
         showToast('Size reset');
         renderAll();
+      } else {
+        showToast('Could not reset size');
       }
     },
     onToggleJsonIsArray(nodeId) {
@@ -744,7 +787,12 @@ async function init() {
     onToggleCodeView: () => {
       showCodeView(getState().codeViewOpen);
       updateCodeView(getState());
-    }
+    },
+    onSaveProject: handleSaveProject,
+    onLoadProject: handleLoadProject,
+    onShowShortcuts: () => shortcutsPanel.toggle(),
+    onCloseShortcuts: () => shortcutsPanel.close(),
+    isShortcutsOpen: () => shortcutsPanel.isOpen()
   });
 
   // Persist before leaving the page
@@ -756,6 +804,7 @@ async function init() {
   });
 
   saveChrome = ui;
+  setFileNameChrome = (name) => ui.setFileName(name);
 
   const project = getState();
   setViewport(project.viewport);

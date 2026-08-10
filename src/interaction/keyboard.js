@@ -10,20 +10,29 @@ import {
   undo,
   redo,
   stopEditing,
-  getEditing
+  getEditing,
+  getSelectedIds
 } from '../session/store.js';
 import {
   doDeleteSelected,
   doDuplicateSelected
 } from '../session/graphCommands.js';
 import { toggleCodeView } from '../session/documentCommands.js';
-import { toastDuplicateResult } from '../view/toast.js';
+import {
+  toastDuplicateResult,
+  toastDeleteResult
+} from '../view/toast.js';
 
 /**
  * @param {{
  *   shell?: ReturnType<typeof import('../appShell.js').createAppShell>,
  *   onRender?: () => void,
- *   onToggleCodeView?: () => void
+ *   onToggleCodeView?: () => void,
+ *   onSaveProject?: () => void|Promise<void>,
+ *   onLoadProject?: () => void|Promise<void>,
+ *   onShowShortcuts?: () => void,
+ *   onCloseShortcuts?: () => void,
+ *   isShortcutsOpen?: () => boolean
  * }} [options]
  */
 export function initKeyboard(options = {}) {
@@ -38,10 +47,19 @@ export function initKeyboard(options = {}) {
     (() => {
       if (shell) shell.toggleCodeView();
     });
+  const onSaveProject = options.onSaveProject || null;
+  const onLoadProject = options.onLoadProject || null;
+  const onShowShortcuts = options.onShowShortcuts || null;
+  const onCloseShortcuts = options.onCloseShortcuts || null;
+  const isShortcutsOpen = options.isShortcutsOpen || (() => false);
 
   document.addEventListener('keydown', (e) => {
-    // Escape always exits edit mode / menus
+    // Escape: close shortcuts panel, menus, or leave edit
     if (e.key === 'Escape') {
+      if (isShortcutsOpen()) {
+        if (onCloseShortcuts) onCloseShortcuts();
+        return;
+      }
       if (shell) shell.hideMenus();
       if (getEditing()) {
         stopEditing();
@@ -52,9 +70,25 @@ export function initKeyboard(options = {}) {
 
     if (isEditingText(e.target)) return;
 
+    // Ctrl/Cmd+/ — shortcuts list (also works while panel open to toggle)
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      (e.key === '/' || e.key === '?')
+    ) {
+      e.preventDefault();
+      if (onShowShortcuts) onShowShortcuts();
+      return;
+    }
+
+    // While shortcuts panel is open, ignore other action chords (except Escape above)
+    if (isShortcutsOpen()) return;
+
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      if (doDeleteSelected()) onRender();
+      const count = getSelectedIds().length;
+      const ok = doDeleteSelected();
+      toastDeleteResult(ok, count);
+      if (ok) onRender();
       return;
     }
 
@@ -68,6 +102,28 @@ export function initKeyboard(options = {}) {
       const copies = doDuplicateSelected();
       toastDuplicateResult(copies);
       if (copies) onRender();
+      return;
+    }
+
+    // Save: Ctrl/Cmd+S
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.shiftKey &&
+      e.key.toLowerCase() === 's'
+    ) {
+      e.preventDefault();
+      if (onSaveProject) onSaveProject();
+      return;
+    }
+
+    // Open: Ctrl/Cmd+O
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.shiftKey &&
+      e.key.toLowerCase() === 'o'
+    ) {
+      e.preventDefault();
+      if (onLoadProject) onLoadProject();
       return;
     }
 
