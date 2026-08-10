@@ -28,7 +28,12 @@ export {
   saveName,
   newProject,
   loadIntoState,
-  tryRestoreAutosave
+  tryRestoreAutosave,
+  getDiskStatus,
+  getDiskStatusLabel,
+  markDiskSaved,
+  markDiskSaveFailed,
+  describeDiskStatus
 } from './session/store.js';
 
 export {

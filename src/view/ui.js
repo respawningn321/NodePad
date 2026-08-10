@@ -141,7 +141,16 @@ export function initUI(handlers) {
     text-overflow: ellipsis;
     white-space: nowrap;
   `;
+  saveStatus.title =
+    'Disk save status (project file). Browser autosave is separate and does not replace Save.';
   topBar.appendChild(saveStatus);
+
+  const STATUS_TONES = {
+    muted: 'var(--comment)',
+    ok: 'var(--green)',
+    warn: 'var(--yellow)',
+    error: 'var(--red)'
+  };
 
   const toggleBtn = mkBtn('Document View', onToggleCodeView, 'toggle-code-view');
   toggleBtn.style.marginLeft = 'auto';
@@ -878,9 +887,39 @@ export function initUI(handlers) {
       tab.textContent = name || 'untitled';
       nameInput.value = name || 'untitled';
     },
-    setSaveStatus(text) {
+    /**
+     * Ephemeral one-off status text (legacy). Prefer setDiskStatus for trust chrome.
+     * @param {string} text
+     * @param {'muted'|'ok'|'warn'|'error'} [tone]
+     */
+    setSaveStatus(text, tone = 'muted') {
       saveStatus.textContent = text || '';
-      saveStatus.title = text || '';
+      saveStatus.style.color = STATUS_TONES[tone] || STATUS_TONES.muted;
+      if (text) {
+        saveStatus.title = text;
+      } else {
+        saveStatus.title =
+          'Disk save status (project file). Browser autosave is separate and does not replace Save.';
+      }
+    },
+    /**
+     * Disk trust chrome from session describeDiskStatus / getDiskStatusLabel.
+     * @param {{ text: string, tone?: string }} label
+     */
+    setDiskStatus(label) {
+      const text = (label && label.text) || '';
+      const tone = (label && label.tone) || 'muted';
+      saveStatus.textContent = text;
+      saveStatus.style.color = STATUS_TONES[tone] || STATUS_TONES.muted;
+      const detail =
+        tone === 'error'
+          ? 'Last Save failed. Use Save to retry or pick another location.'
+          : tone === 'warn'
+            ? 'Project has changes not written to a project file yet. Use Save.'
+            : tone === 'ok'
+              ? 'Project file on disk matches the last successful Save.'
+              : 'No project file on disk for this session yet. Use Save. (Browser autosave is separate.)';
+      saveStatus.title = text ? `${text} — ${detail}` : detail;
     },
     hideMenus,
     showContextMenu,

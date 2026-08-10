@@ -10,8 +10,7 @@ import {
   saveProjectToDisk,
   loadProjectFromDisk,
   clearFileBinding,
-  getBoundFileName,
-  supportsInPlaceSave
+  getBoundFileName
 } from './model/fileStore.js';
 import { isHeadNode } from './model/node.js';
 import { getReachableNodes } from './model/assembler.js';
@@ -30,7 +29,10 @@ import {
   flushAutosave,
   startEditing,
   stopEditing,
-  markDirty
+  markDirty,
+  getDiskStatusLabel,
+  markDiskSaved,
+  markDiskSaveFailed
 } from './session/store.js';
 import {
   addNode,
@@ -127,6 +129,14 @@ function scheduleEdgesRender() {
   });
 }
 
+/** Disk save chrome (set after initUI). */
+let saveChrome = null;
+
+function refreshDiskStatus() {
+  if (!saveChrome) return;
+  saveChrome.setDiskStatus(getDiskStatusLabel());
+}
+
 // ── Render ─────────────────────────────────────────────
 function renderAll() {
   const project = getState();
@@ -149,6 +159,7 @@ function renderAll() {
   }
   renderEdges(project, reachable);
   flushCodeViewUpdate(project, reachable);
+  refreshDiskStatus();
 }
 
 function reportChainResult(result) {
@@ -447,18 +458,16 @@ async function init() {
       setViewport({ x: 0, y: 0, zoom: 1 });
       showCodeView(false);
       ui.setFileName('untitled');
-      ui.setSaveStatus('');
       renderAll();
     },
     async onLoadProject() {
       try {
         const project = await loadProjectFromDisk();
-        loadIntoState(project);
+        loadIntoState(project, { fileName: getBoundFileName() || null });
         setViewport(project.viewport);
         showCodeView(!!project.codeViewOpen);
         setCodeViewOpen(!!project.codeViewOpen);
         ui.setFileName(project.name);
-        ui.setSaveStatus(getBoundFileName() ? `Opened ${getBoundFileName()}` : '');
         renderAll();
       } catch (err) {
         if (err && err.message === 'No file selected') return;
@@ -473,25 +482,20 @@ async function init() {
       try {
         const result = await saveProjectToDisk(project);
         flushAutosave();
-        if (result.method === 'download') {
-          ui.setSaveStatus(
-            supportsInPlaceSave()
-              ? 'Downloaded (pick projects folder on next Save for in-place saves)'
-              : `Downloaded ${result.fileName}`
-          );
-        } else if (result.method === 'overwrite') {
-          ui.setSaveStatus(`Saved ${result.fileName}`);
-        } else {
-          ui.setSaveStatus(`Saved ${result.fileName}`);
-        }
+        // Download fallback still counts as a successful disk Save for trust chrome.
+        markDiskSaved(result.fileName);
+        refreshDiskStatus();
       } catch (err) {
         if (err && err.name === 'AbortError') return;
+        markDiskSaveFailed();
+        refreshDiskStatus();
         alert('Could not save project: ' + (err.message || err));
       }
     },
     onSaveName(name) {
       saveName(name);
       ui.setFileName(name);
+      refreshDiskStatus();
     },
     onNewNodeAtCenter() {
       const rect = canvasContainer.getBoundingClientRect();
@@ -730,18 +734,13 @@ async function init() {
     flushAutosave();
   });
 
+  saveChrome = ui;
+
   const project = getState();
   setViewport(project.viewport);
   showCodeView(project.codeViewOpen);
   ui.setFileName(project.name);
-  // Autosave restore is not bound to a disk file — first Save will place it in projects/
-  if (!getBoundFileName()) {
-    ui.setSaveStatus(
-      supportsInPlaceSave()
-        ? 'Save writes into your projects folder (pick once)'
-        : ''
-    );
-  }
+  // Disk chrome: autosave restore / fresh session is "Not saved to a file" until Save.
   renderAll();
 }
 

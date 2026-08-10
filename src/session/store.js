@@ -1,7 +1,8 @@
 /**
  * Session store — thin live state only.
  *
- * Owns: project, selection, edit mode, undo/redo stacks, autosave scheduling.
+ * Owns: project, selection, edit mode, undo/redo stacks, autosave scheduling,
+ * and disk dirty/save trust (distinct from localStorage autosave).
  * Mutation commands live in graphCommands / hierarchyCommands / documentCommands.
  */
 
@@ -14,6 +15,10 @@ import {
 } from '../model/project.js';
 import { syncIdCounterFromProject } from '../model/node.js';
 import { syncEdgeIdCounterFromProject } from '../model/edge.js';
+import {
+  createDiskStatusTracker,
+  describeDiskStatus
+} from './diskStatus.js';
 
 const MAX_UNDO = 50;
 
@@ -28,6 +33,8 @@ let undoStack = [];
 /** Snapshots restored by undo; cleared on a new mutation (pushUndo). */
 let redoStack = [];
 let autosaveTimer = null;
+/** Disk trust vs last successful project-file Save (not localStorage). */
+const diskStatus = createDiskStatusTracker();
 
 function clearEditIfOutsideSelection() {
   if (editingNodeId && !selectedIds.includes(editingNodeId)) {
@@ -36,12 +43,21 @@ function clearEditIfOutsideSelection() {
   }
 }
 
-/** @internal command modules */
-export function scheduleAutosave() {
+/** Queue localStorage autosave only (does not change disk dirty). */
+function queueAutosaveOnly() {
   if (autosaveTimer) clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(() => {
     autosaveProject(project);
   }, 200);
+}
+
+/**
+ * After a graph/content mutation: mark disk dirty and schedule autosave.
+ * @internal command modules
+ */
+export function scheduleAutosave() {
+  diskStatus.markDirty();
+  queueAutosaveOnly();
 }
 
 /** Flush autosave immediately (before unload / after big actions) */
@@ -52,6 +68,29 @@ export function flushAutosave() {
   }
   autosaveProject(project);
 }
+
+/** @returns {import('./diskStatus.js').DiskStatus} */
+export function getDiskStatus() {
+  return diskStatus.get();
+}
+
+/** User-facing disk status label for chrome. */
+export function getDiskStatusLabel() {
+  return describeDiskStatus(diskStatus.get());
+}
+
+/** Successful disk Save cleared dirty / set file name. */
+export function markDiskSaved(fileName) {
+  diskStatus.markSaved(fileName);
+}
+
+/** Failed disk Save (not user cancel). */
+export function markDiskSaveFailed() {
+  diskStatus.markSaveFailed();
+}
+
+/** Re-export pure label helper for tests / chrome. */
+export { describeDiskStatus };
 
 /** @internal command modules — snapshot project for undo (clears redo) */
 export function pushUndo() {
@@ -269,18 +308,26 @@ export function newProject() {
   editingNodeId = null;
   editingField = null;
   clearAutosave();
+  diskStatus.resetForNew();
   return project;
 }
 
-/** Load project from parsed object/string */
-export function loadIntoState(data) {
+/**
+ * Load project from parsed object/string (disk Open).
+ * @param {unknown} data
+ * @param {{ fileName?: string|null }} [opts]
+ */
+export function loadIntoState(data, opts = {}) {
   project = loadProject(data);
   selectedIds = [];
   editingNodeId = null;
   editingField = null;
   undoStack = [];
   redoStack = [];
-  scheduleAutosave();
+  syncIdCounterFromProject(project);
+  syncEdgeIdCounterFromProject(project);
+  diskStatus.resetForOpen(opts.fileName || null);
+  queueAutosaveOnly();
   return project;
 }
 
@@ -296,9 +343,11 @@ export function tryRestoreAutosave() {
   redoStack = [];
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
+  diskStatus.resetForAutosaveRestore();
   return true;
 }
 
+/** Viewport / light mutations that should require disk Save */
 export function markDirty() {
   scheduleAutosave();
 }
