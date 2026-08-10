@@ -86,7 +86,9 @@ def main() -> int:
     url = f"http://127.0.0.1:{port}/"
     print()
     print(f"NodePad is running at {url}")
-    print("Press Ctrl+C to stop.")
+    print("Leave this terminal open while you use the app.")
+    print("When you are done, press Ctrl+C here to stop the server.")
+    print("(Closing the browser tab does not stop the server.)")
     print()
 
     if not NO_BROWSER:
@@ -104,7 +106,7 @@ def main() -> int:
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopped.")
+        print("\nServer stopped. You can close this window.")
     finally:
         httpd.server_close()
     return 0

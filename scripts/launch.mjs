@@ -182,7 +182,9 @@ export async function startLaunch({
   const url = `http://127.0.0.1:${port}/`;
   log.log('');
   log.log(`NodePad is running at ${url}`);
-  log.log('Press Ctrl+C to stop.');
+  log.log('Leave this terminal open while you use the app.');
+  log.log('When you are done, press Ctrl+C here to stop the server.');
+  log.log('(Closing the browser tab does not stop the server.)');
   log.log('');
 
   if (openBrowser) {
@@ -205,7 +207,16 @@ const isMain =
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
-  startLaunch().catch(() => {
-    process.exitCode = 1;
-  });
+  startLaunch()
+    .then(({ server }) => {
+      const shutdown = () => {
+        console.log('\nServer stopped. You can close this window.');
+        server.close(() => process.exit(0));
+      };
+      process.on('SIGINT', shutdown);
+      process.on('SIGTERM', shutdown);
+    })
+    .catch(() => {
+      process.exitCode = 1;
+    });
 }

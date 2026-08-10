@@ -62,7 +62,9 @@ node scripts/launch.mjs
 python scripts/launch.py
 ```
 
-The launcher prefers Node, then Python 3. If neither is available it prints what to install (or how to serve manually) and exits with an error. Press **Ctrl+C** in the terminal to stop the server.
+The launcher prefers Node, then Python 3. If neither is available it prints what to install (or how to serve manually) and exits with an error.
+
+**Leave the terminal open** while you use NodePad. Closing the browser tab does **not** stop the server — when you are done, press **Ctrl+C** in that terminal (then you can close the window).
 
 No build step. No `npm install` required for the app itself.
 
