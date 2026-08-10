@@ -26,8 +26,8 @@ v0.1 is a polished **tester-ready** build: multi-file Heads, containers, typed a
 ## Requirements
 
 - A modern browser (**Chrome, Edge, or Brave** recommended)
-- No install of Node.js, npm, or packages for day-to-day use
-- Optional: any static file server if your browser blocks ES modules from `file://`
+- **One** of Node.js or Python 3 on the machine that *launches* the app (only needed to start a local static server)
+- No install of npm packages or frameworks for day-to-day use of NodePad itself
 
 **Save note:** In-place overwrite of project `.json` files uses the File System Access API (Chromium). Firefox can open/save via download fallback.
 
@@ -35,18 +35,45 @@ v0.1 is a polished **tester-ready** build: multi-file Heads, containers, typed a
 
 ## Install & run
 
-There is nothing to compile. Clone the repo and open the app.
+There is nothing to compile. Clone the repo, then use **one-step launch**.
 
-### Option A — open the file
+### One-step launch (recommended)
+
+From the repo root, start a local static server and open your **default browser**:
+
+**Windows** — double-click `launch.cmd`, or in a terminal:
+
+```bat
+launch.cmd
+```
+
+**macOS / Linux**:
+
+```bash
+chmod +x launch.sh   # once
+./launch.sh
+```
+
+Or call a runtime directly:
+
+```bash
+node scripts/launch.mjs
+# or
+python scripts/launch.py
+```
+
+The launcher prefers Node, then Python 3. If neither is available it prints what to install (or how to serve manually) and exits with an error. Press **Ctrl+C** in the terminal to stop the server.
+
+No build step. No `npm install` required for the app itself.
+
+### Alternatives
+
+**Open the file directly** (may fail if the browser blocks ES modules from `file://`):
 
 1. Clone or download this repository.
 2. Open `index.html` in a Chromium browser.
 
-If the canvas stays blank or the console reports module errors under `file://`, use Option B.
-
-### Option B — static server (recommended)
-
-From the repo root:
+**Manual static server** (if you prefer not to use the launcher):
 
 ```bash
 # Python 3
@@ -57,8 +84,6 @@ npx --yes serve -l 8080
 ```
 
 Then visit `http://localhost:8080`.
-
-No build step. No `npm install` required for the app itself.
 
 ---
 

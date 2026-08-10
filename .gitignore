@@ -15,8 +15,10 @@ docs/
 NodeCode_V0_Docs/
 NodeCode_V0.1_Docs/
 
-# Assembly verification scripts (dev/agent tooling, not runtime)
-scripts/
+# Dev/agent verify scripts (not runtime). Launch entrypoints stay tracked.
+scripts/*
+!scripts/launch.mjs
+!scripts/launch.py
 
 # Editor / IDE
 .vscode/
