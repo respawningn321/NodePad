@@ -108,6 +108,42 @@ export function messageForConnect(ok, opts = {}) {
 }
 
 /**
+ * Export assembled Document View (not Save project).
+ * @param {boolean} ok
+ * @param {{ reason?: string, fileName?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForExportDocument(ok, opts = {}) {
+  if (!ok) {
+    if (opts.reason === 'no-active-head') {
+      return 'Set an Active Head before exporting the document';
+    }
+    return 'Could not export document';
+  }
+  if (opts.fileName) return `Exported ${opts.fileName}`;
+  return 'Document exported';
+}
+
+/**
+ * Copy assembled Document View as plain text.
+ * @param {boolean} ok
+ * @param {{ reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForCopyDocument(ok, opts = {}) {
+  if (!ok) {
+    if (opts.reason === 'no-active-head') {
+      return 'Set an Active Head before copying the document';
+    }
+    if (opts.reason === 'copy-unavailable' || opts.reason === 'copy-failed') {
+      return 'Could not copy to clipboard';
+    }
+    return 'Could not copy document';
+  }
+  return 'Document copied';
+}
+
+/**
  * Feedback for Duplicate (keyboard or context menu).
  * @param {object|object[]|null|undefined} copies
  */

@@ -57,14 +57,124 @@ export function validateJson(text) {
     JSON.parse(text);
     return { ok: true, kind: 'json', label: 'Valid JSON' };
   } catch (err) {
-    const detail = err && err.message ? String(err.message) : 'parse error';
+    const raw = err && err.message ? String(err.message) : 'parse error';
     return {
       ok: false,
       kind: 'json',
       label: 'Invalid JSON',
-      detail: shorten(detail, 120)
+      detail: shorten(humanizeJsonParseDetail(raw), 120)
     };
   }
+}
+
+/**
+ * Soften engine-native JSON.parse wording into a short human phrase.
+ * Pure presentation — does not re-parse.
+ * @param {string} raw
+ * @returns {string}
+ */
+export function humanizeJsonParseDetail(raw) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return 'could not parse';
+
+  if (/unexpected end of json input/i.test(s)) {
+    return 'document looks incomplete (cut off early)';
+  }
+  if (/unexpected non-whitespace character after json/i.test(s)) {
+    return 'extra text after the JSON value';
+  }
+  // Unexpected token X in JSON at position N
+  let m = s.match(/unexpected token\s+(\S+)\s+in JSON at position\s+(\d+)/i);
+  if (m) {
+    const token = m[1].replace(/^'|'$/g, '');
+    return `unexpected ${token} near position ${m[2]}`;
+  }
+  m = s.match(/unexpected token\s+(\S+)/i);
+  if (m) {
+    return `unexpected ${m[1].replace(/^'|'$/g, '')}`;
+  }
+  m = s.match(/at position\s+(\d+)/i);
+  if (m) {
+    return `problem near position ${m[1]}`;
+  }
+  if (/expected property name/i.test(s)) {
+    return 'expected a property name in quotes';
+  }
+  return s;
+}
+
+/**
+ * Short human explanation for Document View validation badge / toast.
+ * Reuses validateAssembledOutput results — no new engine.
+ *
+ * Badge label (e.g. "Valid JSON" / "Invalid YAML") is always kept intact;
+ * only `detail` may be truncated in the UI.
+ *
+ * @param {ValidationResult} result
+ * @returns {{
+ *   visible: boolean,
+ *   ok: boolean|null,
+ *   label: string,
+ *   detail: string,
+ *   badgeText: string,
+ *   tooltip: string,
+ *   explanation: string,
+ *   clickable: boolean
+ * }}
+ */
+export function explainValidationResult(result) {
+  if (!result || result.kind === 'none' || !result.label) {
+    return {
+      visible: false,
+      ok: null,
+      label: '',
+      detail: '',
+      badgeText: '',
+      tooltip: '',
+      explanation: '',
+      clickable: false
+    };
+  }
+
+  const kindLabel = result.kind === 'json' ? 'JSON' : 'YAML';
+  // Prefer engine label; fall back so format is always explicit
+  const label =
+    result.label ||
+    (result.ok ? `Valid ${kindLabel}` : `Invalid ${kindLabel}`);
+
+  if (result.ok) {
+    const explanation =
+      result.kind === 'json'
+        ? 'Assembled Document View is valid JSON.'
+        : 'Assembled Document View looks like valid YAML.';
+    return {
+      visible: true,
+      ok: true,
+      label,
+      detail: '',
+      badgeText: label,
+      tooltip: explanation,
+      explanation,
+      clickable: false
+    };
+  }
+
+  const detail = result.detail ? String(result.detail) : '';
+  const badgeText = detail ? `${label}: ${detail}` : label;
+  const explanation = detail
+    ? `The assembled document is not valid ${kindLabel}. ${detail}`
+    : `The assembled document is not valid ${kindLabel}. Check node titles and content for structure problems.`;
+
+  return {
+    visible: true,
+    ok: false,
+    label,
+    detail,
+    badgeText,
+    tooltip: `${explanation} Click for this message.`,
+    explanation,
+    clickable: true
+  };
 }
 
 /**

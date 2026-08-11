@@ -166,14 +166,23 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
   // Origin-side capacity before we allocate a node (fail closed, no undo frame)
   if (handleType === 'bottom') {
     if (project.edges.some(e => e.source === fromNodeId)) {
-      return { ok: false, reason: 'Source already has an outgoing connection' };
+      return {
+        ok: false,
+        reason: 'Already has an outgoing connection (one per node)'
+      };
     }
   } else {
     if (isHeadNode(project, from)) {
-      return { ok: false, reason: 'Head cannot receive connections' };
+      return {
+        ok: false,
+        reason: 'Heads cannot receive connections — connect downward from a Head'
+      };
     }
     if (project.edges.some(e => e.target === fromNodeId)) {
-      return { ok: false, reason: 'Target already has an incoming connection' };
+      return {
+        ok: false,
+        reason: 'Already has an incoming connection (one per node)'
+      };
     }
   }
 

@@ -59,23 +59,17 @@ export function initUI(handlers) {
   let contextNodeId = null;
 
   // ── Top bar ──
+  // Two clusters (start tools + end actions) so Document View/Keys stay usable
+  // when the window is narrow; bar may wrap and publishes --top-bar-height.
   const topBar = document.createElement('div');
   topBar.className = 'top-bar';
-  topBar.style.cssText = `
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 40px;
-    background: var(--bg-storm);
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    padding: 0 12px 0 56px;
-    gap: 8px;
-    user-select: none;
-    z-index: 20;
-  `;
+  topBar.setAttribute('role', 'banner');
+
+  const topStart = document.createElement('div');
+  topStart.className = 'top-bar-start';
+
+  const topEnd = document.createElement('div');
+  topEnd.className = 'top-bar-end';
 
   const tab = document.createElement('div');
   tab.className = 'file-tab';
@@ -86,18 +80,6 @@ export function initUI(handlers) {
   const nameInput = document.createElement('input');
   nameInput.type = 'text';
   nameInput.className = 'file-name-input';
-  nameInput.style.cssText = `
-    background: var(--bg-night);
-    border: 1px solid var(--blue);
-    border-radius: 4px;
-    color: var(--fg);
-    font-size: 13px;
-    outline: none;
-    width: 140px;
-    padding: 2px 8px;
-    display: none;
-    font-family: inherit;
-  `;
   nameInput.value = 'untitled';
 
   tab.addEventListener('dblclick', () => {
@@ -125,8 +107,8 @@ export function initUI(handlers) {
     }
   });
 
-  topBar.appendChild(tab);
-  topBar.appendChild(nameInput);
+  topStart.appendChild(tab);
+  topStart.appendChild(nameInput);
 
   const mkBtn = (label, action, id) => {
     const button = document.createElement('button');
@@ -138,9 +120,9 @@ export function initUI(handlers) {
     return button;
   };
 
-  topBar.appendChild(mkBtn('New', onNewProject));
-  topBar.appendChild(mkBtn('Open', onLoadProject));
-  topBar.appendChild(mkBtn('Save', onSaveProject));
+  topStart.appendChild(mkBtn('New', onNewProject));
+  topStart.appendChild(mkBtn('Open', onLoadProject));
+  topStart.appendChild(mkBtn('Save', onSaveProject));
 
   const mod = historyModKey();
   const undoBtn = mkBtn('Undo', () => onUndo && onUndo(), 'btn-undo');
@@ -150,23 +132,15 @@ export function initUI(handlers) {
     mod === '⌘' ? `Redo (${mod}+Shift+Z)` : `Redo (${mod}+Y or ${mod}+Shift+Z)`;
   undoBtn.disabled = true;
   redoBtn.disabled = true;
-  topBar.appendChild(undoBtn);
-  topBar.appendChild(redoBtn);
+  topStart.appendChild(undoBtn);
+  topStart.appendChild(redoBtn);
 
   const saveStatus = document.createElement('span');
   saveStatus.id = 'save-status';
-  saveStatus.style.cssText = `
-    font-size: 11px;
-    color: var(--comment);
-    margin-left: 4px;
-    max-width: 280px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `;
+  saveStatus.className = 'save-status';
   saveStatus.title =
     'Disk save status (project file). Browser autosave is separate and does not replace Save.';
-  topBar.appendChild(saveStatus);
+  topStart.appendChild(saveStatus);
 
   const STATUS_TONES = {
     muted: 'var(--comment)',
@@ -176,36 +150,38 @@ export function initUI(handlers) {
   };
 
   const toggleBtn = mkBtn('Document View', onToggleCodeView, 'toggle-code-view');
-  toggleBtn.style.marginLeft = 'auto';
-  topBar.appendChild(toggleBtn);
+  toggleBtn.title =
+    mod === '⌘'
+      ? 'Toggle Document View (⌘+E)'
+      : 'Toggle Document View (Ctrl+E)';
+  topEnd.appendChild(toggleBtn);
 
   const keysBtn = mkBtn('Keys', () => onShowShortcuts && onShowShortcuts(), 'btn-shortcuts');
   keysBtn.title =
     mod === '⌘'
       ? 'Keyboard shortcuts (⌘+/)'
       : 'Keyboard shortcuts (Ctrl+/)';
-  topBar.appendChild(keysBtn);
+  topEnd.appendChild(keysBtn);
 
+  topBar.appendChild(topStart);
+  topBar.appendChild(topEnd);
   document.body.appendChild(topBar);
+
+  // Keep main/sidebar offset in sync when the bar wraps to multiple rows
+  function syncTopBarHeight() {
+    const h = Math.max(40, Math.ceil(topBar.getBoundingClientRect().height));
+    document.documentElement.style.setProperty('--top-bar-height', `${h}px`);
+  }
+  syncTopBarHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncTopBarHeight());
+    ro.observe(topBar);
+  }
+  window.addEventListener('resize', syncTopBarHeight);
 
   // ── Left sidebar ──
   const sidebar = document.createElement('aside');
   sidebar.className = 'sidebar';
-  sidebar.style.cssText = `
-    position: fixed;
-    left: 0;
-    top: 40px;
-    width: 48px;
-    height: calc(100vh - 40px);
-    background: var(--bg-storm);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 12px 0;
-    gap: 8px;
-    z-index: 20;
-  `;
 
   const tools = [
     { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },

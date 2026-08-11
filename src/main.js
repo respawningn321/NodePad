@@ -12,6 +12,10 @@ import {
   clearFileBinding,
   getBoundFileName
 } from './model/fileStore.js';
+import {
+  exportActiveDocument,
+  copyActiveDocument
+} from './model/documentExport.js';
 import { isHeadNode } from './model/node.js';
 import { getReachableNodes } from './model/assembler.js';
 import {
@@ -94,7 +98,9 @@ import {
   messageForSelectionToFile,
   messageForDisconnect,
   messageForSetActiveHead,
-  messageForConnect
+  messageForConnect,
+  messageForExportDocument,
+  messageForCopyDocument
 } from './view/toast.js';
 import { createShortcutsPanel } from './view/shortcuts.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
@@ -255,7 +261,7 @@ async function init() {
     display: flex;
     flex: 1;
     margin-left: 48px;
-    margin-top: 40px;
+    margin-top: var(--top-bar-height, 40px);
     overflow: hidden;
     min-height: 0;
   `;
@@ -460,6 +466,12 @@ async function init() {
     },
     onCloseTab(headId) {
       if (closeTab(headId)) renderAll();
+    },
+    onExportDocument() {
+      handleExportDocument();
+    },
+    onCopyDocument() {
+      handleCopyDocument();
     }
   });
   main.appendChild(codePanel);
@@ -501,6 +513,39 @@ async function init() {
       markDiskSaveFailed();
       refreshTopChrome();
       alert('Could not save project: ' + (err.message || err));
+    }
+  }
+
+  /** Export Active Head assembly as a real file (not project graph JSON). */
+  async function handleExportDocument() {
+    try {
+      const result = await exportActiveDocument(getState());
+      if (!result.ok) {
+        showToast(messageForExportDocument(false, { reason: result.reason }));
+        return;
+      }
+      showToast(
+        messageForExportDocument(true, { fileName: result.fileName })
+      );
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      showToast(messageForExportDocument(false));
+      console.warn('export document failed', err);
+    }
+  }
+
+  /** Copy Active Head assembly as plain text to the clipboard. */
+  async function handleCopyDocument() {
+    try {
+      const result = await copyActiveDocument(getState());
+      if (!result.ok) {
+        showToast(messageForCopyDocument(false, { reason: result.reason }));
+        return;
+      }
+      showToast(messageForCopyDocument(true));
+    } catch (err) {
+      showToast(messageForCopyDocument(false, { reason: 'copy-failed' }));
+      console.warn('copy document failed', err);
     }
   }
 

@@ -911,41 +911,130 @@
     /* ── Document View panel (CSS class names remain code-view-*) ── */
     .code-view-panel {
       width: 40%;
-      min-width: 280px;
+      min-width: 240px;
       max-width: 70vw;
       background: var(--bg-storm);
       border-left: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       flex-shrink: 0;
+      min-height: 0;
+      overflow: hidden;
     }
 
     .code-view-header {
-      padding: 8px 16px;
+      padding: 8px 10px;
       background: var(--border);
       color: var(--fg);
       font-size: 13px;
       font-weight: 600;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       user-select: none;
       flex-shrink: 0;
       gap: 8px;
+      min-width: 0;
     }
 
-    /* JSON/YAML validity badge (ticket 4.4) — informational only */
+    .code-view-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 120px;
+    }
+
+    .code-view-heading {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .code-view-header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .code-view-title-toggle {
+      font-size: 11px;
+      color: var(--comment);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 400;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .code-view-export-btn {
+      font-weight: 500;
+      font-size: 11px;
+      padding: 3px 10px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Narrow panel: shorter button labels (full meaning stays in title tooltips) */
+    .code-view-btn-short {
+      display: none;
+    }
+    .code-view-panel:not(.code-view-panel--wide) .code-view-btn-full {
+      display: none;
+    }
+    .code-view-panel:not(.code-view-panel--wide) .code-view-btn-short {
+      display: inline;
+    }
+    .code-view-panel.code-view-panel--wide .code-view-btn-full {
+      display: inline;
+    }
+    .code-view-panel.code-view-panel--wide .code-view-btn-short {
+      display: none;
+    }
+
+    /* JSON/YAML validity badge — label never truncates; detail may ellipsize */
     .code-view-validation {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       font-size: 11px;
       font-weight: 500;
       padding: 2px 8px;
       border-radius: 999px;
       white-space: nowrap;
-      max-width: 180px;
+      max-width: min(320px, 60vw);
+      overflow: hidden;
+      border: 1px solid transparent;
+      /* Never shrink below full "Valid/Invalid JSON|YAML" label */
+      flex: 0 1 auto;
+      min-width: min-content;
+    }
+
+    .code-view-validation-label {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
+    .code-view-validation-detail {
+      flex: 1 1 0;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
-      border: 1px solid transparent;
+      white-space: nowrap;
+      font-weight: 400;
+      opacity: 0.92;
     }
+
+    .code-view-validation-detail::before {
+      content: ': ';
+    }
+
     .code-view-validation--ok {
       color: var(--green);
       background: rgba(158, 206, 106, 0.12);
@@ -955,6 +1044,14 @@
       color: var(--red);
       background: rgba(247, 118, 142, 0.12);
       border-color: rgba(247, 118, 142, 0.4);
+    }
+
+    .code-view-validation--clickable {
+      cursor: pointer;
+    }
+
+    .code-view-validation--clickable:hover {
+      filter: brightness(1.08);
     }
 
     /* Browser-style Head tabs (1.3) */
@@ -976,6 +1073,10 @@
       color: var(--comment);
       padding: 6px 8px 8px;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .code-view-tab {
@@ -1046,17 +1147,47 @@
       user-select: text;
     }
 
-    /* ── Top Bar ── */
+    /* ── Top Bar (wraps when narrow; height → --top-bar-height) ── */
+    :root {
+      --top-bar-height: 40px;
+    }
+
     .top-bar {
-      height: 40px;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      min-height: 40px;
+      height: auto;
       background: var(--bg-storm);
       border-bottom: 1px solid var(--border);
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      padding: 0 12px;
-      gap: 8px;
+      justify-content: space-between;
+      padding: 4px 10px 4px 56px;
+      gap: 6px 8px;
       user-select: none;
       z-index: 20;
+      box-sizing: border-box;
+    }
+
+    .top-bar-start {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      min-width: 0;
+      flex: 1 1 220px;
+    }
+
+    .top-bar-end {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+      margin-left: auto;
     }
 
     .file-tab {
@@ -1070,10 +1201,38 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      max-width: 200px;
+      max-width: min(200px, 28vw);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex-shrink: 1;
+      min-width: 0;
+    }
+
+    .file-name-input {
+      background: var(--bg-night);
+      border: 1px solid var(--blue);
+      border-radius: 4px;
+      color: var(--fg);
+      font-size: 13px;
+      outline: none;
+      width: min(140px, 30vw);
+      padding: 2px 8px;
+      display: none;
+      font-family: inherit;
+      flex-shrink: 0;
+    }
+
+    .save-status {
+      font-size: 11px;
+      color: var(--comment);
+      margin-left: 2px;
+      max-width: min(280px, 24vw);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1 1 80px;
     }
 
     .ui-btn {
@@ -1084,6 +1243,8 @@
       color: var(--fg);
       font-size: 12px;
       cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
 
     .ui-btn:hover:not(:disabled) {
@@ -1095,13 +1256,66 @@
       cursor: default;
     }
 
+    #toggle-code-view {
+      flex-shrink: 0;
+    }
+
     #toggle-code-view.active {
       background: rgba(125, 207, 255, 0.15);
       border-color: var(--cyan);
       color: var(--cyan);
     }
 
+    /* Compact chrome on smaller windows */
+    @media (max-width: 900px) {
+      .top-bar {
+        padding-left: 52px;
+        gap: 4px 6px;
+      }
+      .ui-btn {
+        padding: 4px 8px;
+        font-size: 11px;
+      }
+      .save-status {
+        max-width: min(160px, 18vw);
+      }
+      #toggle-code-view {
+        /* keep full meaning via title attribute */
+        max-width: 9.5rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .save-status {
+        flex-basis: 100%;
+        max-width: none;
+        order: 10;
+      }
+      .top-bar-end {
+        margin-left: 0;
+      }
+    }
+
     /* ── Sidebar ── */
+    .sidebar {
+      position: fixed;
+      left: 0;
+      top: var(--top-bar-height, 40px);
+      width: 48px;
+      height: calc(100vh - var(--top-bar-height, 40px));
+      background: var(--bg-storm);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 0;
+      gap: 8px;
+      z-index: 20;
+      box-sizing: border-box;
+    }
+
     .sidebar-btn {
       width: 32px;
       height: 32px;
@@ -1146,6 +1360,6 @@
 </head>
 <body>
   <!-- Cache-bust when shipping chrome string changes (ES modules stick hard) -->
-  <script type="module" src="src/main.js?v=0.1.1-toast-keys"></script>
+  <script type="module" src="src/main.js?v=0.1.2-validation-label"></script>
 </body>
 </html>

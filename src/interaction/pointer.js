@@ -670,9 +670,11 @@ function onMouseUp(e) {
 
       // Blocked insert feedback (may still nest — toast first)
       if (plan.feedback?.code === 'head_insert') {
-        showToast('Head cannot be inserted mid-chain');
+        showToast(
+          'Heads cannot be inserted mid-chain — only free content nodes'
+        );
       } else if (plan.feedback?.code === 'already_connected') {
-        showToast('Node already has a connection');
+        showToast('That node already has a connection');
       }
 
       if (plan.action) {

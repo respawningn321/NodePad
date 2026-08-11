@@ -7,7 +7,11 @@
 
 import { assemble, normalizeDocumentType } from '../model/assembler.js';
 import { getNode } from '../model/hierarchy.js';
-import { validateAssembledOutput } from '../model/validateOutput.js';
+import {
+  validateAssembledOutput,
+  explainValidationResult
+} from '../model/validateOutput.js';
+import { showToast } from './toast.js';
 
 let panelEl = null;
 let codeEl = null;
@@ -15,16 +19,22 @@ let titleCheckbox = null;
 let tabStripEl = null;
 /** @type {HTMLElement|null} */
 let validationBadgeEl = null;
+/** Last human explanation for invalid JSON/YAML (click-to-toast). */
+let lastValidationExplanation = '';
 let open = false;
 let onToggleTitles = null;
 let onSelectTab = null;
 let onCloseTab = null;
+let onExportDocument = null;
+let onCopyDocument = null;
 
 /** Create panel and return it for mounting into the shell */
 export function initCodeView(options = {}) {
   onToggleTitles = options.onToggleTitles || null;
   onSelectTab = options.onSelectTab || null;
   onCloseTab = options.onCloseTab || null;
+  onExportDocument = options.onExportDocument || null;
+  onCopyDocument = options.onCopyDocument || null;
 
   panelEl = document.createElement('div');
   panelEl.className = 'code-view-panel';
@@ -35,10 +45,9 @@ export function initCodeView(options = {}) {
 
   const titleRow = document.createElement('div');
   titleRow.className = 'code-view-header-left';
-  titleRow.style.cssText =
-    'display:flex;align-items:center;gap:10px;min-width:0;';
 
   const title = document.createElement('span');
+  title.className = 'code-view-heading';
   title.textContent = 'Document View';
   titleRow.appendChild(title);
 
@@ -47,26 +56,24 @@ export function initCodeView(options = {}) {
   validationBadgeEl.hidden = true;
   validationBadgeEl.setAttribute('role', 'status');
   validationBadgeEl.setAttribute('aria-live', 'polite');
+  validationBadgeEl.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (lastValidationExplanation) {
+      showToast(lastValidationExplanation, 4200);
+    }
+  });
   titleRow.appendChild(validationBadgeEl);
 
   header.appendChild(titleRow);
 
+  // Actions wrap under the title when the panel is narrow (no overlap/clip)
   const settings = document.createElement('div');
-  settings.style.display = 'flex';
-  settings.style.gap = '12px';
-  settings.style.alignItems = 'center';
+  settings.className = 'code-view-header-actions';
 
   const titleToggle = document.createElement('label');
   titleToggle.className = 'code-view-title-toggle';
-  titleToggle.style.cssText = `
-    font-size: 11px;
-    color: var(--comment);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-weight: 400;
-  `;
+  titleToggle.title = 'Include node titles in the assembled document';
   titleCheckbox = document.createElement('input');
   titleCheckbox.type = 'checkbox';
   titleCheckbox.checked = true;
@@ -75,10 +82,45 @@ export function initCodeView(options = {}) {
   });
   titleCheckbox.addEventListener('click', (e) => e.stopPropagation());
   const titleText = document.createElement('span');
+  titleText.className = 'code-view-title-toggle-label';
   titleText.textContent = 'Show titles';
   titleToggle.appendChild(titleCheckbox);
   titleToggle.appendChild(titleText);
   settings.appendChild(titleToggle);
+
+  // Copy / export assembled document (leave-app) — distinct from Save project
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'ui-btn code-view-export-btn';
+  copyBtn.id = 'btn-copy-document';
+  copyBtn.innerHTML =
+    '<span class="code-view-btn-full">Copy document</span>' +
+    '<span class="code-view-btn-short">Copy</span>';
+  copyBtn.title =
+    'Copy the full assembled Document View text as plain text (selection copy still works in the panel)';
+  copyBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onCopyDocument) onCopyDocument();
+  });
+  settings.appendChild(copyBtn);
+
+  const exportBtn = document.createElement('button');
+  exportBtn.type = 'button';
+  exportBtn.className = 'ui-btn code-view-export-btn';
+  exportBtn.id = 'btn-export-document';
+  exportBtn.innerHTML =
+    '<span class="code-view-btn-full">Export document</span>' +
+    '<span class="code-view-btn-short">Export</span>';
+  exportBtn.title =
+    'Download the assembled Document View for the Active Head (not the project graph)';
+  exportBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onExportDocument) onExportDocument();
+  });
+  settings.appendChild(exportBtn);
+
   header.appendChild(settings);
   panelEl.appendChild(header);
 
@@ -115,18 +157,39 @@ export function initCodeView(options = {}) {
 
     function onMove(ev) {
       const dx = startX - ev.clientX;
-      panelEl.style.width = Math.max(280, Math.min(window.innerWidth * 0.7, startWidth + dx)) + 'px';
+      const minW = 240;
+      const maxW = Math.min(window.innerWidth * 0.7, window.innerWidth - 80);
+      panelEl.style.width =
+        Math.max(minW, Math.min(maxW, startWidth + dx)) + 'px';
+      syncPanelWidthClass();
     }
     function onUp() {
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
+      syncPanelWidthClass();
     }
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   });
 
   panelEl.appendChild(resizer);
+
+  // Compact vs full action labels based on panel width
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncPanelWidthClass());
+    ro.observe(panelEl);
+  }
+  syncPanelWidthClass();
+
   return panelEl;
+}
+
+/** Toggle full vs short Copy/Export labels when the panel is narrow. */
+function syncPanelWidthClass() {
+  if (!panelEl) return;
+  // Wide enough for full "Copy document" / "Export document" + titles toggle
+  const wide = panelEl.offsetWidth >= 420;
+  panelEl.classList.toggle('code-view-panel--wide', wide);
 }
 
 function tabLabelForHead(node) {
@@ -146,6 +209,7 @@ function renderTabs(project) {
     const empty = document.createElement('div');
     empty.className = 'code-view-tabs-empty';
     empty.textContent = 'No open files — create a Head or set one active';
+    empty.title = empty.textContent;
     tabStripEl.appendChild(empty);
     return;
   }
@@ -198,6 +262,10 @@ export function showCodeView(show) {
   if (!panelEl) return;
   open = !!show;
   panelEl.style.display = open ? 'flex' : 'none';
+  if (open) {
+    // Layout after display so width class is correct
+    requestAnimationFrame(() => syncPanelWidthClass());
+  }
 
   const toggleBtn = document.getElementById('toggle-code-view');
   if (toggleBtn) toggleBtn.classList.toggle('active', open);
@@ -243,45 +311,65 @@ function updateValidationBadge(project, code) {
     : null;
   const docType = normalizeDocumentType(head?.documentType);
   const result = validateAssembledOutput(code || '', docType);
+  const explained = explainValidationResult(result);
 
-  if (result.kind === 'none' || !result.label) {
+  if (!explained.visible) {
+    lastValidationExplanation = '';
     validationBadgeEl.hidden = true;
-    validationBadgeEl.textContent = '';
+    validationBadgeEl.replaceChildren();
     validationBadgeEl.className = 'code-view-validation';
     validationBadgeEl.removeAttribute('title');
+    validationBadgeEl.removeAttribute('aria-label');
+    validationBadgeEl.classList.remove('code-view-validation--clickable');
     return;
   }
+
+  lastValidationExplanation = explained.ok
+    ? ''
+    : explained.explanation || '';
 
   validationBadgeEl.hidden = false;
   validationBadgeEl.className =
     'code-view-validation' +
-    (result.ok ? ' code-view-validation--ok' : ' code-view-validation--err');
+    (explained.ok
+      ? ' code-view-validation--ok'
+      : ' code-view-validation--err') +
+    (explained.clickable ? ' code-view-validation--clickable' : '');
 
-  if (result.ok) {
-    validationBadgeEl.textContent = result.label;
-    validationBadgeEl.title = result.label;
-  } else {
-    // AC: “Invalid JSON: …” — show short detail in badge; full string in title
-    const detail = result.detail ? `: ${result.detail}` : '';
-    const full = result.label + detail;
-    validationBadgeEl.textContent = full;
-    validationBadgeEl.title = full;
+  // Label always fully visible ("Valid JSON" / "Invalid YAML"); only detail ellipsizes
+  const labelEl = document.createElement('span');
+  labelEl.className = 'code-view-validation-label';
+  labelEl.textContent = explained.label;
+
+  validationBadgeEl.replaceChildren(labelEl);
+  if (explained.detail) {
+    const detailEl = document.createElement('span');
+    detailEl.className = 'code-view-validation-detail';
+    detailEl.textContent = explained.detail;
+    validationBadgeEl.appendChild(detailEl);
   }
+
+  validationBadgeEl.title = explained.tooltip;
+  validationBadgeEl.setAttribute(
+    'aria-label',
+    explained.explanation || explained.badgeText
+  );
 }
 
 /**
  * Expose last validation for tests (reads current badge state).
- * @returns {{ visible: boolean, ok: boolean|null, text: string }}
+ * @returns {{ visible: boolean, ok: boolean|null, text: string, explanation: string }}
  */
 export function getValidationBadgeState() {
   if (!validationBadgeEl || validationBadgeEl.hidden) {
-    return { visible: false, ok: null, text: '' };
+    return { visible: false, ok: null, text: '', explanation: '' };
   }
   const ok = validationBadgeEl.classList.contains('code-view-validation--ok');
   const err = validationBadgeEl.classList.contains('code-view-validation--err');
   return {
     visible: true,
     ok: ok ? true : err ? false : null,
-    text: validationBadgeEl.textContent || ''
+    text: validationBadgeEl.textContent || '',
+    explanation: lastValidationExplanation || ''
   };
 }

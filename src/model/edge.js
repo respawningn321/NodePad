@@ -28,35 +28,39 @@ export function syncEdgeIdCounterFromProject(project) {
  * Why a connection would fail, or null if allowed.
  * Rules: bottom→top, max one incoming, max one outgoing, no Head target,
  * no cycles, no duplicates. Linear chain topology.
+ *
+ * Messages are short and human-readable (leave-app / connect feedback).
  */
 export function getConnectError(project, sourceId, targetId) {
-  if (sourceId === targetId) return 'Cannot connect a node to itself';
+  if (sourceId === targetId) {
+    return 'A node cannot connect to itself';
+  }
 
   const sourceNode = project.nodes.find(n => n.id === sourceId);
   const targetNode = project.nodes.find(n => n.id === targetId);
   if (!sourceNode || !targetNode) return 'Node not found';
 
   if (project.edges.some(e => e.source === sourceId && e.target === targetId)) {
-    return 'Connection already exists';
+    return 'That connection already exists';
   }
 
   // Source already has an outgoing edge? (one output max)
   if (project.edges.some(e => e.source === sourceId)) {
-    return 'Source already has an outgoing connection';
+    return 'Already has an outgoing connection (one per node)';
   }
 
   // Target already has an incoming edge? (one input max)
   if (project.edges.some(e => e.target === targetId)) {
-    return 'Target already has an incoming connection';
+    return 'Already has an incoming connection (one per node)';
   }
 
   // Head nodes cannot be connection targets (no top handle)
   if (isHeadNode(project, targetNode)) {
-    return 'Head cannot receive connections';
+    return 'Heads cannot receive connections — connect downward from a Head';
   }
 
   if (wouldCreateCycle(project, sourceId, targetId)) {
-    return 'Connection would create a cycle';
+    return 'That link would create a loop';
   }
 
   return null;
@@ -96,14 +100,23 @@ export function insertNodeOnEdge(project, nodeId, edgeId) {
   }
 
   if (isHeadNode(project, node)) {
-    return { ok: false, reason: 'Head cannot be inserted mid-chain' };
+    return {
+      ok: false,
+      reason: 'Heads cannot be inserted mid-chain — only free content nodes'
+    };
   }
 
   if (project.edges.some(e => e.target === nodeId)) {
-    return { ok: false, reason: 'Node already has an incoming connection' };
+    return {
+      ok: false,
+      reason: 'Already has an incoming connection (one per node)'
+    };
   }
   if (project.edges.some(e => e.source === nodeId)) {
-    return { ok: false, reason: 'Node already has an outgoing connection' };
+    return {
+      ok: false,
+      reason: 'Already has an outgoing connection (one per node)'
+    };
   }
 
   const sourceId = edge.source;
