@@ -52,6 +52,7 @@ import {
   doDisconnectSelection,
   doDeleteEdge,
   tryConnect,
+  tryAttachSelection,
   tryConnectChain,
   sortIdsSpatially,
   doCreateNextConnectedNode
@@ -102,6 +103,7 @@ import {
   messageForDisconnect,
   messageForSetActiveHead,
   messageForConnect,
+  messageForAttach,
   messageForExportDocument,
   messageForCopyDocument
 } from './view/toast.js';
@@ -373,6 +375,10 @@ async function init() {
           hasPlan: ids.some(id =>
             isContextLayerNode(project.nodes.find(n => n.id === id))
           ),
+          hasDocument: ids.some(id => {
+            const n = project.nodes.find(node => node.id === id);
+            return n && !isContextLayerNode(n);
+          }),
           isContainer: !!(ctxNode && ctxNode.isContainer),
           isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
@@ -676,7 +682,9 @@ async function init() {
         count = 1;
         ok = doDeleteNode(nodeId);
       }
-      toastDeleteResult(ok, count);
+      toastDeleteResult(ok, count, {
+        detachedPlans: doDeleteSelected._lastDetachedPlans || 0
+      });
       if (ok) renderAll();
     },
     onCodeSpacing(mode, headId = null) {
@@ -731,6 +739,20 @@ async function init() {
       const result = tryConnectChain(ordered);
       reportChainResult(result);
       if (result.created > 0) renderAll();
+    },
+    onAttachSelection() {
+      const ids = appShell.contextSelectedIds || getSelectedIds();
+      if (ids.length < 2) {
+        showToast(messageForAttach(false, { empty: true }));
+        return;
+      }
+      const result = tryAttachSelection(ids);
+      if (result.ok) {
+        showToast(messageForAttach(true, { created: result.created }));
+        renderAll();
+      } else {
+        showToast(messageForAttach(false, { reason: result.reason }));
+      }
     },
     onDisconnectSelection() {
       // Use the selection captured when the menu opened (not live state)

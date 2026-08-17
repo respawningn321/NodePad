@@ -87,7 +87,9 @@ export function initKeyboard(options = {}) {
       e.preventDefault();
       const count = getSelectedIds().length;
       const ok = doDeleteSelected();
-      toastDeleteResult(ok, count);
+      toastDeleteResult(ok, count, {
+        detachedPlans: doDeleteSelected._lastDetachedPlans || 0
+      });
       if (ok) onRender();
       return;
     }

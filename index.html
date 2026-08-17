@@ -731,6 +731,27 @@
       transform: translate(-50%, 50%) scale(1.25);
     }
 
+    /* Attach handle — diamond, left midpoint, orange (not path cyan) */
+    .attach-handle {
+      left: 0;
+      top: 50%;
+      border-radius: 2px;
+      background: var(--orange);
+      transform: translate(-50%, -50%) rotate(45deg);
+    }
+    .attach-handle:hover {
+      background: var(--yellow);
+      transform: translate(-50%, -50%) rotate(45deg) scale(1.25);
+    }
+
+    .edge.attach {
+      stroke: var(--orange);
+      fill: none;
+      stroke-width: 1.75px;
+      stroke-dasharray: 5, 4;
+      opacity: 0.9;
+    }
+
     /* ── Connections ── */
     .connection-layer {
       position: absolute;

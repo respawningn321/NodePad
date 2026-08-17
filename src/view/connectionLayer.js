@@ -4,14 +4,15 @@
 
 import { getReachableNodes } from '../model/assembler.js';
 import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
-import { isDocumentPathEdge } from '../model/layers.js';
-import { getBottomHandle, getTopHandle } from '../utils.js';
+import { isDocumentPathEdge, edgeVisualKind } from '../model/layers.js';
+import { getBottomHandle, getTopHandle, getAttachHandle } from '../utils.js';
 
 const COLORS = {
   cyan: '#7DCFFF',
   white: '#C0CAF5',
   panel: '#24283B',
-  danger: '#F7768E'
+  danger: '#F7768E',
+  orange: '#FF9E64'
 };
 
 let svgEl;
@@ -53,8 +54,8 @@ export function renderEdges(project, reachable = null) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
-    // Path edges only here; attach/link visuals are ticket 03
-    if (!isDocumentPathEdge(edge)) continue;
+    const kind = edgeVisualKind(project, edge);
+    if (kind === 'hidden') continue;
     // Hide edges into/out of collapsed or hidden-layer nodes
     if (
       isHiddenOnCanvas(project, edge.source) ||
@@ -63,11 +64,18 @@ export function renderEdges(project, reachable = null) {
       continue;
     }
 
-    const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-    const to = getTopHandle(targetNode);
-    const isActive = reachable.has(edge.source) && reachable.has(edge.target);
-    const d = createConnectionPath(from, to);
-    const mid = cubicBezierPoint(from, to, 0.5);
+    const isAttach = kind === 'attach';
+    const from = isAttach
+      ? getAttachHandle(sourceNode, isHeadNode(project, sourceNode))
+      : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+    const to = isAttach
+      ? getAttachHandle(targetNode, isHeadNode(project, targetNode))
+      : getTopHandle(targetNode);
+    const isActive = !isAttach && reachable.has(edge.source) && reachable.has(edge.target);
+    const d = isAttach ? createAttachPath(from, to) : createConnectionPath(from, to);
+    const mid = isAttach
+      ? attachBezierPoint(from, to, 0.5)
+      : cubicBezierPoint(from, to, 0.5);
 
     const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     group.classList.add('edge-group');
@@ -75,10 +83,19 @@ export function renderEdges(project, reachable = null) {
 
     const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     pathEl.setAttribute('d', d);
-    pathEl.setAttribute('class', `edge ${isActive ? 'active' : 'inactive'}`);
+    pathEl.setAttribute(
+      'class',
+      isAttach ? 'edge attach' : `edge ${isActive ? 'active' : 'inactive'}`
+    );
     pathEl.dataset.edgeId = edge.id;
 
-    if (isActive) {
+    if (isAttach) {
+      pathEl.style.stroke = COLORS.orange;
+      pathEl.style.fill = 'none';
+      pathEl.style.strokeWidth = '1.75px';
+      pathEl.style.strokeDasharray = '5,4';
+      pathEl.style.opacity = '0.9';
+    } else if (isActive) {
       pathEl.style.stroke = COLORS.cyan;
       pathEl.style.fill = 'none';
       pathEl.style.strokeWidth = '2px';
@@ -102,7 +119,7 @@ export function renderEdges(project, reachable = null) {
     hit.style.strokeWidth = '14px';
     hit.style.pointerEvents = 'stroke';
     hit.style.cursor = 'pointer';
-    hit.setAttribute('title', 'Click to disconnect');
+    hit.setAttribute('title', isAttach ? 'Click to detach' : 'Click to disconnect');
 
     const removeEdge = (e) => {
       e.stopPropagation();
@@ -136,10 +153,19 @@ export function renderEdges(project, reachable = null) {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
       if (sourceNode && targetNode) {
-        const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-        const to = getTopHandle(targetNode);
-        const mid = cubicBezierPoint(from, to, 0.5);
-        const isActive = reachable.has(edge.source) && reachable.has(edge.target);
+        const kind = edgeVisualKind(project, edge);
+        const isAttach = kind === 'attach';
+        const from = isAttach
+          ? getAttachHandle(sourceNode, isHeadNode(project, sourceNode))
+          : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+        const to = isAttach
+          ? getAttachHandle(targetNode, isHeadNode(project, targetNode))
+          : getTopHandle(targetNode);
+        const mid = isAttach
+          ? attachBezierPoint(from, to, 0.5)
+          : cubicBezierPoint(from, to, 0.5);
+        const isActive =
+          !isAttach && reachable.has(edge.source) && reachable.has(edge.target);
         showEdgeHover(prevHover, pathEl, mid, isActive);
       }
     }
@@ -160,6 +186,7 @@ function showEdgeHover(edgeId, pathEl, mid, isActive) {
   pathEl.classList.add('edge-hover');
   pathEl.style.strokeWidth = isActive ? '3.5px' : '3px';
   pathEl.style.opacity = '1';
+  const accent = pathEl.classList.contains('attach') ? COLORS.orange : COLORS.cyan;
 
   disconnectIconEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   disconnectIconEl.classList.add('edge-disconnect');
@@ -172,7 +199,7 @@ function showEdgeHover(edgeId, pathEl, mid, isActive) {
   bg.setAttribute('cy', String(mid.y));
   bg.setAttribute('r', '11');
   bg.setAttribute('fill', COLORS.panel);
-  bg.setAttribute('stroke', COLORS.cyan);
+  bg.setAttribute('stroke', accent);
   bg.setAttribute('stroke-width', '1.5');
 
   // Scissors (two simple arcs + pivot) — readable at small size
@@ -184,7 +211,7 @@ function showEdgeHover(edgeId, pathEl, mid, isActive) {
     'd',
     'M -5 -4 L 1 1 M -5 4 L 1 -1 M 1 1 L 5 4 M 1 -1 L 5 -4'
   );
-  blade1.setAttribute('stroke', COLORS.cyan);
+  blade1.setAttribute('stroke', accent);
   blade1.setAttribute('stroke-width', '1.6');
   blade1.setAttribute('stroke-linecap', 'round');
   blade1.setAttribute('fill', 'none');
@@ -193,14 +220,16 @@ function showEdgeHover(edgeId, pathEl, mid, isActive) {
   pivot.setAttribute('cx', '1');
   pivot.setAttribute('cy', '0');
   pivot.setAttribute('r', '1.4');
-  pivot.setAttribute('fill', COLORS.cyan);
+  pivot.setAttribute('fill', accent);
 
   icon.appendChild(blade1);
   icon.appendChild(pivot);
 
   // Accessible × fallback text (screen readers / tooltip)
   const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
-  title.textContent = 'Click to disconnect';
+  title.textContent = pathEl.classList.contains('attach')
+    ? 'Click to detach'
+    : 'Click to disconnect';
   disconnectIconEl.appendChild(title);
   disconnectIconEl.appendChild(bg);
   disconnectIconEl.appendChild(icon);
@@ -222,7 +251,10 @@ function clearHoverState(resetId = true) {
   if (hoverPathEl) {
     hoverPathEl.classList.remove('edge-hover');
     // Restore stroke from class via inline clear of thickness override
-    if (hoverPathEl.classList.contains('active')) {
+    if (hoverPathEl.classList.contains('attach')) {
+      hoverPathEl.style.strokeWidth = '1.75px';
+      hoverPathEl.style.opacity = '0.9';
+    } else if (hoverPathEl.classList.contains('active')) {
       hoverPathEl.style.strokeWidth = '2px';
     } else {
       hoverPathEl.style.strokeWidth = '1.5px';
@@ -374,21 +406,26 @@ export function getInsertTargetEdge() {
   return insertTargetEdgeId;
 }
 
-/** Temporary connection line while dragging */
-export function createTempLine(startX, startY, endX, endY) {
+/** Temporary connection line while dragging. kind: 'path' | 'attach' */
+export function createTempLine(startX, startY, endX, endY, kind = 'path') {
   if (!svgEl) return null;
 
-  const d = createConnectionPath({ x: startX, y: startY }, { x: endX, y: endY });
+  const from = { x: startX, y: startY };
+  const to = { x: endX, y: endY };
+  const d =
+    kind === 'attach' ? createAttachPath(from, to) : createConnectionPath(from, to);
+  const stroke = kind === 'attach' ? COLORS.orange : COLORS.cyan;
 
   if (tempLineEl) {
     tempLineEl.setAttribute('d', d);
+    tempLineEl.style.stroke = stroke;
     return tempLineEl;
   }
 
   tempLineEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   tempLineEl.setAttribute('d', d);
   tempLineEl.style.cssText = `
-    stroke: ${COLORS.cyan};
+    stroke: ${stroke};
     stroke-width: 2px;
     fill: none;
     opacity: 0.75;
@@ -411,6 +448,31 @@ function createConnectionPath(from, to) {
   const dy = Math.abs(to.y - from.y);
   const controlOffset = Math.max(40, dy * 0.45);
   return `M ${from.x} ${from.y} C ${from.x} ${from.y + controlOffset}, ${to.x} ${to.y - controlOffset}, ${to.x} ${to.y}`;
+}
+
+/** Side-to-side cubic for Plan attach lines (bows left of both nodes). */
+function createAttachPath(from, to) {
+  const dx = Math.abs(to.x - from.x);
+  const controlOffset = Math.max(36, dx * 0.4);
+  return `M ${from.x} ${from.y} C ${from.x - controlOffset} ${from.y}, ${to.x - controlOffset} ${to.y}, ${to.x} ${to.y}`;
+}
+
+function attachBezierPoint(from, to, t) {
+  const dx = Math.abs(to.x - from.x);
+  const controlOffset = Math.max(36, dx * 0.4);
+  const p0 = from;
+  const p1 = { x: from.x - controlOffset, y: from.y };
+  const p2 = { x: to.x - controlOffset, y: to.y };
+  const p3 = to;
+  const u = 1 - t;
+  const tt = t * t;
+  const uu = u * u;
+  const uuu = uu * u;
+  const ttt = tt * t;
+  return {
+    x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+    y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
+  };
 }
 
 /** Point on the same cubic used for rendering (control points match createConnectionPath) */

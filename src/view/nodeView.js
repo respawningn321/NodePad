@@ -23,7 +23,8 @@ import {
   buildNodeHeaderShell,
   writebackNodeGeometry,
   sortNodesForPaint,
-  getReachableNodes
+  getReachableNodes,
+  shouldShowAttachHandle
 } from './nodeShell.js';
 import {
   buildStructureControlsRow,
@@ -86,7 +87,14 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   const isPlan = isContextLayerNode(node);
   const isEditing = editingId === node.id;
   const isCollapsed = node.collapsed;
-  const flags = { head, isActiveHead, isContainer, isCollapsed, isPlan };
+  const flags = {
+    head,
+    isActiveHead,
+    isContainer,
+    isCollapsed,
+    isPlan,
+    showAttach: shouldShowAttachHandle(project, node)
+  };
   const hasChildren =
     isContainer && Array.isArray(node.children) && node.children.length > 0;
 

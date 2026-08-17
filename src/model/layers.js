@@ -86,3 +86,31 @@ export function isDocumentPathEdge(edge) {
 export function documentPathEdges(project) {
   return (project?.edges || []).filter(isDocumentPathEdge);
 }
+
+/** True when the edge is a Plan → document attachment. */
+export function isContextAttachEdge(edge) {
+  if (!edge) return false;
+  return (
+    normalizeEdgeLayer(edge.layer) === LAYER_CONTEXT &&
+    normalizeEdgeRole(edge.role) === ROLE_ATTACH
+  );
+}
+
+/** Attach edges only — Plan ↔ document, never Active path. */
+export function contextAttachEdges(project) {
+  return (project?.edges || []).filter(isContextAttachEdge);
+}
+
+/**
+ * Canvas visual class for an edge. Attach hides with the Plans layer;
+ * link (ticket 04) is not drawn here.
+ * @returns {'path'|'attach'|'hidden'}
+ */
+export function edgeVisualKind(project, edge) {
+  if (!edge) return 'hidden';
+  if (isDocumentPathEdge(edge)) return 'path';
+  if (isContextAttachEdge(edge)) {
+    return isContextLayerVisible(project) ? 'attach' : 'hidden';
+  }
+  return 'hidden';
+}

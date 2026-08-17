@@ -39,12 +39,17 @@ export function messageForDuplicate(copies) {
 /**
  * @param {boolean} ok
  * @param {number} [count]
+ * @param {{ detachedPlans?: number }} [opts]
  * @returns {string}
  */
-export function messageForDelete(ok, count = 0) {
+export function messageForDelete(ok, count = 0, opts = {}) {
   if (!ok) return 'Select a node to delete';
   const n = count > 0 ? count : 1;
-  return n === 1 ? 'Deleted' : `Deleted ${n}`;
+  const base = n === 1 ? 'Deleted' : `Deleted ${n}`;
+  const detached = opts.detachedPlans || 0;
+  if (detached === 1) return `${base}. Plan detached`;
+  if (detached > 1) return `${base}. ${detached} Plans detached`;
+  return base;
 }
 
 /**
@@ -108,6 +113,21 @@ export function messageForConnect(ok, opts = {}) {
 }
 
 /**
+ * @param {boolean} ok
+ * @param {{ empty?: boolean, reason?: string, created?: number }} [opts]
+ * @returns {string}
+ */
+export function messageForAttach(ok, opts = {}) {
+  if (opts.empty) return 'Select a Plan and a document node to attach';
+  if (ok) {
+    const created = opts.created || 0;
+    if (created > 1) return `Attached ${created}`;
+    return 'Plan attached';
+  }
+  return opts.reason || 'Could not attach';
+}
+
+/**
  * Export assembled Document View (not Save project).
  * @param {boolean} ok
  * @param {{ reason?: string, fileName?: string }} [opts]
@@ -154,7 +174,8 @@ export function toastDuplicateResult(copies) {
 /**
  * @param {boolean} ok
  * @param {number} [count]
+ * @param {{ detachedPlans?: number }} [opts]
  */
-export function toastDeleteResult(ok, count) {
-  showToast(messageForDelete(ok, count));
+export function toastDeleteResult(ok, count, opts = {}) {
+  showToast(messageForDelete(ok, count, opts));
 }

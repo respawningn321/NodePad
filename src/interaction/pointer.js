@@ -19,6 +19,7 @@ import {
 } from '../session/store.js';
 import {
   tryConnect,
+  tryAttach,
   doCreateAndConnectFromHandle
 } from '../session/graphCommands.js';
 import {
@@ -48,7 +49,7 @@ import {
   applyStructuralDrop,
   resolveInsertHover
 } from '../model/structuralDrop.js';
-import { getBottomHandle, getTopHandle } from '../utils.js';
+import { getBottomHandle, getTopHandle, getAttachHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
 import {
   createTempLine,
@@ -554,10 +555,18 @@ function onMouseMove(e) {
     if (sourceNode) {
       const project = getState();
       const handle =
-        connectHandleType === 'top'
-          ? getTopHandle(sourceNode)
-          : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-      createTempLine(handle.x, handle.y, canvasPos.x, canvasPos.y);
+        connectHandleType === 'attach'
+          ? getAttachHandle(sourceNode, isHeadNode(project, sourceNode))
+          : connectHandleType === 'top'
+            ? getTopHandle(sourceNode)
+            : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+      createTempLine(
+        handle.x,
+        handle.y,
+        canvasPos.x,
+        canvasPos.y,
+        connectHandleType === 'attach' ? 'attach' : 'path'
+      );
     }
   }
 }
@@ -763,7 +772,29 @@ function updateInsertHover(canvasX, canvasY, nodeId) {
   else clearInsertTargetHighlight();
 }
 
+function finishAttach(e) {
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const handle = el?.closest?.('.handle');
+  let targetId = handle?.dataset?.nodeId;
+  if (!targetId) {
+    targetId = el?.closest?.('[data-node-id]')?.dataset?.nodeId;
+  }
+  if (!targetId || targetId === currentConnectId) return;
+
+  const result = tryAttach(currentConnectId, targetId);
+  if (result.ok) {
+    onRender();
+  } else if (result.reason) {
+    showToast(result.reason);
+  }
+}
+
 function finishConnection(e) {
+  if (connectHandleType === 'attach') {
+    finishAttach(e);
+    return;
+  }
+
   const el = document.elementFromPoint(e.clientX, e.clientY);
   const handle = el?.closest?.('.handle');
   const wantCreate = wantsConnectCreate(e);
@@ -911,6 +942,10 @@ function onContextClick(e) {
         hasPlan: ids.some(id =>
           isContextLayerNode(project.nodes.find(n => n.id === id))
         ),
+        hasDocument: ids.some(id => {
+          const n = project.nodes.find(node => node.id === id);
+          return n && !isContextLayerNode(n);
+        }),
         isContainer: !!(ctxNode && ctxNode.isContainer),
         isChild: !!(ctxNode && ctxNode.parentId),
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,

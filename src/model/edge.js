@@ -5,9 +5,13 @@
 import { isHeadNode } from './node.js';
 import {
   LAYER_DOCUMENT,
+  LAYER_CONTEXT,
   ROLE_PATH,
+  ROLE_ATTACH,
   isDocumentLayerNode,
+  isContextLayerNode,
   isDocumentPathEdge,
+  isContextAttachEdge,
   documentPathEdges
 } from './layers.js';
 
@@ -29,6 +33,33 @@ function newPathEdge(source, target) {
     layer: LAYER_DOCUMENT,
     role: ROLE_PATH
   };
+}
+
+function newAttachEdge(planId, documentId) {
+  return {
+    id: nextEdgeId(),
+    source: planId,
+    target: documentId,
+    layer: LAYER_CONTEXT,
+    role: ROLE_ATTACH
+  };
+}
+
+/**
+ * Split a pair into Plan + document node, or null if they are not that pair.
+ * @returns {{ plan: object, document: object }|null}
+ */
+function attachEndpoints(project, aId, bId) {
+  const a = project.nodes.find(n => n.id === aId);
+  const b = project.nodes.find(n => n.id === bId);
+  if (!a || !b) return null;
+  if (isContextLayerNode(a) && isDocumentLayerNode(b)) {
+    return { plan: a, document: b };
+  }
+  if (isDocumentLayerNode(a) && isContextLayerNode(b)) {
+    return { plan: b, document: a };
+  }
+  return null;
 }
 
 /** Sync edge id counter after loading a project */
@@ -95,6 +126,66 @@ export function createEdge(project, sourceId, targetId) {
 
   project.edges.push(newPathEdge(sourceId, targetId));
   return true;
+}
+
+/**
+ * Why an attach would fail, or null if allowed.
+ * Attach is Plan ↔ document only, many-to-many, stored Plan → document.
+ */
+export function getAttachError(project, aId, bId) {
+  if (aId === bId) {
+    return 'A node cannot attach to itself';
+  }
+
+  const a = project.nodes.find(n => n.id === aId);
+  const b = project.nodes.find(n => n.id === bId);
+  if (!a || !b) return 'Node not found';
+
+  const ends = attachEndpoints(project, aId, bId);
+  if (!ends) {
+    return 'Attach links a Plan to a document node';
+  }
+
+  const already = (project.edges || []).some(e => {
+    if (!isContextAttachEdge(e)) return false;
+    return (
+      (e.source === ends.plan.id && e.target === ends.document.id) ||
+      (e.source === ends.document.id && e.target === ends.plan.id)
+    );
+  });
+  if (already) {
+    return 'That Plan is already attached to this node';
+  }
+
+  return null;
+}
+
+/** Create a context+attach edge (always stored Plan → document). */
+export function createAttachEdge(project, aId, bId) {
+  if (getAttachError(project, aId, bId)) return false;
+  const ends = attachEndpoints(project, aId, bId);
+  if (!ends) return false;
+  project.edges.push(newAttachEdge(ends.plan.id, ends.document.id));
+  return true;
+}
+
+/**
+ * How many Plans would remain (detached) if these nodes were deleted.
+ * Plans that are also in the delete set do not count.
+ */
+export function plansDetachedByDeleting(project, nodeIds) {
+  const deleting = new Set((nodeIds || []).filter(Boolean));
+  if (deleting.size === 0) return 0;
+  const kept = new Set();
+  for (const edge of project.edges || []) {
+    if (!isContextAttachEdge(edge)) continue;
+    const ends = attachEndpoints(project, edge.source, edge.target);
+    if (!ends) continue;
+    if (deleting.has(ends.document.id) && !deleting.has(ends.plan.id)) {
+      kept.add(ends.plan.id);
+    }
+  }
+  return kept.size;
 }
 
 /** Delete an edge */

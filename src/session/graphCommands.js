@@ -14,14 +14,17 @@ import {
   duplicateNode,
   isHeadNode
 } from '../model/node.js';
-import { isContextLayerNode } from '../model/layers.js';
+import { isContextLayerNode, isDocumentLayerNode } from '../model/layers.js';
 import {
   createEdge,
+  createAttachEdge,
   deleteEdge,
   getConnectError,
+  getAttachError,
   disconnectBoundaryEdges,
   incomingCount,
-  outgoingCount
+  outgoingCount,
+  plansDetachedByDeleting
 } from '../model/edge.js';
 import { attachChild } from '../model/hierarchy.js';
 import {
@@ -66,7 +69,11 @@ export function addPlan(x, y, title = '', content = '') {
 export function doDeleteSelected(ids) {
   const project = getProject();
   const list = resolveSelectionIds(ids);
-  if (list.length === 0) return false;
+  if (list.length === 0) {
+    doDeleteSelected._lastDetachedPlans = 0;
+    return false;
+  }
+  doDeleteSelected._lastDetachedPlans = plansDetachedByDeleting(project, list);
   pushUndo();
   for (const id of list) deleteNode(project, id);
   pruneOpenTabs();
@@ -158,6 +165,66 @@ export function tryConnect(sourceId, targetId) {
   }
   scheduleAutosave();
   return { ok: true };
+}
+
+/**
+ * Attach a Plan to a document node (order-independent). Path handles stay
+ * on tryConnect — this is the attach-role command.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+export function tryAttach(aId, bId) {
+  const project = getProject();
+  const reason = getAttachError(project, aId, bId);
+  if (reason) return { ok: false, reason };
+
+  pushUndo();
+  const success = createAttachEdge(project, aId, bId);
+  if (!success) {
+    popUndo();
+    return { ok: false, reason: 'Could not attach' };
+  }
+  scheduleAutosave();
+  return { ok: true };
+}
+
+/**
+ * Attach every selected Plan to every selected document node.
+ * @returns {{ ok: boolean, created?: number, reason?: string }}
+ */
+export function tryAttachSelection(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  const plans = [];
+  const docs = [];
+  for (const id of list) {
+    const node = project.nodes.find(n => n.id === id);
+    if (!node) continue;
+    if (isContextLayerNode(node)) plans.push(id);
+    else if (isDocumentLayerNode(node)) docs.push(id);
+  }
+  if (plans.length === 0 || docs.length === 0) {
+    return { ok: false, reason: 'Select a Plan and a document node to attach' };
+  }
+
+  pushUndo();
+  let created = 0;
+  let lastReason = null;
+  for (const planId of plans) {
+    for (const docId of docs) {
+      const reason = getAttachError(project, planId, docId);
+      if (reason) {
+        lastReason = reason;
+        continue;
+      }
+      if (createAttachEdge(project, planId, docId)) created += 1;
+    }
+  }
+  if (created === 0) {
+    popUndo();
+    return { ok: false, reason: lastReason || 'Could not attach' };
+  }
+  scheduleAutosave();
+  return { ok: true, created };
 }
 
 /**

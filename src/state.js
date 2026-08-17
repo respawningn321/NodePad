@@ -48,6 +48,8 @@ export {
   doDuplicateNode,
   doDisconnectSelection,
   tryConnect,
+  tryAttach,
+  tryAttachSelection,
   doCreateAndConnectFromHandle,
   doCreateNextConnectedNode,
   tryConnectChain,

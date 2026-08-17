@@ -11,7 +11,11 @@ import {
   isNodeInactiveStyle
 } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
-import { isContextLayerNode, isDocumentLayerNode } from '../model/layers.js';
+import {
+  isContextLayerNode,
+  isDocumentLayerNode,
+  isContextLayerVisible
+} from '../model/layers.js';
 import { ensureHierarchyFields } from '../model/hierarchy.js';
 import {
   getWellHeightForFrame,
@@ -138,15 +142,25 @@ export function buildContainerWell(node, head, hasChildren) {
 }
 
 /**
+ * Side attach handles appear only while Plans are shown.
+ * Path top/bottom handles stay path-only (ticket 03).
+ */
+export function shouldShowAttachHandle(project, node) {
+  if (!project || !node) return false;
+  if (!isContextLayerVisible(project)) return false;
+  return isContextLayerNode(node) || isDocumentLayerNode(node);
+}
+
+/**
  * Connection handles + optional resize grip.
  *
  * @param {HTMLElement} nodeEl
  * @param {object} node
- * @param {{ head: boolean, isCollapsed: boolean, isPlan?: boolean }} flags
+ * @param {{ head: boolean, isCollapsed: boolean, isPlan?: boolean, showAttach?: boolean }} flags
  * @param {(nodeId: string, e: MouseEvent) => void} [onResizeStart]
  */
 export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
-  const { head, isCollapsed, isPlan } = flags;
+  const { head, isCollapsed, isPlan, showAttach } = flags;
 
   // Plans are not on the document path — no top/bottom path handles (ticket 03 attach).
   if (!isPlan) {
@@ -166,6 +180,17 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
     bottomHandle.dataset.handleType = 'bottom';
     bottomHandle.title = 'Drag to connect (source)';
     nodeEl.appendChild(bottomHandle);
+  }
+
+  if (showAttach) {
+    const attachHandle = document.createElement('div');
+    attachHandle.className = 'handle attach-handle';
+    attachHandle.dataset.nodeId = node.id;
+    attachHandle.dataset.handleType = 'attach';
+    attachHandle.title = isPlan
+      ? 'Drag to attach to a document node'
+      : 'Attach a Plan here';
+    nodeEl.appendChild(attachHandle);
   }
 
   // Resize grip (bottom-right) — skip when collapsed
