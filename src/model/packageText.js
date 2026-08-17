@@ -58,7 +58,7 @@ export function packageUnitIds(project, node) {
 }
 
 /**
- * Heads that can reach this node on Active path.
+ * Heads from which this node is reachable on the document path.
  * @param {object} project
  * @param {string} nodeId
  * @returns {object[]}
@@ -70,6 +70,7 @@ function owningHeads(project, nodeId) {
     const reachable = getReachableNodes({ ...project, activeHeadId: head.id });
     if (reachable.has(nodeId)) owners.push(head);
   }
+  owners.sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return owners;
 }
 
@@ -84,8 +85,12 @@ function resolveOwningHead(project, nodeId) {
   const owners = owningHeads(project, nodeId);
   if (owners.length === 0) return { head: null, ambiguous: false };
   if (owners.length === 1) return { head: owners[0], ambiguous: false };
+  // Decisions §5.4: when more than one Head can reach the unit, use the
+  // Active Head and toast. Only mark ambiguous when that tie-break applies —
+  // a non-owning Active Head must not be claimed as the goal.
   const active = owners.find(h => h.id === project.activeHeadId);
-  return { head: active || owners[0], ambiguous: true };
+  if (active) return { head: active, ambiguous: true };
+  return { head: owners[0], ambiguous: false };
 }
 
 function attachedPlansForUnit(project, unitIds) {
