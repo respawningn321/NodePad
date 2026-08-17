@@ -7,7 +7,8 @@
  * for menus, gestures (move/resize), and wrap actions.
  */
 
-import { moveNode, setNodeHeight, isHeadNode } from '../model/node.js';
+import { moveNode, setNodeHeight, isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { isContextLayerNode } from '../model/layers.js';
 import { snapToGrid } from '../model/project.js';
 import {
   pushNodesForExpand,
@@ -121,7 +122,7 @@ export function doSetAsContainer(nodeId, isContainer = true) {
   const project = getProject();
   if (!nodeId) return false;
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node) return false;
+  if (!node || isContextLayerNode(node)) return false;
   ensureHierarchyFields(node);
   if (!!node.isContainer === !!isContainer) return true;
   pushUndo();
@@ -288,7 +289,7 @@ export function doSelectionToFile(ids) {
 
 /** Whether a node should be interactive/visible on the canvas. */
 export function isNodeCanvasVisible(nodeId) {
-  return !isHiddenByCollapse(getProject(), nodeId);
+  return !isHiddenOnCanvas(getProject(), nodeId);
 }
 
 /**

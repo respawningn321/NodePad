@@ -2,7 +2,7 @@
  * Node helpers
  */
 
-import { prepareNodeDeletion } from './hierarchy.js';
+import { prepareNodeDeletion, isHiddenByCollapse } from './hierarchy.js';
 import {
   DEFAULT_TITLE_TYPE,
   DEFAULT_CONTENT_TYPE,
@@ -13,8 +13,10 @@ import {
 } from './documentStructure.js';
 import {
   LAYER_DOCUMENT,
+  LAYER_CONTEXT,
   normalizeNodeLayer,
-  isDocumentPathEdge
+  isDocumentPathEdge,
+  isHiddenByContextLayer
 } from './layers.js';
 
 let _nextId = 1;
@@ -94,6 +96,25 @@ export function createNode(project, x, y, title = '', content = '') {
 
   project.nodes.push(node);
   return node;
+}
+
+/**
+ * Create a Plan Node on the Context layer.
+ * Creating a Plan turns Plans visibility on so the new node is not locked off.
+ */
+export function createPlanNode(project, x, y, title = '', content = '') {
+  const node = createNode(project, x, y, title, content);
+  node.layer = LAYER_CONTEXT;
+  project.contextLayerVisible = true;
+  return node;
+}
+
+/** Hidden by a collapsed ancestor or by the Show plans toggle. */
+export function isHiddenOnCanvas(project, nodeOrId) {
+  const id = typeof nodeOrId === 'string' ? nodeOrId : nodeOrId?.id;
+  if (!project || !id) return false;
+  if (isHiddenByCollapse(project, id)) return true;
+  return isHiddenByContextLayer(project, nodeOrId);
 }
 
 /** Move a node */

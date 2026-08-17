@@ -3,8 +3,8 @@
  */
 
 import { getReachableNodes } from '../model/assembler.js';
-import { isHeadNode } from '../model/node.js';
-import { isHiddenByCollapse } from '../model/hierarchy.js';
+import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { isDocumentPathEdge } from '../model/layers.js';
 import { getBottomHandle, getTopHandle } from '../utils.js';
 
 const COLORS = {
@@ -53,10 +53,12 @@ export function renderEdges(project, reachable = null) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
-    // Hide edges into/out of children of collapsed containers
+    // Path edges only here; attach/link visuals are ticket 03
+    if (!isDocumentPathEdge(edge)) continue;
+    // Hide edges into/out of collapsed or hidden-layer nodes
     if (
-      isHiddenByCollapse(project, edge.source) ||
-      isHiddenByCollapse(project, edge.target)
+      isHiddenOnCanvas(project, edge.source) ||
+      isHiddenOnCanvas(project, edge.target)
     ) {
       continue;
     }
@@ -254,9 +256,10 @@ export function findEdgeNearPoints(project, points, threshold = 20) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
+    if (!isDocumentPathEdge(edge)) continue;
     if (
-      isHiddenByCollapse(project, edge.source) ||
-      isHiddenByCollapse(project, edge.target)
+      isHiddenOnCanvas(project, edge.source) ||
+      isHiddenOnCanvas(project, edge.target)
     ) {
       continue;
     }

@@ -11,8 +11,9 @@
  * - Double-click title or body = enter edit mode
  */
 
-import { isHeadNode } from '../model/node.js';
-import { isHiddenByCollapse, ensureHierarchyFields } from '../model/hierarchy.js';
+import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { ensureHierarchyFields } from '../model/hierarchy.js';
+import { isContextLayerNode } from '../model/layers.js';
 import {
   getNodeVisualClasses,
   isIdSelected,
@@ -82,9 +83,10 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
   const head = isHeadNode(project, node);
   const isActiveHead = project.activeHeadId === node.id;
   const isContainer = !!node.isContainer;
+  const isPlan = isContextLayerNode(node);
   const isEditing = editingId === node.id;
   const isCollapsed = node.collapsed;
-  const flags = { head, isActiveHead, isContainer, isCollapsed };
+  const flags = { head, isActiveHead, isContainer, isCollapsed, isPlan };
   const hasChildren =
     isContainer && Array.isArray(node.children) && node.children.length > 0;
 
@@ -137,8 +139,8 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
 
   nodeEl.appendChild(header);
 
-  // ── Per-document-type structure controls (non-Head, expanded) ──
-  if (!head && !isCollapsed) {
+  // ── Per-document-type structure controls (document nodes only) ──
+  if (!head && !isPlan && !isCollapsed) {
     const structureRow = buildStructureControlsRow(
       project,
       node,
@@ -294,10 +296,10 @@ export function renderAllNodes(
     hint.style.display = 'none';
   }
 
-  // Precompute collapsed-ancestor hide set once per render
+  // Precompute collapse + Context-layer hide set once per render
   const hiddenIds = new Set();
   for (const node of project.nodes) {
-    if (isHiddenByCollapse(project, node.id)) hiddenIds.add(node.id);
+    if (isHiddenOnCanvas(project, node)) hiddenIds.add(node.id);
   }
 
   const sorted = sortNodesForPaint(project.nodes);

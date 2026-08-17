@@ -9,10 +9,12 @@
 import { snapToGrid } from '../model/project.js';
 import {
   createNode,
+  createPlanNode,
   deleteNode,
   duplicateNode,
   isHeadNode
 } from '../model/node.js';
+import { isContextLayerNode } from '../model/layers.js';
 import {
   createEdge,
   deleteEdge,
@@ -42,6 +44,16 @@ export function addNode(x, y, title = '', content = '') {
   const project = getProject();
   pushUndo();
   const node = createNode(project, snapToGrid(x), snapToGrid(y), title, content);
+  applySelectionAfterCommand([node.id]);
+  scheduleAutosave();
+  return node;
+}
+
+/** Create a Plan Node (context layer) and turn Plans visibility on. */
+export function addPlan(x, y, title = '', content = '') {
+  const project = getProject();
+  pushUndo();
+  const node = createPlanNode(project, snapToGrid(x), snapToGrid(y), title, content);
   applySelectionAfterCommand([node.id]);
   scheduleAutosave();
   return node;
@@ -161,6 +173,9 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
   const project = getProject();
   const from = project.nodes.find(n => n.id === fromNodeId);
   if (!from) return { ok: false, reason: 'Node not found' };
+  if (isContextLayerNode(from)) {
+    return { ok: false };
+  }
   if (handleType !== 'bottom' && handleType !== 'top') {
     return { ok: false, reason: 'Invalid handle' };
   }

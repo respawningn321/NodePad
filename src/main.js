@@ -17,6 +17,7 @@ import {
   copyActiveDocument
 } from './model/documentExport.js';
 import { isHeadNode } from './model/node.js';
+import { isContextLayerNode } from './model/layers.js';
 import { getReachableNodes } from './model/assembler.js';
 import {
   getState,
@@ -43,6 +44,7 @@ import {
 } from './session/store.js';
 import {
   addNode,
+  addPlan,
   doDeleteNode,
   doDuplicateNode,
   doDuplicateSelected,
@@ -70,6 +72,7 @@ import {
   closeTab,
   toggleCodeView,
   toggleShowTitles,
+  toggleContextLayerVisible,
   updateNodeField,
   setCodeViewOpen,
   setCodeSpacing,
@@ -164,6 +167,9 @@ function refreshHistoryChrome() {
 function refreshTopChrome() {
   refreshDiskStatus();
   refreshHistoryChrome();
+  if (saveChrome && saveChrome.setPlansVisible) {
+    saveChrome.setPlansVisible(getState().contextLayerVisible === true);
+  }
 }
 
 // ── Render ─────────────────────────────────────────────
@@ -363,6 +369,10 @@ async function init() {
         appShell.showContextMenu(e.clientX, e.clientY, nodeId, {
           isHead: isHeadNode(project, nodeId),
           isActiveHead: project.activeHeadId === nodeId,
+          isPlan: isContextLayerNode(ctxNode),
+          hasPlan: ids.some(id =>
+            isContextLayerNode(project.nodes.find(n => n.id === id))
+          ),
           isContainer: !!(ctxNode && ctxNode.isContainer),
           isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
@@ -595,6 +605,20 @@ async function init() {
       addNode(snapToGrid(center.x - 160), snapToGrid(center.y - 80));
       renderAll();
     },
+    onNewPlanAtCenter() {
+      const rect = canvasContainer.getBoundingClientRect();
+      const center = clientToCanvas(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2
+      );
+      addPlan(snapToGrid(center.x - 160), snapToGrid(center.y - 80));
+      showToast('New Plan created');
+      renderAll();
+    },
+    onTogglePlans() {
+      toggleContextLayerVisible();
+      renderAll();
+    },
     onSetActiveHead(nodeId) {
       if (!nodeId) return;
       const project = getState();
@@ -621,6 +645,11 @@ async function init() {
     },
     onCreateNodeAt(x, y) {
       addNode(x, y);
+      renderAll();
+    },
+    onCreatePlanAt(x, y) {
+      addPlan(x, y);
+      showToast('New Plan created');
       renderAll();
     },
     onDuplicate(nodeId) {

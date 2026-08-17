@@ -35,8 +35,9 @@ import {
   getJsonIsArray,
   getYamlIsSequence
 } from '../session/documentCommands.js';
-import { isHeadNode } from '../model/node.js';
-import { getDescendantIds, isHiddenByCollapse } from '../model/hierarchy.js';
+import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { isContextLayerNode } from '../model/layers.js';
+import { getDescendantIds } from '../model/hierarchy.js';
 import {
   findNodeAtPoint,
   DEFAULT_NODE_W,
@@ -291,7 +292,7 @@ function finishMarquee(e) {
   const hit = [];
   for (const node of project.nodes) {
     // Collapsed parents hide children — they are not selectable via marquee
-    if (isHiddenByCollapse(project, node.id)) continue;
+    if (isHiddenOnCanvas(project, node)) continue;
     const x = node.position.x;
     const y = node.position.y;
     const w = node.width || 320;
@@ -356,7 +357,7 @@ function onMouseDown(e) {
     const nodeId = nodeWrapper.dataset.nodeId;
     const projectCheck = getState();
     // Hidden children of collapsed containers are not interactive
-    if (isHiddenByCollapse(projectCheck, nodeId)) return;
+    if (isHiddenOnCanvas(projectCheck, nodeId)) return;
 
     const isEditingThis = getEditing() === nodeId;
     // Ctrl (Windows/Linux) or Cmd (Mac) toggles multi-select
@@ -906,6 +907,10 @@ function onContextClick(e) {
       appShell.showContextMenu(e.clientX, e.clientY, nodeId, {
         isHead: isHeadNode(project, nodeId),
         isActiveHead: project.activeHeadId === nodeId,
+        isPlan: isContextLayerNode(ctxNode),
+        hasPlan: ids.some(id =>
+          isContextLayerNode(project.nodes.find(n => n.id === id))
+        ),
         isContainer: !!(ctxNode && ctxNode.isContainer),
         isChild: !!(ctxNode && ctxNode.parentId),
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,

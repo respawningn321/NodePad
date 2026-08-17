@@ -43,6 +43,36 @@ export function isDocumentLayerNode(node) {
   return normalizeNodeLayer(node.layer) === LAYER_DOCUMENT;
 }
 
+/** True when the node is a Plan (context layer). */
+export function isContextLayerNode(node) {
+  if (!node) return false;
+  return normalizeNodeLayer(node.layer) === LAYER_CONTEXT;
+}
+
+/** Persisted Show plans flag (missing / false = hidden). */
+export function isContextLayerVisible(project) {
+  return project?.contextLayerVisible === true;
+}
+
+/**
+ * Context-layer hide rule: Plans follow `contextLayerVisible`;
+ * unknown future planes stay hidden. Document nodes never hide here.
+ * @param {object} project
+ * @param {object|string} nodeOrId
+ */
+export function isHiddenByContextLayer(project, nodeOrId) {
+  if (!project || nodeOrId == null) return false;
+  const node =
+    typeof nodeOrId === 'string'
+      ? (project.nodes || []).find(n => n.id === nodeOrId)
+      : nodeOrId;
+  if (!node) return false;
+  const layer = normalizeNodeLayer(node.layer);
+  if (layer === LAYER_DOCUMENT) return false;
+  if (layer === LAYER_CONTEXT) return !isContextLayerVisible(project);
+  return true;
+}
+
 /** True when the edge is a document-order path (missing fields = document + path). */
 export function isDocumentPathEdge(edge) {
   if (!edge) return false;

@@ -6,10 +6,12 @@
  * - Head assembly settings (spacing, indent, document type, JSON layout, …)
  * - Dual-path Structure controls via documentStructure.js (not a parallel flag forest)
  * - Document View panel flags (open, show titles)
+ * - Context layer / Show plans visibility
  */
 
 import { snapToGrid } from '../model/project.js';
 import { createHeadNode } from '../model/node.js';
+import { isContextLayerNode } from '../model/layers.js';
 import {
   assemble,
   getReachableNodes,
@@ -37,7 +39,8 @@ import {
   getProject,
   pushUndo,
   scheduleAutosave,
-  applySelectionAfterCommand
+  applySelectionAfterCommand,
+  filterSelection
 } from './store.js';
 
 function ensureOpenTabIds() {
@@ -551,4 +554,30 @@ export function toggleShowTitles() {
   project.showTitlesInCodeView = !project.showTitlesInCodeView;
   scheduleAutosave();
   return project.showTitlesInCodeView;
+}
+
+/**
+ * Persist Show plans (`contextLayerVisible`). Hiding drops Plan selection/edit
+ * so keyboard actions cannot hit an invisible node. Does not delete Plans.
+ * @param {boolean} visible
+ * @returns {boolean}
+ */
+export function setContextLayerVisible(visible) {
+  const project = getProject();
+  const next = visible === true;
+  if (project.contextLayerVisible === next) return next;
+  project.contextLayerVisible = next;
+  if (!next) {
+    filterSelection(id => {
+      const node = project.nodes.find(n => n.id === id);
+      return node && !isContextLayerNode(node);
+    });
+  }
+  scheduleAutosave();
+  return next;
+}
+
+/** Toggle Show plans. @returns {boolean} next visibility */
+export function toggleContextLayerVisible() {
+  return setContextLayerVisible(!getProject().contextLayerVisible);
 }

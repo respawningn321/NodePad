@@ -11,6 +11,7 @@ import {
   isNodeInactiveStyle
 } from '../model/assembler.js';
 import { isHeadNode } from '../model/node.js';
+import { isContextLayerNode, isDocumentLayerNode } from '../model/layers.js';
 import { ensureHierarchyFields } from '../model/hierarchy.js';
 import {
   getWellHeightForFrame,
@@ -58,15 +59,21 @@ export function getNodeVisualClasses(
   const hasChildren =
     isContainer && Array.isArray(node.children) && node.children.length > 0;
 
+  const isPlan = isContextLayerNode(node);
+
   if (head) classes.push('head');
   if (isActiveHead) classes.push('active-head');
+  if (isPlan) classes.push('plan');
   if (isContainer) classes.push('container-node');
   if (isContainer && !head) classes.push('normal-container');
   if (isContainer && head) classes.push('head-container');
 
   // Active path from activeHeadId only (4.2). Non-active Heads never dim.
-  if (onActivePath) classes.push('active');
-  else if (isNodeInactiveStyle(node, reachable)) classes.push('inactive');
+  // Plans are not document content — never dim as inactive path nodes.
+  if (!isPlan) {
+    if (onActivePath) classes.push('active');
+    else if (isNodeInactiveStyle(node, reachable)) classes.push('inactive');
+  }
 
   if (isIdSelected(selectedIds, node.id)) classes.push('selected');
   if (editingId === node.id) classes.push('editing');
@@ -135,28 +142,31 @@ export function buildContainerWell(node, head, hasChildren) {
  *
  * @param {HTMLElement} nodeEl
  * @param {object} node
- * @param {{ head: boolean, isCollapsed: boolean }} flags
+ * @param {{ head: boolean, isCollapsed: boolean, isPlan?: boolean }} flags
  * @param {(nodeId: string, e: MouseEvent) => void} [onResizeStart]
  */
 export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
-  const { head, isCollapsed } = flags;
+  const { head, isCollapsed, isPlan } = flags;
 
-  // Heads have bottom handle only (source). No top handle (cannot be targets).
-  if (!head) {
-    const topHandle = document.createElement('div');
-    topHandle.className = 'handle top-handle';
-    topHandle.dataset.nodeId = node.id;
-    topHandle.dataset.handleType = 'top';
-    topHandle.title = 'Connect here (target)';
-    nodeEl.appendChild(topHandle);
+  // Plans are not on the document path — no top/bottom path handles (ticket 03 attach).
+  if (!isPlan) {
+    // Heads have bottom handle only (source). No top handle (cannot be targets).
+    if (!head) {
+      const topHandle = document.createElement('div');
+      topHandle.className = 'handle top-handle';
+      topHandle.dataset.nodeId = node.id;
+      topHandle.dataset.handleType = 'top';
+      topHandle.title = 'Connect here (target)';
+      nodeEl.appendChild(topHandle);
+    }
+
+    const bottomHandle = document.createElement('div');
+    bottomHandle.className = 'handle bottom-handle';
+    bottomHandle.dataset.nodeId = node.id;
+    bottomHandle.dataset.handleType = 'bottom';
+    bottomHandle.title = 'Drag to connect (source)';
+    nodeEl.appendChild(bottomHandle);
   }
-
-  const bottomHandle = document.createElement('div');
-  bottomHandle.className = 'handle bottom-handle';
-  bottomHandle.dataset.nodeId = node.id;
-  bottomHandle.dataset.handleType = 'bottom';
-  bottomHandle.title = 'Drag to connect (source)';
-  nodeEl.appendChild(bottomHandle);
 
   // Resize grip (bottom-right) — skip when collapsed
   if (!isCollapsed) {
@@ -184,7 +194,8 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
  *   head: boolean,
  *   isActiveHead: boolean,
  *   isContainer: boolean,
- *   isCollapsed: boolean
+ *   isCollapsed: boolean,
+ *   isPlan?: boolean
  * }} flags
  * @param {{
  *   onHeadSettings?: (nodeId: string, e: MouseEvent) => void,
@@ -193,14 +204,21 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
  * @returns {HTMLElement}
  */
 export function buildNodeHeaderShell(project, node, flags, actions = {}) {
-  const { head, isActiveHead, isContainer, isCollapsed } = flags;
+  const { head, isActiveHead, isContainer, isCollapsed, isPlan } = flags;
 
   const header = document.createElement('div');
   header.className = 'node-header';
   if (head) header.classList.add('head-header');
+  if (isPlan) header.classList.add('plan-header');
   if (isContainer && !head) header.classList.add('container-header');
 
-  if (head) {
+  if (isPlan) {
+    const badge = document.createElement('span');
+    badge.className = 'plan-badge';
+    badge.textContent = 'PLAN';
+    badge.title = 'Plan (notes — never included in Document View)';
+    header.appendChild(badge);
+  } else if (head) {
     const badge = document.createElement('span');
     badge.className = 'head-badge';
     // Collapsed Head-container → "File Head" for easy identification (2.2)
@@ -324,7 +342,11 @@ export function sortNodesForPaint(nodes) {
     if (da !== db) return da - db;
     const ac = a.isContainer ? 0 : 1;
     const bc = b.isContainer ? 0 : 1;
-    return ac - bc;
+    if (ac !== bc) return ac - bc;
+    // Document under Plans so the Context layer paints on top
+    const al = isDocumentLayerNode(a) ? 0 : 1;
+    const bl = isDocumentLayerNode(b) ? 0 : 1;
+    return al - bl;
   });
 }
 

@@ -36,7 +36,10 @@ export function initUI(handlers) {
     onDuplicate,
     onDelete,
     onCreateNodeAt,
+    onCreatePlanAt,
     onCreateHeadAt,
+    onNewPlanAtCenter,
+    onTogglePlans,
     onCodeSpacing,
     onIndentSize,
     onPlainIndentHelp,
@@ -149,6 +152,10 @@ export function initUI(handlers) {
     error: 'var(--red)'
   };
 
+  const plansBtn = mkBtn('Show plans', () => onTogglePlans && onTogglePlans(), 'toggle-plans');
+  plansBtn.title = 'Show or hide Plan Nodes (persisted with the project)';
+  topEnd.appendChild(plansBtn);
+
   const toggleBtn = mkBtn('Document View', onToggleCodeView, 'toggle-code-view');
   toggleBtn.title =
     mod === '⌘'
@@ -185,6 +192,11 @@ export function initUI(handlers) {
 
   const tools = [
     { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },
+    {
+      icon: 'P',
+      title: 'New Plan (center of view)',
+      action: onNewPlanAtCenter
+    },
     {
       icon: '◈',
       title: 'New Head / New File — right-click empty canvas',
@@ -513,6 +525,17 @@ export function initUI(handlers) {
   });
   canvasMenu.appendChild(newNodeItem);
 
+  const newPlanItem = document.createElement('div');
+  newPlanItem.className = 'context-menu-item';
+  newPlanItem.textContent = 'New Plan';
+  newPlanItem.title = 'Create a Plan Node (notes — never included in Document View)';
+  newPlanItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMenus();
+    if (onCreatePlanAt) onCreatePlanAt(canvasMenuPos.x, canvasMenuPos.y);
+  });
+  canvasMenu.appendChild(newPlanItem);
+
   const newHeadItem = document.createElement('div');
   newHeadItem.className = 'context-menu-item';
   newHeadItem.textContent = 'New Head / New File';
@@ -647,6 +670,8 @@ export function initUI(handlers) {
     const isContainer = !!options.isContainer;
     const isChild = !!options.isChild;
     const applyIndentation = options.applyIndentation !== false;
+    const isPlan = !!options.isPlan;
+    const hasPlan = !!options.hasPlan || isPlan;
 
     // "Set as active" only for an existing non-active Head (no promote-to-Head)
     const setActiveItem = ctxMenu.querySelector('#ctx-set-active');
@@ -661,16 +686,16 @@ export function initUI(handlers) {
       }
     }
 
-    // Container flag (single node)
+    // Container flag (single document node — Plans are not containers)
     const setContainerItem = ctxMenu.querySelector('#ctx-set-container');
     const unsetContainerItem = ctxMenu.querySelector('#ctx-unset-container');
     if (setContainerItem) {
-      const show = count === 1 && !isContainer;
+      const show = count === 1 && !isContainer && !isPlan;
       setContainerItem.style.display = show ? 'block' : 'none';
       setContainerItem.title = 'Mark this node as a structural container';
     }
     if (unsetContainerItem) {
-      const show = count === 1 && isContainer;
+      const show = count === 1 && isContainer && !isPlan;
       unsetContainerItem.style.display = show ? 'block' : 'none';
       unsetContainerItem.title =
         'Remove container flag (children move to parent / root)';
@@ -703,7 +728,7 @@ export function initUI(handlers) {
       .toLowerCase();
     if (jsonArrayItem) {
       const showJson =
-        count === 1 && activeDocType === 'json' && !options.isHead;
+        count === 1 && activeDocType === 'json' && !options.isHead && !isPlan;
       jsonArrayItem.style.display = showJson ? 'block' : 'none';
       const isArr = !!options.jsonIsArray;
       jsonArrayItem.textContent = isArr
@@ -720,6 +745,7 @@ export function initUI(handlers) {
       const showYaml =
         count === 1 &&
         !options.isHead &&
+        !isPlan &&
         (activeDocType === 'yaml' || activeDocType === 'yml');
       yamlSeqItem.style.display = showYaml ? 'block' : 'none';
       const isSeq = !!options.yamlIsSequence;
@@ -739,17 +765,17 @@ export function initUI(handlers) {
         'Reset width/height to default (or fit container to children)';
     }
 
-    // Group / To File — selection ≥ 1
+    // Group / To File — document selection only (Plans stay off the document path)
     const groupItem = ctxMenu.querySelector('#ctx-group');
     if (groupItem) {
-      groupItem.style.display = count >= 1 ? 'block' : 'none';
+      groupItem.style.display = count >= 1 && !hasPlan ? 'block' : 'none';
       groupItem.textContent =
         count > 1 ? `Group (${count})` : 'Group';
       groupItem.title = 'Wrap selection in a normal container';
     }
     const toFileItem = ctxMenu.querySelector('#ctx-to-file');
     if (toFileItem) {
-      toFileItem.style.display = count >= 1 ? 'block' : 'none';
+      toFileItem.style.display = count >= 1 && !hasPlan ? 'block' : 'none';
       toFileItem.textContent =
         count > 1 ? `To File (${count})` : 'To File';
       toFileItem.title =
@@ -761,21 +787,21 @@ export function initUI(handlers) {
     const connectSpatialItem = ctxMenu.querySelector('#ctx-connect-spatial');
     const disconnectItem = ctxMenu.querySelector('#ctx-disconnect');
 
-    // Quick-connect: 2+ selected (for exactly 2: first → second)
+    // Quick-connect: 2+ selected document nodes (for exactly 2: first → second)
     if (connectItem) {
-      connectItem.style.display = count === 2 ? 'block' : 'none';
+      connectItem.style.display = count === 2 && !hasPlan ? 'block' : 'none';
       connectItem.textContent = 'Connect';
       connectItem.title = 'Connect first selected → second selected';
     }
     // Chain by selection order
     if (connectOrderItem) {
-      connectOrderItem.style.display = count >= 2 ? 'block' : 'none';
+      connectOrderItem.style.display = count >= 2 && !hasPlan ? 'block' : 'none';
       connectOrderItem.textContent =
         count === 2 ? 'Connect in selection order' : `Connect in selection order (${count})`;
     }
     // Spatial chain
     if (connectSpatialItem) {
-      connectSpatialItem.style.display = count >= 2 ? 'block' : 'none';
+      connectSpatialItem.style.display = count >= 2 && !hasPlan ? 'block' : 'none';
       connectSpatialItem.textContent =
         count === 2 ? 'Connect by position' : `Connect by position (${count})`;
     }
@@ -934,6 +960,13 @@ export function initUI(handlers) {
     setHistoryAvailability(avail = {}) {
       undoBtn.disabled = !avail.canUndo;
       redoBtn.disabled = !avail.canRedo;
+    },
+    /**
+     * Pressed state for the Show plans toggle.
+     * @param {boolean} visible
+     */
+    setPlansVisible(visible) {
+      plansBtn.classList.toggle('active', !!visible);
     },
     hideMenus,
     showContextMenu,

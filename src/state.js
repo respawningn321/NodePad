@@ -41,6 +41,7 @@ export {
 
 export {
   addNode,
+  addPlan,
   doDeleteSelected,
   doDeleteNode,
   doDuplicateSelected,
@@ -112,5 +113,7 @@ export {
   getReachable,
   toggleCodeView,
   setCodeViewOpen,
-  toggleShowTitles
+  toggleShowTitles,
+  setContextLayerVisible,
+  toggleContextLayerVisible
 } from './session/documentCommands.js';

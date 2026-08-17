@@ -37,6 +37,7 @@
       --cyan: #7DCFFF;
       --green: #9ECE6A;
       --yellow: #E0AF68;
+      --orange: #FF9E64;
       --red: #F7768E;
       --head-header: #1e2a3a;
     }
@@ -137,6 +138,20 @@
         0 0 0 1px rgba(125, 207, 255, 0.5),
         0 0 10px rgba(125, 207, 255, 0.45),
         0 0 20px rgba(125, 207, 255, 0.2);
+    }
+
+    /* Plan Nodes — orange/yellow Tokyo Night identity (not document path) */
+    .node.plan {
+      background: #2a241c;
+      border: 1px solid var(--orange);
+      box-shadow: inset 0 0 0 1px rgba(255, 158, 100, 0.16);
+    }
+    .node.plan.selected {
+      outline-color: var(--yellow);
+    }
+    .node.plan.editing,
+    .node.plan.editing.selected {
+      outline-color: var(--yellow);
     }
 
     /* Edit mode — yellow ring (distinct from path cyan + selection blue) */
@@ -404,8 +419,22 @@
       background: var(--head-header);
     }
 
+    .node-header.plan-header {
+      background: #3a2e1e;
+    }
+
     .node-header:active {
       cursor: default;
+    }
+
+    .plan-badge {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--orange);
+      text-shadow: 0 0 10px rgba(255, 158, 100, 0.7);
+      margin-right: 8px;
+      flex-shrink: 0;
     }
 
     /* Default Head badge (non-active): cyan so other files stay findable */
@@ -1256,7 +1285,8 @@
       cursor: default;
     }
 
-    #toggle-code-view {
+    #toggle-code-view,
+    #toggle-plans {
       flex-shrink: 0;
     }
 
@@ -1264,6 +1294,12 @@
       background: rgba(125, 207, 255, 0.15);
       border-color: var(--cyan);
       color: var(--cyan);
+    }
+
+    #toggle-plans.active {
+      background: rgba(255, 158, 100, 0.16);
+      border-color: var(--orange);
+      color: var(--orange);
     }
 
     /* Compact chrome on smaller windows */
