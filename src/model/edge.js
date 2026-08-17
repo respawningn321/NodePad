@@ -3,6 +3,13 @@
  */
 
 import { isHeadNode } from './node.js';
+import {
+  LAYER_DOCUMENT,
+  ROLE_PATH,
+  isDocumentLayerNode,
+  isDocumentPathEdge,
+  documentPathEdges
+} from './layers.js';
 
 let _nextEdgeId = 1;
 
@@ -12,6 +19,16 @@ export function resetEdgeIdCounter(maxId = 0) {
 
 export function nextEdgeId() {
   return 'e' + (_nextEdgeId++);
+}
+
+function newPathEdge(source, target) {
+  return {
+    id: nextEdgeId(),
+    source,
+    target,
+    layer: LAYER_DOCUMENT,
+    role: ROLE_PATH
+  };
 }
 
 /** Sync edge id counter after loading a project */
@@ -40,17 +57,23 @@ export function getConnectError(project, sourceId, targetId) {
   const targetNode = project.nodes.find(n => n.id === targetId);
   if (!sourceNode || !targetNode) return 'Node not found';
 
-  if (project.edges.some(e => e.source === sourceId && e.target === targetId)) {
+  if (!isDocumentLayerNode(sourceNode) || !isDocumentLayerNode(targetNode)) {
+    return 'Only document nodes can join the document path';
+  }
+
+  const path = documentPathEdges(project);
+
+  if (path.some(e => e.source === sourceId && e.target === targetId)) {
     return 'That connection already exists';
   }
 
-  // Source already has an outgoing edge? (one output max)
-  if (project.edges.some(e => e.source === sourceId)) {
+  // Source already has an outgoing path? (one output max)
+  if (path.some(e => e.source === sourceId)) {
     return 'Already has an outgoing connection (one per node)';
   }
 
-  // Target already has an incoming edge? (one input max)
-  if (project.edges.some(e => e.target === targetId)) {
+  // Target already has an incoming path? (one input max)
+  if (path.some(e => e.target === targetId)) {
     return 'Already has an incoming connection (one per node)';
   }
 
@@ -70,11 +93,7 @@ export function getConnectError(project, sourceId, targetId) {
 export function createEdge(project, sourceId, targetId) {
   if (getConnectError(project, sourceId, targetId)) return false;
 
-  project.edges.push({
-    id: nextEdgeId(),
-    source: sourceId,
-    target: targetId
-  });
+  project.edges.push(newPathEdge(sourceId, targetId));
   return true;
 }
 
@@ -106,13 +125,21 @@ export function insertNodeOnEdge(project, nodeId, edgeId) {
     };
   }
 
-  if (project.edges.some(e => e.target === nodeId)) {
+  if (!isDocumentLayerNode(node)) {
+    return { ok: false, reason: 'Only document nodes can be inserted on the document path' };
+  }
+
+  if (!isDocumentPathEdge(edge)) {
+    return { ok: false, reason: 'Only a document path can be split' };
+  }
+
+  if (documentPathEdges(project).some(e => e.target === nodeId)) {
     return {
       ok: false,
       reason: 'Already has an incoming connection (one per node)'
     };
   }
-  if (project.edges.some(e => e.source === nodeId)) {
+  if (documentPathEdges(project).some(e => e.source === nodeId)) {
     return {
       ok: false,
       reason: 'Already has an outgoing connection (one per node)'
@@ -126,16 +153,8 @@ export function insertNodeOnEdge(project, nodeId, edgeId) {
   deleteEdge(project, edgeId);
 
   // After removing A→B: source has free out, target has free in, node is free
-  project.edges.push({
-    id: nextEdgeId(),
-    source: sourceId,
-    target: nodeId
-  });
-  project.edges.push({
-    id: nextEdgeId(),
-    source: nodeId,
-    target: targetId
-  });
+  project.edges.push(newPathEdge(sourceId, nodeId));
+  project.edges.push(newPathEdge(nodeId, targetId));
 
   return { ok: true, sourceId, targetId };
 }
@@ -153,7 +172,7 @@ export function disconnectBoundaryEdges(project, ids, opts = {}) {
   const set = new Set((ids || []).filter(Boolean));
   if (set.size === 0) return { removed: 0, bridged: 0 };
 
-  const boundary = project.edges.filter(e => {
+  const boundary = documentPathEdges(project).filter(e => {
     const s = set.has(e.source);
     const t = set.has(e.target);
     return (s && !t) || (!s && t);
@@ -180,11 +199,7 @@ export function disconnectBoundaryEdges(project, ids, opts = {}) {
     for (const ent of entries) {
       for (const ex of exits) {
         if (!getConnectError(project, ent.source, ex.target)) {
-          project.edges.push({
-            id: nextEdgeId(),
-            source: ent.source,
-            target: ex.target
-          });
+          project.edges.push(newPathEdge(ent.source, ex.target));
           bridged += 1;
           // One out from entry source, one in to exit target — stop for this pair set
           // After first success from this entry, break inner (source used)
@@ -209,20 +224,21 @@ export function disconnectFromFamily(project, leavingIds, familyIds) {
   // Bridge mid-chain: pred (in family, not leaving) → node → succ (in family, not leaving)
   let bridged = 0;
   for (const id of leaving) {
-    const preds = project.edges
+    const preds = documentPathEdges(project)
       .filter(e => e.target === id && family.has(e.source) && !leaving.has(e.source))
       .map(e => e.source);
-    const succs = project.edges
+    const succs = documentPathEdges(project)
       .filter(e => e.source === id && family.has(e.target) && !leaving.has(e.target))
       .map(e => e.target);
 
-    // Remove this node's edges into/out of the family first (so slots free for bridge)
+    // Remove this node's path edges into/out of the family first (so slots free for bridge)
     project.edges = project.edges.filter(e => {
+      if (!isDocumentPathEdge(e)) return true;
       if (e.source !== id && e.target !== id) return true;
       const other = e.source === id ? e.target : e.source;
       // Keep edges that stay entirely outside the family
       if (!family.has(other) && !leaving.has(other)) return true;
-      // Drop edges involving family or other leaving nodes (rebuilt via bridge)
+      // Drop path edges involving family or other leaving nodes (rebuilt via bridge)
       if (family.has(other) || leaving.has(other)) return false;
       return true;
     });
@@ -230,7 +246,7 @@ export function disconnectFromFamily(project, leavingIds, familyIds) {
     for (const p of preds) {
       for (const s of succs) {
         if (!getConnectError(project, p, s)) {
-          project.edges.push({ id: nextEdgeId(), source: p, target: s });
+          project.edges.push(newPathEdge(p, s));
           bridged += 1;
         }
       }
@@ -241,6 +257,7 @@ export function disconnectFromFamily(project, leavingIds, familyIds) {
   let removed = 0;
   const before = project.edges.length;
   project.edges = project.edges.filter(e => {
+    if (!isDocumentPathEdge(e)) return true;
     const aL = leaving.has(e.source);
     const bL = leaving.has(e.target);
     const aF = family.has(e.source);
@@ -270,7 +287,7 @@ export function findChildChainTail(project, parentId, excludeId = null) {
   if (kids.length === 0) return null;
 
   const freeOut = kids.filter(
-    id => !project.edges.some(e => e.source === id)
+    id => !documentPathEdges(project).some(e => e.source === id)
   );
   if (freeOut.length === 0) return null;
 
@@ -292,7 +309,7 @@ export function findChildChainTail(project, parentId, excludeId = null) {
 export function connectChildToChainTail(project, parentId, childId) {
   const child = project.nodes.find(n => n.id === childId);
   if (!child || isHeadNode(project, child)) return false;
-  if (project.edges.some(e => e.target === childId)) return false;
+  if (documentPathEdges(project).some(e => e.target === childId)) return false;
 
   const tail = findChildChainTail(project, parentId, childId);
   if (!tail) return false;
@@ -307,7 +324,7 @@ function wouldCreateCycle(project, fromId, toId) {
 
   while (queue.length > 0) {
     const current = queue.shift();
-    for (const edge of project.edges) {
+    for (const edge of documentPathEdges(project)) {
       if (edge.source !== current) continue;
       if (edge.target === fromId) return true;
       if (!visited.has(edge.target)) {
@@ -319,17 +336,17 @@ function wouldCreateCycle(project, fromId, toId) {
   return false;
 }
 
-/** Get incoming edge count for a node */
+/** Incoming document path count (attach/link do not count). */
 export function incomingCount(project, nodeId) {
-  return project.edges.filter(e => e.target === nodeId).length;
+  return documentPathEdges(project).filter(e => e.target === nodeId).length;
 }
 
-/** Get outgoing edge count for a node */
+/** Outgoing document path count (attach/link do not count). */
 export function outgoingCount(project, nodeId) {
-  return project.edges.filter(e => e.source === nodeId).length;
+  return documentPathEdges(project).filter(e => e.source === nodeId).length;
 }
 
-/** Check if node can be a Head (zero incoming edges) */
+/** True when the node has no incoming document path (attach does not disqualify). */
 export function isEligibleAsHead(project, nodeId) {
   return incomingCount(project, nodeId) === 0;
 }

@@ -16,6 +16,7 @@ import {
   disconnectFromFamily,
   connectChildToChainTail
 } from './edge.js';
+import { isDocumentPathEdge, LAYER_DOCUMENT } from './layers.js';
 import {
   CONTAINER_PAD,
   CONTAINER_CONTENT_MIN_H,
@@ -268,8 +269,12 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
 
   const inside = new Set([parentId, ...descendants]);
 
+  // Attach/link edges are not document path topology — leave them on their nodes.
+  const kept = project.edges.filter(e => !isDocumentPathEdge(e));
+  const pathEdges = project.edges.filter(isDocumentPathEdge);
+
   const next = [];
-  for (const edge of project.edges) {
+  for (const edge of pathEdges) {
     const srcIn = inside.has(edge.source);
     const tgtIn = inside.has(edge.target);
 
@@ -290,7 +295,7 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
     if (srcIn && !tgtIn) {
       const parentHasOut =
         next.some(e => e.source === parentId) ||
-        project.edges.some(
+        pathEdges.some(
           e =>
             e !== edge &&
             e.source === parentId &&
@@ -301,7 +306,7 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
     if (!srcIn && tgtIn) {
       const parentHasIn =
         next.some(e => e.target === parentId) ||
-        project.edges.some(
+        pathEdges.some(
           e =>
             e !== edge &&
             e.target === parentId &&
@@ -317,7 +322,7 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
 
     if (next.some(e => e.source === source && e.target === target)) continue;
 
-    next.push({ id: edge.id, source, target });
+    next.push({ ...edge, source, target });
   }
 
   // Parent↔descendant edges are not hierarchy links — convert them back into
@@ -353,7 +358,7 @@ export function rewireExternalEdgesToParent(project, parentId, memberIds) {
     inOf.set(e.target, e.id);
     cleaned.push(e);
   }
-  project.edges = cleaned;
+  project.edges = kept.concat(cleaned);
 }
 
 /**
@@ -369,7 +374,7 @@ function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descenda
       if (sid === edge.target) continue;
       if (hasOut(sid)) continue;
       if (hasIn(edge.target)) continue;
-      return { id: edge.id, source: sid, target: edge.target };
+      return { ...edge, source: sid, target: edge.target };
     }
     return null;
   }
@@ -379,7 +384,7 @@ function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descenda
     for (const tid of descendants) {
       if (tid === edge.source) continue;
       if (hasIn(tid)) continue;
-      return { id: edge.id, source: edge.source, target: tid };
+      return { ...edge, source: edge.source, target: tid };
     }
     return null;
   }
@@ -467,7 +472,8 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     manualSize: false,
     contentBandHeight: CONTAINER_CONTENT_MIN_H,
     expandPushes: null,
-    settings: {}
+    settings: {},
+    layer: LAYER_DOCUMENT
   };
   project.nodes.push(container);
 

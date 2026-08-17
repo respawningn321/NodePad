@@ -17,7 +17,9 @@ import {
   createEdge,
   deleteEdge,
   getConnectError,
-  disconnectBoundaryEdges
+  disconnectBoundaryEdges,
+  incomingCount,
+  outgoingCount
 } from '../model/edge.js';
 import { attachChild } from '../model/hierarchy.js';
 import {
@@ -165,7 +167,7 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
 
   // Origin-side capacity before we allocate a node (fail closed, no undo frame)
   if (handleType === 'bottom') {
-    if (project.edges.some(e => e.source === fromNodeId)) {
+    if (outgoingCount(project, fromNodeId) > 0) {
       return {
         ok: false,
         reason: 'Already has an outgoing connection (one per node)'
@@ -178,7 +180,7 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
         reason: 'Heads cannot receive connections — connect downward from a Head'
       };
     }
-    if (project.edges.some(e => e.target === fromNodeId)) {
+    if (incomingCount(project, fromNodeId) > 0) {
       return {
         ok: false,
         reason: 'Already has an incoming connection (one per node)'

@@ -11,6 +11,7 @@
 
 import { isHeadNode } from './node.js';
 import { insertNodeOnEdge, connectChildToChainTail } from './edge.js';
+import { isDocumentPathEdge } from './layers.js';
 import {
   removeFromContainer,
   reparentOnto,
@@ -31,7 +32,9 @@ import {
  */
 export function isFreeForInsert(project, nodeId) {
   if (!nodeId || !project) return false;
-  return !project.edges.some(e => e.source === nodeId || e.target === nodeId);
+  return !project.edges.some(
+    e => isDocumentPathEdge(e) && (e.source === nodeId || e.target === nodeId)
+  );
 }
 
 /**
@@ -79,6 +82,7 @@ export function resolveInsertHover(project, nodeId, edgeId) {
 
   const edge = project.edges.find(e => e.id === edgeId);
   if (!edge) return null;
+  if (!isDocumentPathEdge(edge)) return null;
   if (edge.source === nodeId || edge.target === nodeId) return null;
   return edgeId;
 }

@@ -1,7 +1,7 @@
 /**
  * Shared assembly pipeline
  *
- * 1. Reachability from active Head (edge BFS + connected container children)
+ * 1. Reachability from active Head (document-path BFS + connected document children)
  * 2. Hierarchy-aware order (topo-sort + Y-then-X within sibling groups)
  * 3. Structure DTO + dispatch by active Head documentType to a translator
  *
@@ -13,6 +13,7 @@
  */
 
 import { getChildIds, getNode } from './hierarchy.js';
+import { isDocumentLayerNode, isDocumentPathEdge } from './layers.js';
 import { translatePlain } from './translators/plain.js';
 import { translateJson } from './translators/json.js';
 import { translateYaml } from './translators/yaml.js';
@@ -44,8 +45,9 @@ export {
 };
 
 /**
- * Nodes reachable from activeHeadId: edge BFS, then expand into children of
- * reachable containers (Dual-path nest path + optional sibling chains).
+ * Nodes reachable from activeHeadId: document-path BFS, then expand into
+ * document-layer children of reachable containers (Dual-path nest path +
+ * optional sibling chains). Context nodes and attach/link edges are ignored.
  *
  * Multi-child expansion: when sibling edges exist, follow the directed chain
  * from the free-in entry so a mid-chain cut drops the downstream fragment
@@ -59,9 +61,14 @@ export function getReachableNodes(project) {
   if (!rootId) return new Set();
 
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
-  // Outgoing edges by source id
+  const root = nodeMap.get(rootId);
+  if (!isDocumentLayerNode(root)) return new Set();
+  // Outgoing document path edges by source id (context attach/link never join)
   const out = new Map();
   for (const edge of project.edges) {
+    if (!isDocumentPathEdge(edge)) continue;
+    const target = nodeMap.get(edge.target);
+    if (!isDocumentLayerNode(target)) continue;
     let list = out.get(edge.source);
     if (!list) {
       list = [];
@@ -113,7 +120,9 @@ export function getReachableNodes(project) {
  * @param {Map<string, string[]>} outAdj outgoing adjacency (source → targets)
  */
 function connectedChildrenOf(container, nodeMap, outAdj) {
-  const kids = (container.children || []).filter(id => nodeMap.has(id));
+  const kids = (container.children || []).filter(id =>
+    isDocumentLayerNode(nodeMap.get(id))
+  );
   if (kids.length === 0) return [];
   if (kids.length === 1) return kids;
 
@@ -213,6 +222,7 @@ export function topologicalSort(project, reachable) {
   }
 
   for (const edge of project.edges) {
+    if (!isDocumentPathEdge(edge)) continue;
     if (set.has(edge.source) && set.has(edge.target)) {
       adj.get(edge.source).push(edge.target);
       inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
@@ -293,7 +303,7 @@ export function orderNodesForAssembly(project, reachable) {
 
     // Head is config only — never assembled, but still expands children / edges
     const isHead = !!(node.isHead || id === project.activeHeadId);
-    if (!isHead) out.push(id);
+    if (!isHead && isDocumentLayerNode(node)) out.push(id);
 
     if (node.isContainer) {
       for (const cid of orderSiblings(id)) {
@@ -301,8 +311,9 @@ export function orderNodesForAssembly(project, reachable) {
       }
     }
 
-    // Follow outgoing edges (external chain / sibling chain)
+    // Follow outgoing document path edges (external chain / sibling chain)
     for (const edge of project.edges) {
+      if (!isDocumentPathEdge(edge)) continue;
       if (edge.source === id && reachable.has(edge.target)) {
         visit(edge.target);
       }

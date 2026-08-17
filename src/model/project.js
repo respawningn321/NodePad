@@ -10,6 +10,12 @@ import { syncIdCounterFromProject } from './node.js';
 import { syncEdgeIdCounterFromProject } from './edge.js';
 import { normalizeProjectHierarchy } from './hierarchy.js';
 import { GRID, snapToGrid } from './containerGeometry.js';
+import {
+  normalizeNodeLayer,
+  normalizeEdgeLayer,
+  normalizeEdgeRole,
+  isDocumentPathEdge
+} from './layers.js';
 
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 
@@ -28,6 +34,7 @@ const PROJECT_KNOWN_KEYS = new Set([
   'showTitlesInCodeView',
   'codeSpacing',
   'codeViewOpen',
+  'contextLayerVisible',
   'viewport',
   'nodes',
   'edges'
@@ -54,7 +61,8 @@ const NODE_KNOWN_KEYS = new Set([
   'manualSize',
   'contentBandHeight',
   'expandPushes',
-  'settings'
+  'settings',
+  'layer'
 ]);
 
 /** Create an empty v0.1 project (multi-Head, activeHeadId, no auto-Head) */
@@ -69,6 +77,7 @@ export function createProject() {
     /** 'single' = one newline between nodes; 'double' = blank line between */
     codeSpacing: 'double',
     codeViewOpen: false,
+    contextLayerVisible: false,
     viewport: { x: 0, y: 0, zoom: 1 },
     nodes: [],
     edges: []
@@ -124,6 +133,7 @@ export function migrateProject(data) {
     showTitlesInCodeView: data.showTitlesInCodeView !== false,
     codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: !!data.codeViewOpen,
+    contextLayerVisible: data.contextLayerVisible === true,
     viewport: {
       x: data.viewport?.x ?? 0,
       y: data.viewport?.y ?? 0,
@@ -168,6 +178,7 @@ export function normalizeProjectData(data) {
     showTitlesInCodeView: data.showTitlesInCodeView !== false,
     codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: !!data.codeViewOpen,
+    contextLayerVisible: data.contextLayerVisible === true,
     viewport: {
       x: data.viewport?.x ?? 0,
       y: data.viewport?.y ?? 0,
@@ -209,10 +220,12 @@ export function finalizeProject(project) {
     }
   }
 
-  // Heads never accept incoming edges
+  // Heads never accept incoming document path edges (attach/link may target a Head)
   const headIds = new Set(project.nodes.filter(n => n.isHead).map(n => n.id));
   if (headIds.size > 0) {
-    project.edges = project.edges.filter(e => !headIds.has(e.target));
+    project.edges = project.edges.filter(
+      e => !(headIds.has(e.target) && isDocumentPathEdge(e))
+    );
   }
 
   // openTabIds: only existing Heads; ensure active Head is listed when set
@@ -293,7 +306,8 @@ function normalizeNode(n) {
     expandPushes: Array.isArray(n.expandPushes) ? n.expandPushes : null,
     // Free object for Head / type-specific options (spacing, indentSize, …)
     settings:
-      n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
+      n.settings && typeof n.settings === 'object' ? { ...n.settings } : {},
+    layer: normalizeNodeLayer(n.layer)
   };
   // Forward-compatible: keep unknown node fields (ticket 4.3)
   copyUnknownKeys(n, node, NODE_KNOWN_KEYS);
@@ -341,13 +355,15 @@ function normalizeContainerTypeField(value) {
   return CONTAINER_TYPE_SET.has(t) ? t : 'none';
 }
 
-const EDGE_KNOWN_KEYS = new Set(['id', 'source', 'target']);
+const EDGE_KNOWN_KEYS = new Set(['id', 'source', 'target', 'layer', 'role']);
 
 function normalizeEdge(e) {
   const edge = {
     id: e.id,
     source: e.source,
-    target: e.target
+    target: e.target,
+    layer: normalizeEdgeLayer(e.layer),
+    role: normalizeEdgeRole(e.role)
   };
   // Forward-compatible: keep unknown edge fields (ticket 4.3)
   copyUnknownKeys(e, edge, EDGE_KNOWN_KEYS);
@@ -364,6 +380,7 @@ export function serializeProject(project) {
     showTitlesInCodeView: project.showTitlesInCodeView,
     codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: project.codeViewOpen,
+    contextLayerVisible: project.contextLayerVisible === true,
     viewport: project.viewport,
     nodes: project.nodes.map(n => {
       const out = {
@@ -387,7 +404,8 @@ export function serializeProject(project) {
         contentBandHeight: n.contentBandHeight || null,
         expandPushes: n.expandPushes || null,
         settings:
-          n.settings && typeof n.settings === 'object' ? { ...n.settings } : {}
+          n.settings && typeof n.settings === 'object' ? { ...n.settings } : {},
+        layer: normalizeNodeLayer(n.layer)
       };
       // Round-trip unknown node fields
       copyUnknownKeys(n, out, NODE_KNOWN_KEYS);
@@ -397,7 +415,9 @@ export function serializeProject(project) {
       const out = {
         id: e.id,
         source: e.source,
-        target: e.target
+        target: e.target,
+        layer: normalizeEdgeLayer(e.layer),
+        role: normalizeEdgeRole(e.role)
       };
       copyUnknownKeys(e, out, EDGE_KNOWN_KEYS);
       return out;

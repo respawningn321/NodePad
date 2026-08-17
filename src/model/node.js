@@ -11,6 +11,11 @@ import {
   normalizeContentType,
   normalizeContainerType
 } from './documentStructure.js';
+import {
+  LAYER_DOCUMENT,
+  normalizeNodeLayer,
+  isDocumentPathEdge
+} from './layers.js';
 
 let _nextId = 1;
 
@@ -83,7 +88,8 @@ export function createNode(project, x, y, title = '', content = '') {
     applyIndentation: true,
     manualSize: false,
     expandPushes: null,
-    settings: {}
+    settings: {},
+    layer: LAYER_DOCUMENT
   };
 
   project.nodes.push(node);
@@ -110,7 +116,9 @@ export function toggleCollapse(project, nodeId) {
 /** Find a node with zero incoming edges that could become a Head */
 export function findEligibleHead(project) {
   for (const node of project.nodes) {
-    const hasIncoming = project.edges.some(e => e.target === node.id);
+    const hasIncoming = project.edges.some(
+      e => e.target === node.id && isDocumentPathEdge(e)
+    );
     if (!hasIncoming) return node.id;
   }
   return null;
@@ -152,7 +160,8 @@ export function duplicateNode(project, nodeId) {
     children: [],
     applyIndentation: node.applyIndentation !== false,
     expandPushes: null,
-    settings: {}
+    settings: {},
+    layer: normalizeNodeLayer(node.layer)
   };
   project.nodes.push(newNode);
   return newNode;
