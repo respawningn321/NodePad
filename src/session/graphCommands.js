@@ -18,9 +18,11 @@ import { isContextLayerNode, isDocumentLayerNode } from '../model/layers.js';
 import {
   createEdge,
   createAttachEdge,
+  createLinkEdge,
   deleteEdge,
   getConnectError,
   getAttachError,
+  getLinkError,
   disconnectBoundaryEdges,
   incomingCount,
   outgoingCount,
@@ -222,6 +224,67 @@ export function tryAttachSelection(ids) {
   if (created === 0) {
     popUndo();
     return { ok: false, reason: lastReason || 'Could not attach' };
+  }
+  scheduleAutosave();
+  return { ok: true, created };
+}
+
+/**
+ * Link two Plans (order-independent uniqueness). Path handles stay on
+ * tryConnect; attach stays on tryAttach.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+export function tryLink(aId, bId) {
+  const project = getProject();
+  const reason = getLinkError(project, aId, bId);
+  if (reason) return { ok: false, reason };
+
+  pushUndo();
+  const success = createLinkEdge(project, aId, bId);
+  if (!success) {
+    popUndo();
+    return { ok: false, reason: 'Could not link' };
+  }
+  scheduleAutosave();
+  return { ok: true };
+}
+
+/**
+ * Link every unique pair of selected Plans.
+ * @returns {{ ok: boolean, created?: number, reason?: string }}
+ */
+export function tryLinkSelection(ids) {
+  const project = getProject();
+  const list = resolveSelectionIds(ids);
+  const plans = [];
+  const seen = new Set();
+  for (const id of list) {
+    if (seen.has(id)) continue;
+    const node = project.nodes.find(n => n.id === id);
+    if (!node || !isContextLayerNode(node)) continue;
+    seen.add(id);
+    plans.push(id);
+  }
+  if (plans.length < 2) {
+    return { ok: false, reason: 'Select two Plans to link' };
+  }
+
+  pushUndo();
+  let created = 0;
+  let lastReason = null;
+  for (let i = 0; i < plans.length; i++) {
+    for (let j = i + 1; j < plans.length; j++) {
+      const reason = getLinkError(project, plans[i], plans[j]);
+      if (reason) {
+        lastReason = reason;
+        continue;
+      }
+      if (createLinkEdge(project, plans[i], plans[j])) created += 1;
+    }
+  }
+  if (created === 0) {
+    popUndo();
+    return { ok: false, reason: lastReason || 'Could not link' };
   }
   scheduleAutosave();
   return { ok: true, created };

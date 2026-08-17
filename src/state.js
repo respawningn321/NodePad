@@ -50,6 +50,8 @@ export {
   tryConnect,
   tryAttach,
   tryAttachSelection,
+  tryLink,
+  tryLinkSelection,
   doCreateAndConnectFromHandle,
   doCreateNextConnectedNode,
   tryConnectChain,

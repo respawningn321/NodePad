@@ -8,10 +8,12 @@ import {
   LAYER_CONTEXT,
   ROLE_PATH,
   ROLE_ATTACH,
+  ROLE_LINK,
   isDocumentLayerNode,
   isContextLayerNode,
   isDocumentPathEdge,
   isContextAttachEdge,
+  isContextLinkEdge,
   documentPathEdges
 } from './layers.js';
 
@@ -42,6 +44,16 @@ function newAttachEdge(planId, documentId) {
     target: documentId,
     layer: LAYER_CONTEXT,
     role: ROLE_ATTACH
+  };
+}
+
+function newLinkEdge(sourceId, targetId) {
+  return {
+    id: nextEdgeId(),
+    source: sourceId,
+    target: targetId,
+    layer: LAYER_CONTEXT,
+    role: ROLE_LINK
   };
 }
 
@@ -166,6 +178,44 @@ export function createAttachEdge(project, aId, bId) {
   const ends = attachEndpoints(project, aId, bId);
   if (!ends) return false;
   project.edges.push(newAttachEdge(ends.plan.id, ends.document.id));
+  return true;
+}
+
+/**
+ * Why a Plan↔Plan link would fail, or null if allowed.
+ * Free-form: no path topology (cycles and many links per Plan are fine).
+ */
+export function getLinkError(project, aId, bId) {
+  if (aId === bId) {
+    return 'A node cannot link to itself';
+  }
+
+  const a = project.nodes.find(n => n.id === aId);
+  const b = project.nodes.find(n => n.id === bId);
+  if (!a || !b) return 'Node not found';
+
+  if (!isContextLayerNode(a) || !isContextLayerNode(b)) {
+    return 'Link joins two Plans';
+  }
+
+  const already = (project.edges || []).some(e => {
+    if (!isContextLinkEdge(e)) return false;
+    return (
+      (e.source === aId && e.target === bId) ||
+      (e.source === bId && e.target === aId)
+    );
+  });
+  if (already) {
+    return 'Those Plans are already linked';
+  }
+
+  return null;
+}
+
+/** Create a context+link edge between two Plans. */
+export function createLinkEdge(project, aId, bId) {
+  if (getLinkError(project, aId, bId)) return false;
+  project.edges.push(newLinkEdge(aId, bId));
   return true;
 }
 

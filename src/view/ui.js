@@ -48,6 +48,7 @@ export function initUI(handlers) {
     onConnectSelectionOrder,
     onConnectSpatial,
     onAttachSelection,
+    onLinkSelection,
     onDisconnectSelection,
     onSetAsContainer,
     onToggleApplyIndentation,
@@ -311,6 +312,11 @@ export function initUI(handlers) {
       label: 'Attach Plan',
       action: () => onAttachSelection && onAttachSelection(),
       id: 'ctx-attach'
+    },
+    {
+      label: 'Link Plans',
+      action: () => onLinkSelection && onLinkSelection(),
+      id: 'ctx-link'
     },
     {
       label: 'Disconnect external edges',
@@ -792,6 +798,7 @@ export function initUI(handlers) {
     const connectOrderItem = ctxMenu.querySelector('#ctx-connect-order');
     const connectSpatialItem = ctxMenu.querySelector('#ctx-connect-spatial');
     const attachItem = ctxMenu.querySelector('#ctx-attach');
+    const linkItem = ctxMenu.querySelector('#ctx-link');
     const disconnectItem = ctxMenu.querySelector('#ctx-disconnect');
 
     // Quick-connect: 2+ selected document nodes (for exactly 2: first → second)
@@ -817,6 +824,18 @@ export function initUI(handlers) {
       attachItem.style.display = mixed ? 'block' : 'none';
       attachItem.textContent = count === 2 ? 'Attach Plan' : `Attach Plans (${count})`;
       attachItem.title = 'Attach selected Plans to selected document nodes';
+    }
+    if (linkItem) {
+      const planCount = Number(options.planCount);
+      const plans =
+        Number.isFinite(planCount) && planCount >= 0
+          ? planCount
+          : hasPlan
+            ? count
+            : 0;
+      linkItem.style.display = plans >= 2 ? 'block' : 'none';
+      linkItem.textContent = plans === 2 ? 'Link Plans' : `Link Plans (${plans})`;
+      linkItem.title = 'Link selected Plans to each other (does not affect Document View)';
     }
     // Bulk selection actions: always available when the menu opens on a node
     // (selection is non-empty). Labels reflect multi-select size.

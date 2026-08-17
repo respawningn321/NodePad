@@ -128,6 +128,21 @@ export function messageForAttach(ok, opts = {}) {
 }
 
 /**
+ * @param {boolean} ok
+ * @param {{ empty?: boolean, reason?: string, created?: number }} [opts]
+ * @returns {string}
+ */
+export function messageForLink(ok, opts = {}) {
+  if (opts.empty) return 'Select two Plans to link';
+  if (ok) {
+    const created = opts.created || 0;
+    if (created > 1) return `Linked ${created}`;
+    return 'Plans linked';
+  }
+  return opts.reason || 'Could not link';
+}
+
+/**
  * Export assembled Document View (not Save project).
  * @param {boolean} ok
  * @param {{ reason?: string, fileName?: string }} [opts]

@@ -53,6 +53,7 @@ import {
   doDeleteEdge,
   tryConnect,
   tryAttachSelection,
+  tryLinkSelection,
   tryConnectChain,
   sortIdsSpatially,
   doCreateNextConnectedNode
@@ -104,6 +105,7 @@ import {
   messageForSetActiveHead,
   messageForConnect,
   messageForAttach,
+  messageForLink,
   messageForExportDocument,
   messageForCopyDocument
 } from './view/toast.js';
@@ -375,6 +377,9 @@ async function init() {
           hasPlan: ids.some(id =>
             isContextLayerNode(project.nodes.find(n => n.id === id))
           ),
+          planCount: ids.filter(id =>
+            isContextLayerNode(project.nodes.find(n => n.id === id))
+          ).length,
           hasDocument: ids.some(id => {
             const n = project.nodes.find(node => node.id === id);
             return n && !isContextLayerNode(n);
@@ -752,6 +757,20 @@ async function init() {
         renderAll();
       } else {
         showToast(messageForAttach(false, { reason: result.reason }));
+      }
+    },
+    onLinkSelection() {
+      const ids = appShell.contextSelectedIds || getSelectedIds();
+      if (ids.length < 2) {
+        showToast(messageForLink(false, { empty: true }));
+        return;
+      }
+      const result = tryLinkSelection(ids);
+      if (result.ok) {
+        showToast(messageForLink(true, { created: result.created }));
+        renderAll();
+      } else {
+        showToast(messageForLink(false, { reason: result.reason }));
       }
     },
     onDisconnectSelection() {

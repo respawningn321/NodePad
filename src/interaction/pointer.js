@@ -20,6 +20,7 @@ import {
 import {
   tryConnect,
   tryAttach,
+  tryLink,
   doCreateAndConnectFromHandle
 } from '../session/graphCommands.js';
 import {
@@ -110,6 +111,9 @@ const DRAG_THRESHOLD_PX = 4;
 let onRender = null;
 let onRenderEdges = null;
 let canvasElRef = null;
+let wrapperElRef = null;
+/** Side of the Plan attach diamond that started the drag ('left' | 'right'). */
+let connectAttachSide = 'left';
 /** @type {ReturnType<typeof import('../appShell.js').createAppShell>|null} */
 let appShell = null;
 
@@ -166,6 +170,7 @@ function clearSelectionOnEmpty(e) {
  */
 export function initPointerInteractions(canvasEl, wrapperEl, options = {}) {
   canvasElRef = canvasEl;
+  wrapperElRef = wrapperEl || null;
   appShell = options.shell || null;
   onRender =
     options.onRender ||
@@ -556,7 +561,11 @@ function onMouseMove(e) {
       const project = getState();
       const handle =
         connectHandleType === 'attach'
-          ? getAttachHandle(sourceNode, isHeadNode(project, sourceNode))
+          ? getAttachHandle(
+              sourceNode,
+              isHeadNode(project, sourceNode),
+              connectAttachSide
+            )
           : connectHandleType === 'top'
             ? getTopHandle(sourceNode)
             : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
@@ -565,7 +574,7 @@ function onMouseMove(e) {
         handle.y,
         canvasPos.x,
         canvasPos.y,
-        connectHandleType === 'attach' ? 'attach' : 'path'
+        connectHandleType === 'attach' ? 'link' : 'path'
       );
     }
   }
@@ -745,7 +754,9 @@ function onMouseUp(e) {
     isConnecting = false;
     currentConnectId = null;
     connectHandleType = null;
+    connectAttachSide = 'left';
     connectCreateArmed = false;
+    setAttachingFromPlan(false);
   }
 }
 
@@ -772,7 +783,7 @@ function updateInsertHover(canvasX, canvasY, nodeId) {
   else clearInsertTargetHighlight();
 }
 
-function finishAttach(e) {
+function finishContextEdge(e) {
   const el = document.elementFromPoint(e.clientX, e.clientY);
   const handle = el?.closest?.('.handle');
   let targetId = handle?.dataset?.nodeId;
@@ -781,7 +792,11 @@ function finishAttach(e) {
   }
   if (!targetId || targetId === currentConnectId) return;
 
-  const result = tryAttach(currentConnectId, targetId);
+  const project = getState();
+  const targetNode = project.nodes.find(n => n.id === targetId);
+  const result = isContextLayerNode(targetNode)
+    ? tryLink(currentConnectId, targetId)
+    : tryAttach(currentConnectId, targetId);
   if (result.ok) {
     onRender();
   } else if (result.reason) {
@@ -791,7 +806,7 @@ function finishAttach(e) {
 
 function finishConnection(e) {
   if (connectHandleType === 'attach') {
-    finishAttach(e);
+    finishContextEdge(e);
     return;
   }
 
@@ -873,6 +888,11 @@ function finishConnection(e) {
   }
 }
 
+function setAttachingFromPlan(on) {
+  if (!wrapperElRef) return;
+  wrapperElRef.classList.toggle('is-attaching-from-plan', !!on);
+}
+
 function startConnection(handleEl, downEvent = null) {
   const nodeId = handleEl.dataset.nodeId;
   const handleType = handleEl.dataset.handleType;
@@ -880,15 +900,19 @@ function startConnection(handleEl, downEvent = null) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return;
   if (isHeadNode(project, node) && handleType === 'top') return;
+  if (handleType === 'attach' && !isContextLayerNode(node)) return;
 
   isConnecting = true;
   currentConnectId = nodeId;
   connectHandleType = handleType;
+  connectAttachSide =
+    handleEl.dataset.attachSide === 'right' ? 'right' : 'left';
   // Shift already down at grab (Shift → drag handle → release) arms create
   connectCreateArmed = !!(
     shiftKeyHeld ||
     (downEvent && (downEvent.shiftKey || downEvent.getModifierState?.('Shift')))
   );
+  if (handleType === 'attach') setAttachingFromPlan(true);
 }
 
 function onDblClick(e) {
@@ -942,6 +966,9 @@ function onContextClick(e) {
         hasPlan: ids.some(id =>
           isContextLayerNode(project.nodes.find(n => n.id === id))
         ),
+        planCount: ids.filter(id =>
+          isContextLayerNode(project.nodes.find(n => n.id === id))
+        ).length,
         hasDocument: ids.some(id => {
           const n = project.nodes.find(node => node.id === id);
           return n && !isContextLayerNode(n);

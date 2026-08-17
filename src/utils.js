@@ -37,12 +37,21 @@ export function getTopHandle(node) {
   };
 }
 
-/** Left-mid attach handle (distinct from path top/bottom). */
-export function getAttachHandle(node, isHead = false) {
-  return {
-    x: node.position.x,
-    y: node.position.y + getNodeVisualHeight(node, isHead) / 2
-  };
+/** Mid attach handle on the left or right side (distinct from path top/bottom). */
+export function getAttachHandle(node, isHead = false, side = 'left') {
+  const y = node.position.y + getNodeVisualHeight(node, isHead) / 2;
+  if (side === 'right') {
+    return { x: node.position.x + (node.width || 0), y };
+  }
+  return { x: node.position.x, y };
+}
+
+/** Facing sides for an attach line between two nodes. */
+export function nearestAttachSides(fromNode, toNode) {
+  const fromCx = (fromNode?.position?.x || 0) + ((fromNode?.width || 0) / 2);
+  const toCx = (toNode?.position?.x || 0) + ((toNode?.width || 0) / 2);
+  if (fromCx <= toCx) return { fromSide: 'right', toSide: 'left' };
+  return { fromSide: 'left', toSide: 'right' };
 }
 
 /** Distance between two points */

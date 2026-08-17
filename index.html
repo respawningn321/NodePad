@@ -731,17 +731,37 @@
       transform: translate(-50%, 50%) scale(1.25);
     }
 
-    /* Attach handle — diamond, left midpoint, orange (not path cyan) */
+    /* Attach handle — diamond, both sides, orange (not path cyan) */
     .attach-handle {
-      left: 0;
       top: 50%;
       border-radius: 2px;
       background: var(--orange);
+    }
+    .attach-handle-left {
+      left: 0;
       transform: translate(-50%, -50%) rotate(45deg);
     }
-    .attach-handle:hover {
+    .attach-handle-right {
+      left: auto;
+      right: 0;
+      transform: translate(50%, -50%) rotate(45deg);
+    }
+    .attach-handle-left:hover {
       background: var(--yellow);
       transform: translate(-50%, -50%) rotate(45deg) scale(1.25);
+    }
+    .attach-handle-right:hover {
+      background: var(--yellow);
+      transform: translate(50%, -50%) rotate(45deg) scale(1.25);
+    }
+    /* Documents stay clean: latent diamonds only appear while dragging from a Plan */
+    .node:not(.plan) .attach-handle {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .canvas-wrapper.is-attaching-from-plan .node:not(.plan) .attach-handle {
+      opacity: 1;
+      pointer-events: auto;
     }
 
     .edge.attach {
@@ -750,6 +770,14 @@
       stroke-width: 1.75px;
       stroke-dasharray: 5, 4;
       opacity: 0.9;
+    }
+
+    .edge.link {
+      stroke: var(--yellow);
+      fill: none;
+      stroke-width: 1.75px;
+      stroke-dasharray: 2, 4;
+      opacity: 0.95;
     }
 
     /* ── Connections ── */

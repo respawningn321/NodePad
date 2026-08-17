@@ -101,16 +101,32 @@ export function contextAttachEdges(project) {
   return (project?.edges || []).filter(isContextAttachEdge);
 }
 
+/** True when the edge is a Plan ↔ Plan free link. */
+export function isContextLinkEdge(edge) {
+  if (!edge) return false;
+  return (
+    normalizeEdgeLayer(edge.layer) === LAYER_CONTEXT &&
+    normalizeEdgeRole(edge.role) === ROLE_LINK
+  );
+}
+
+/** Link edges only — Plan ↔ Plan clustering, never Active path. */
+export function contextLinkEdges(project) {
+  return (project?.edges || []).filter(isContextLinkEdge);
+}
+
 /**
- * Canvas visual class for an edge. Attach hides with the Plans layer;
- * link (ticket 04) is not drawn here.
- * @returns {'path'|'attach'|'hidden'}
+ * Canvas visual class for an edge. Attach and link hide with the Plans layer.
+ * @returns {'path'|'attach'|'link'|'hidden'}
  */
 export function edgeVisualKind(project, edge) {
   if (!edge) return 'hidden';
   if (isDocumentPathEdge(edge)) return 'path';
   if (isContextAttachEdge(edge)) {
     return isContextLayerVisible(project) ? 'attach' : 'hidden';
+  }
+  if (isContextLinkEdge(edge)) {
+    return isContextLayerVisible(project) ? 'link' : 'hidden';
   }
   return 'hidden';
 }

@@ -24,7 +24,7 @@ import {
   writebackNodeGeometry,
   sortNodesForPaint,
   getReachableNodes,
-  shouldShowAttachHandle
+  shouldEmitAttachHandle
 } from './nodeShell.js';
 import {
   buildStructureControlsRow,
@@ -93,7 +93,7 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     isContainer,
     isCollapsed,
     isPlan,
-    showAttach: shouldShowAttachHandle(project, node)
+    showAttach: shouldEmitAttachHandle(project, node)
   };
   const hasChildren =
     isContainer && Array.isArray(node.children) && node.children.length > 0;

@@ -142,13 +142,23 @@ export function buildContainerWell(node, head, hasChildren) {
 }
 
 /**
- * Side attach handles appear only while Plans are shown.
- * Path top/bottom handles stay path-only (ticket 03).
+ * Put attach diamonds in the DOM while Plans are shown.
+ * Document diamonds stay visually hidden until a Plan handle is dragged.
  */
-export function shouldShowAttachHandle(project, node) {
+export function shouldEmitAttachHandle(project, node) {
   if (!project || !node) return false;
   if (!isContextLayerVisible(project)) return false;
   return isContextLayerNode(node) || isDocumentLayerNode(node);
+}
+
+/**
+ * Standing (visible) attach handle: Plans only.
+ * Document nodes show diamonds only as drop targets (`targeting`).
+ */
+export function shouldShowAttachHandle(project, node, opts = {}) {
+  if (!shouldEmitAttachHandle(project, node)) return false;
+  if (isContextLayerNode(node)) return true;
+  return opts.targeting === true;
 }
 
 /**
@@ -183,14 +193,17 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
   }
 
   if (showAttach) {
-    const attachHandle = document.createElement('div');
-    attachHandle.className = 'handle attach-handle';
-    attachHandle.dataset.nodeId = node.id;
-    attachHandle.dataset.handleType = 'attach';
-    attachHandle.title = isPlan
-      ? 'Drag to attach to a document node'
-      : 'Attach a Plan here';
-    nodeEl.appendChild(attachHandle);
+    for (const side of ['left', 'right']) {
+      const attachHandle = document.createElement('div');
+      attachHandle.className = `handle attach-handle attach-handle-${side}`;
+      attachHandle.dataset.nodeId = node.id;
+      attachHandle.dataset.handleType = 'attach';
+      attachHandle.dataset.attachSide = side;
+      attachHandle.title = isPlan
+        ? 'Drag to attach to a document node or link another Plan'
+        : 'Attach a Plan here';
+      nodeEl.appendChild(attachHandle);
+    }
   }
 
   // Resize grip (bottom-right) — skip when collapsed
