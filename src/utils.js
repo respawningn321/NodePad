@@ -46,12 +46,31 @@ export function getAttachHandle(node, isHead = false, side = 'left') {
   return { x: node.position.x, y };
 }
 
-/** Facing sides for an attach line between two nodes. */
+/**
+ * Facing left/right ports for a Context-layer line (attach or link).
+ * Computed from live centers each paint — not stored on the edge — so
+ * moving a Plan past a document (or another Plan) swaps the ports.
+ * Equal centers: from-right → to-left.
+ */
 export function nearestAttachSides(fromNode, toNode) {
   const fromCx = (fromNode?.position?.x || 0) + ((fromNode?.width || 0) / 2);
   const toCx = (toNode?.position?.x || 0) + ((toNode?.width || 0) / 2);
   if (fromCx <= toCx) return { fromSide: 'right', toSide: 'left' };
   return { fromSide: 'left', toSide: 'right' };
+}
+
+/**
+ * Facing-side route for an attach or link line.
+ * @returns {{ fromSide: 'left'|'right', toSide: 'left'|'right', from: {x:number,y:number}, to: {x:number,y:number} }}
+ */
+export function contextEdgeRoute(fromNode, toNode, opts = {}) {
+  const sides = nearestAttachSides(fromNode, toNode);
+  return {
+    fromSide: sides.fromSide,
+    toSide: sides.toSide,
+    from: getAttachHandle(fromNode, !!opts.fromIsHead, sides.fromSide),
+    to: getAttachHandle(toNode, !!opts.toIsHead, sides.toSide)
+  };
 }
 
 /** Distance between two points */

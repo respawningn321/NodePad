@@ -8,8 +8,7 @@ import { isDocumentPathEdge, edgeVisualKind } from '../model/layers.js';
 import {
   getBottomHandle,
   getTopHandle,
-  getAttachHandle,
-  nearestAttachSides
+  contextEdgeRoute
 } from '../utils.js';
 
 const COLORS = {
@@ -73,22 +72,17 @@ export function renderEdges(project, reachable = null) {
     const isAttach = kind === 'attach';
     const isLink = kind === 'link';
     const sideRouted = isAttach || isLink;
-    const attachSides = sideRouted
-      ? nearestAttachSides(sourceNode, targetNode)
+    const route = sideRouted
+      ? contextEdgeRoute(sourceNode, targetNode, {
+          fromIsHead: isHeadNode(project, sourceNode),
+          toIsHead: isHeadNode(project, targetNode)
+        })
       : null;
     const from = sideRouted
-      ? getAttachHandle(
-          sourceNode,
-          isHeadNode(project, sourceNode),
-          attachSides.fromSide
-        )
+      ? route.from
       : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = sideRouted
-      ? getAttachHandle(
-          targetNode,
-          isHeadNode(project, targetNode),
-          attachSides.toSide
-        )
+      ? route.to
       : getTopHandle(targetNode);
     const isActive = !sideRouted && reachable.has(edge.source) && reachable.has(edge.target);
     const d = sideRouted ? createAttachPath(from, to) : createConnectionPath(from, to);
@@ -189,23 +183,16 @@ export function renderEdges(project, reachable = null) {
         const isAttach = kind === 'attach';
         const isLink = kind === 'link';
         const sideRouted = isAttach || isLink;
-        const attachSides = sideRouted
-          ? nearestAttachSides(sourceNode, targetNode)
+        const route = sideRouted
+          ? contextEdgeRoute(sourceNode, targetNode, {
+              fromIsHead: isHeadNode(project, sourceNode),
+              toIsHead: isHeadNode(project, targetNode)
+            })
           : null;
         const from = sideRouted
-          ? getAttachHandle(
-              sourceNode,
-              isHeadNode(project, sourceNode),
-              attachSides.fromSide
-            )
+          ? route.from
           : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-        const to = sideRouted
-          ? getAttachHandle(
-              targetNode,
-              isHeadNode(project, targetNode),
-              attachSides.toSide
-            )
-          : getTopHandle(targetNode);
+        const to = sideRouted ? route.to : getTopHandle(targetNode);
         const mid = sideRouted
           ? attachBezierPoint(from, to, 0.5)
           : cubicBezierPoint(from, to, 0.5);
