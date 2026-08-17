@@ -67,8 +67,8 @@ export function initUI(handlers) {
   let contextNodeId = null;
 
   // ── Top bar ──
-  // Two clusters (start tools + end actions) so Document View/Keys stay usable
-  // when the window is narrow; bar may wrap and publishes --top-bar-height.
+  // Title + history stay left; Show plans + Document View stay right.
+  // New / Open / Save / Keys live in Settings (sidebar cog).
   const topBar = document.createElement('div');
   topBar.className = 'top-bar';
   topBar.setAttribute('role', 'banner');
@@ -128,10 +128,6 @@ export function initUI(handlers) {
     return button;
   };
 
-  topStart.appendChild(mkBtn('New', onNewProject));
-  topStart.appendChild(mkBtn('Open', onLoadProject));
-  topStart.appendChild(mkBtn('Save', onSaveProject));
-
   const mod = historyModKey();
   const undoBtn = mkBtn('Undo', () => onUndo && onUndo(), 'btn-undo');
   const redoBtn = mkBtn('Redo', () => onRedo && onRedo(), 'btn-redo');
@@ -158,7 +154,7 @@ export function initUI(handlers) {
   };
 
   const plansBtn = mkBtn('Show plans', () => onTogglePlans && onTogglePlans(), 'toggle-plans');
-  plansBtn.title = 'Show or hide Plan Nodes (persisted with the project)';
+  plansBtn.title = 'Show or hide Plans (persisted with the project)';
   topEnd.appendChild(plansBtn);
 
   const toggleBtn = mkBtn('Document View', onToggleCodeView, 'toggle-code-view');
@@ -167,17 +163,6 @@ export function initUI(handlers) {
       ? 'Toggle Document View (⌘+E)'
       : 'Toggle Document View (Ctrl+E)';
   topEnd.appendChild(toggleBtn);
-
-  const keysBtn = mkBtn('Keys', () => onShowShortcuts && onShowShortcuts(), 'btn-shortcuts');
-  keysBtn.title =
-    mod === '⌘'
-      ? 'Keyboard shortcuts (⌘+/)'
-      : 'Keyboard shortcuts (Ctrl+/)';
-  topEnd.appendChild(keysBtn);
-
-  const settingsBtn = mkBtn('Settings', () => onShowSettings && onShowSettings(), 'btn-settings');
-  settingsBtn.title = 'Project and app settings';
-  topEnd.appendChild(settingsBtn);
 
   topBar.appendChild(topStart);
   topBar.appendChild(topEnd);
@@ -200,6 +185,12 @@ export function initUI(handlers) {
   sidebar.className = 'sidebar';
 
   const tools = [
+    {
+      icon: '⚙',
+      title: 'Settings — New, Open, Save, and shortcuts',
+      action: onShowSettings,
+      id: 'btn-settings'
+    },
     { icon: '+', title: 'New Node (center of view)', action: onNewNodeAtCenter },
     {
       icon: 'P',
@@ -223,9 +214,10 @@ export function initUI(handlers) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'sidebar-btn';
+    if (tool.id) btn.id = tool.id;
     btn.textContent = tool.icon;
     btn.title = tool.title;
-    if (tool.action) btn.addEventListener('click', tool.action);
+    if (tool.action) btn.addEventListener('click', () => tool.action && tool.action());
     else btn.disabled = true;
     sidebar.appendChild(btn);
   }

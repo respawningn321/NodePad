@@ -557,12 +557,44 @@ async function init() {
         });
         if (settingsPanel) settingsPanel.sync();
       }
+    },
+    onAction(id) {
+      if (id === 'show-shortcuts') {
+        if (settingsPanel) settingsPanel.close();
+        shortcutsPanel.open();
+        return;
+      }
+      if (settingsPanel) settingsPanel.close();
+      if (id === 'new-project') {
+        handleNewProject();
+        return;
+      }
+      if (id === 'open-project') {
+        handleLoadProject();
+        return;
+      }
+      if (id === 'save-project') {
+        handleSaveProject();
+      }
     }
   });
   document.body.appendChild(settingsPanel.el);
 
   /** Shared with keyboard chords (Ctrl/Cmd+S / +O). */
   let setFileNameChrome = (name) => {};
+
+  function handleNewProject() {
+    if (getState().nodes.length > 0) {
+      const ok = confirm('Create a new empty project? This clears the autosaved session.');
+      if (!ok) return;
+    }
+    newProject();
+    clearFileBinding();
+    setViewport({ x: 0, y: 0, zoom: 1 });
+    showCodeView(false);
+    setFileNameChrome('untitled');
+    renderAll();
+  }
 
   async function handleLoadProject() {
     try {
@@ -646,18 +678,7 @@ async function init() {
       shortcutsPanel.close();
       if (settingsPanel) settingsPanel.toggle();
     },
-    onNewProject() {
-      if (getState().nodes.length > 0) {
-        const ok = confirm('Create a new empty project? This clears the autosaved session.');
-        if (!ok) return;
-      }
-      newProject();
-      clearFileBinding();
-      setViewport({ x: 0, y: 0, zoom: 1 });
-      showCodeView(false);
-      ui.setFileName('untitled');
-      renderAll();
-    },
+    onNewProject: handleNewProject,
     onLoadProject: handleLoadProject,
     onSaveProject: handleSaveProject,
     onUndo() {

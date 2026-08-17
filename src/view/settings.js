@@ -1,7 +1,9 @@
 /**
- * Settings panel — thin bindings over real project / app flags.
+ * Settings panel — project file actions, live flags, and shortcuts.
  * Not a command palette. No dead controls.
  */
+
+import { shortcutModKey } from './shortcuts.js';
 
 /**
  * @param {{ contextLayerVisible?: boolean, newProjectShowPlans?: boolean }} [state]
@@ -25,10 +27,25 @@ export function getSettingsCatalog(state = {}) {
 }
 
 /**
+ * File and discoverability actions packed into Settings (keeps the top bar thin).
+ * @param {string} [mod] 'Ctrl' or '⌘'
+ * @returns {{ id: string, label: string, hint: string }[]}
+ */
+export function getSettingsActions(mod = 'Ctrl') {
+  return [
+    { id: 'new-project', label: 'New', hint: 'Empty project' },
+    { id: 'open-project', label: 'Open', hint: `${mod}+O` },
+    { id: 'save-project', label: 'Save', hint: `${mod}+S` },
+    { id: 'show-shortcuts', label: 'Keyboard shortcuts', hint: `${mod}+/` }
+  ];
+}
+
+/**
  * Build a dismissible settings panel. Caller appends / opens.
  * @param {{
  *   getState?: () => { contextLayerVisible?: boolean, newProjectShowPlans?: boolean },
- *   onChange?: (id: string, checked: boolean) => void
+ *   onChange?: (id: string, checked: boolean) => void,
+ *   onAction?: (id: string) => void
  * }} [handlers]
  */
 export function createSettingsPanel(handlers = {}) {
@@ -47,7 +64,10 @@ export function createSettingsPanel(handlers = {}) {
 
   const hint = document.createElement('div');
   hint.className = 'nc-settings-hint';
-  hint.textContent = 'Changes apply to this project or to new projects.';
+  hint.textContent = 'Project file, Plans, and keyboard shortcuts.';
+
+  const actionList = document.createElement('div');
+  actionList.className = 'nc-settings-actions';
 
   const list = document.createElement('div');
   list.className = 'nc-settings-list';
@@ -93,6 +113,25 @@ export function createSettingsPanel(handlers = {}) {
     }
   }
 
+  for (const action of getSettingsActions(shortcutModKey())) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ui-btn nc-settings-action';
+    btn.setAttribute('data-setting-action', action.id);
+    const label = document.createElement('span');
+    label.textContent = action.label;
+    const chord = document.createElement('span');
+    chord.className = 'nc-settings-action-hint';
+    chord.textContent = action.hint;
+    btn.appendChild(label);
+    btn.appendChild(chord);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof handlers.onAction === 'function') handlers.onAction(action.id);
+    });
+    actionList.appendChild(btn);
+  }
+
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'ui-btn nc-settings-close';
@@ -100,6 +139,7 @@ export function createSettingsPanel(handlers = {}) {
 
   panel.appendChild(title);
   panel.appendChild(hint);
+  panel.appendChild(actionList);
   panel.appendChild(list);
   panel.appendChild(closeBtn);
   overlay.appendChild(panel);
