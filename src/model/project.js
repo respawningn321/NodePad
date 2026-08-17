@@ -21,7 +21,11 @@ const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 
 export { GRID, snapToGrid };
 
-/** Current on-disk project format version (v0.1 multi-Head model) */
+/**
+ * On-disk project format version. Remains 2 from late v0.1 (multi-Head).
+ * v0.2 added contextLayerVisible, node.layer, and edge.layer/role with
+ * load defaults — no version bump (see RELEASE.md).
+ */
 export const PROJECT_VERSION = 2;
 
 /** Top-level keys owned by the schema (others pass through for forward-compat) */
@@ -65,7 +69,7 @@ const NODE_KNOWN_KEYS = new Set([
   'layer'
 ]);
 
-/** Create an empty v0.1 project (multi-Head, activeHeadId, no auto-Head) */
+/** Create an empty version-2 project (multi-Head, Plans hidden, no auto-Head) */
 export function createProject() {
   return {
     version: PROJECT_VERSION,
