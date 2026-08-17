@@ -211,6 +211,17 @@ export function messageForCopyDocument(ok, opts = {}) {
 }
 
 /**
+ * Frame selection / Active path / visible nodes.
+ * @param {boolean} ok
+ * @param {{ empty?: boolean }} [opts]
+ * @returns {string}
+ */
+export function messageForFrame(ok, opts = {}) {
+  if (!ok || opts.empty) return 'Nothing to frame';
+  return 'Framed';
+}
+
+/**
  * Feedback for Duplicate (keyboard or context menu).
  * @param {object|object[]|null|undefined} copies
  */

@@ -125,13 +125,27 @@ export function getViewport() {
   return { ...viewport };
 }
 
-export function setViewport(vp) {
+/**
+ * Replace the camera. Load/new leave notify off so restore does not mark dirty.
+ * Framing passes `{ notify: true }` so the project viewport persists.
+ * @param {{ x?: number, y?: number, zoom?: number }} vp
+ * @param {{ notify?: boolean }} [opts]
+ */
+export function setViewport(vp, opts = {}) {
   viewport = {
     x: vp?.x ?? 0,
     y: vp?.y ?? 0,
     zoom: Math.max(0.25, Math.min(2.5, vp?.zoom ?? 1))
   };
   applyViewport();
+  if (opts.notify) notifyViewport();
+}
+
+/** Canvas element size in screen pixels (the view the camera frames into). */
+export function getCanvasSize() {
+  if (!canvasEl) return { width: 0, height: 0 };
+  const rect = canvasEl.getBoundingClientRect();
+  return { width: rect.width, height: rect.height };
 }
 
 export function clientToCanvas(clientX, clientY) {

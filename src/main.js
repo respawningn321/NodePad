@@ -110,13 +110,21 @@ import {
   messageForLink,
   messageForPackage,
   messageForExportDocument,
-  messageForCopyDocument
+  messageForCopyDocument,
+  messageForFrame
 } from './view/toast.js';
 import { createShortcutsPanel } from './view/shortcuts.js';
 import { createSettingsPanel } from './view/settings.js';
 import { createEmptyStateCard } from './view/emptyState.js';
 import { readAppSettings, writeAppSettings } from './model/appSettings.js';
-import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
+import {
+  initCanvas,
+  clientToCanvas,
+  setViewport,
+  getViewport,
+  getCanvasSize
+} from './view/canvas.js';
+import { computeFrame } from './view/viewportFrame.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
 import { initCodeView, showCodeView, updateCodeView } from './view/codeView.js';
@@ -708,6 +716,20 @@ async function init() {
     onTogglePlans() {
       toggleContextLayerVisible();
       renderAll();
+    },
+    onFrameView() {
+      const size = getCanvasSize();
+      const result = computeFrame({
+        project: getState(),
+        selectedIds: getSelectedIds(),
+        viewWidth: size.width,
+        viewHeight: size.height
+      });
+      if (!result.ok) {
+        showToast(messageForFrame(false, { empty: true }));
+        return;
+      }
+      setViewport(result.viewport, { notify: true });
     },
     onSetActiveHead(nodeId) {
       if (!nodeId) return;

@@ -3,6 +3,7 @@
  */
 
 import { residualHeadControls } from '../model/documentStructure.js';
+import { getFrameAction } from './viewportFrame.js';
 
 /**
  * Initialize the UI chrome. Returns helpers for name updates etc.
@@ -41,6 +42,7 @@ export function initUI(handlers) {
     onCreateHeadAt,
     onNewPlanAtCenter,
     onTogglePlans,
+    onFrameView,
     onCodeSpacing,
     onIndentSize,
     onPlainIndentHelp,
@@ -152,6 +154,15 @@ export function initUI(handlers) {
     warn: 'var(--yellow)',
     error: 'var(--red)'
   };
+
+  const frameAction = getFrameAction();
+  const frameBtn = mkBtn(
+    frameAction.label,
+    () => onFrameView && onFrameView(),
+    frameAction.id
+  );
+  frameBtn.title = frameAction.hint;
+  topEnd.appendChild(frameBtn);
 
   const plansBtn = mkBtn('Show plans', () => onTogglePlans && onTogglePlans(), 'toggle-plans');
   plansBtn.title = 'Show or hide Plans (persisted with the project)';
