@@ -4,6 +4,7 @@
 
 import { getReachableNodes } from '../model/assembler.js';
 import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { getDescendantIds } from '../model/hierarchy.js';
 import { isDocumentPathEdge, edgeVisualKind } from '../model/layers.js';
 import {
   getBottomHandle,
@@ -319,8 +320,11 @@ function clearHoverState(resetId = true) {
  * @param {number} [threshold]
  * @returns {string|null} edge id
  */
-export function findEdgeNearPoints(project, points, threshold = 20) {
+export function findEdgeNearPoints(project, points, threshold = 20, opts = {}) {
   if (!project?.edges?.length || !points?.length) return null;
+  const exclude = opts.excludeNodeIds instanceof Set
+    ? opts.excludeNodeIds
+    : new Set(opts.excludeNodeIds || []);
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
   let bestId = null;
   let bestDist = threshold;
@@ -330,6 +334,7 @@ export function findEdgeNearPoints(project, points, threshold = 20) {
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
     if (!isDocumentPathEdge(edge)) continue;
+    if (exclude.has(edge.source) || exclude.has(edge.target)) continue;
     if (
       isHiddenOnCanvas(project, edge.source) ||
       isHiddenOnCanvas(project, edge.target)
@@ -403,7 +408,12 @@ export function insertHitSamplesForNode(node, cursor = null) {
  */
 export function findEdgeNearNode(project, node, cursor = null, threshold = 36) {
   const samples = insertHitSamplesForNode(node, cursor);
-  return findEdgeNearPoints(project, samples, threshold);
+  const exclude = new Set();
+  if (node?.id) {
+    exclude.add(node.id);
+    for (const id of getDescendantIds(project, node.id)) exclude.add(id);
+  }
+  return findEdgeNearPoints(project, samples, threshold, { excludeNodeIds: exclude });
 }
 
 /** Visual highlight while dragging a node over an insertable edge */

@@ -16,6 +16,7 @@ import {
   removeFromContainer,
   reparentOnto,
   attachChild,
+  getDescendantIds,
   wouldCreateHierarchyCycle
 } from './hierarchy.js';
 import {
@@ -84,6 +85,10 @@ export function resolveInsertHover(project, nodeId, edgeId) {
   if (!edge) return null;
   if (!isDocumentPathEdge(edge)) return null;
   if (edge.source === nodeId || edge.target === nodeId) return null;
+  // A container sitting on its children's path must not Insert onto those
+  // edges — that splices it onto Active path and steals the children's I/O.
+  const inside = new Set(getDescendantIds(project, nodeId));
+  if (inside.has(edge.source) || inside.has(edge.target)) return null;
   return edgeId;
 }
 
