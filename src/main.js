@@ -112,6 +112,7 @@ import {
   messageForCopyDocument
 } from './view/toast.js';
 import { createShortcutsPanel } from './view/shortcuts.js';
+import { createEmptyStateCard } from './view/emptyState.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
@@ -159,6 +160,8 @@ function scheduleEdgesRender() {
 
 /** Top-bar chrome (disk status + history) — set after initUI. */
 let saveChrome = null;
+/** First-run card — set after canvas host exists. */
+let emptyStateCard = null;
 
 function refreshDiskStatus() {
   if (!saveChrome) return;
@@ -201,6 +204,7 @@ function renderAll() {
   renderEdges(project, reachable);
   flushCodeViewUpdate(project, reachable);
   refreshTopChrome();
+  if (emptyStateCard) emptyStateCard.sync(project.nodes.length);
 }
 
 function reportChainResult(result) {
@@ -323,6 +327,30 @@ async function init() {
 
   canvasContainer.appendChild(gridEl);
   canvasContainer.appendChild(wrapperEl);
+
+  function canvasCenter() {
+    const rect = canvasContainer.getBoundingClientRect();
+    return clientToCanvas(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2
+    );
+  }
+
+  emptyStateCard = createEmptyStateCard({
+    onCreateHead() {
+      const center = canvasCenter();
+      doCreateHead(snapToGrid(center.x - 160), snapToGrid(center.y - 80), '', true);
+      showToast('New Head created');
+      renderAll();
+    },
+    onOpenDocumentView() {
+      setCodeViewOpen(true);
+      showCodeView(true);
+      updateCodeView(getState());
+    }
+  });
+  emptyStateCard.sync(getState().nodes.length);
+  canvasContainer.appendChild(emptyStateCard.el);
 
   main.appendChild(canvasContainer);
   layoutRoot.appendChild(main);
@@ -610,20 +638,12 @@ async function init() {
       refreshTopChrome();
     },
     onNewNodeAtCenter() {
-      const rect = canvasContainer.getBoundingClientRect();
-      const center = clientToCanvas(
-        rect.left + rect.width / 2,
-        rect.top + rect.height / 2
-      );
+      const center = canvasCenter();
       addNode(snapToGrid(center.x - 160), snapToGrid(center.y - 80));
       renderAll();
     },
     onNewPlanAtCenter() {
-      const rect = canvasContainer.getBoundingClientRect();
-      const center = clientToCanvas(
-        rect.left + rect.width / 2,
-        rect.top + rect.height / 2
-      );
+      const center = canvasCenter();
       addPlan(snapToGrid(center.x - 160), snapToGrid(center.y - 80));
       showToast('New Plan created');
       renderAll();

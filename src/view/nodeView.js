@@ -290,20 +290,6 @@ export function renderAllNodes(
 
   if (!reachable) reachable = getReachableNodes(project);
 
-  let hint = wrapperEl.parentElement?.querySelector('.canvas-empty-hint');
-  if (project.nodes.length === 0) {
-    if (!hint && wrapperEl.parentElement) {
-      hint = document.createElement('div');
-      hint.className = 'canvas-empty-hint';
-      hint.innerHTML =
-        '<h2>NodePad</h2><p>Double-click or right-click to create a node<br><span style="font-size:13px">Drag empty = pan · Shift+drag = marquee · Ctrl+click = multi-select · Drag handle + Shift-release empty = create &amp; connect · Double-click a node to edit</span></p>';
-      wrapperEl.parentElement.appendChild(hint);
-    }
-    if (hint) hint.style.display = '';
-  } else if (hint) {
-    hint.style.display = 'none';
-  }
-
   // Precompute collapse + Context-layer hide set once per render
   const hiddenIds = new Set();
   for (const node of project.nodes) {

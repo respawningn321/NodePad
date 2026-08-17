@@ -4,6 +4,8 @@
  * Shift+left-drag marquee is handled by pointer.js (suppresses pan).
  */
 
+import { isEmptyStateTarget } from './emptyState.js';
+
 let viewport = { x: 0, y: 0, zoom: 1 };
 let isPanning = false;
 let panStart = { x: 0, y: 0 };
@@ -29,6 +31,7 @@ export function initCanvas(canvasElement, wrapperElement, gridElement, viewportC
 }
 
 function isInteractiveTarget(target) {
+  if (isEmptyStateTarget(target)) return true;
   return !!target?.closest?.(
     '[data-node-id], .handle, .edge, .edge-hit, .edge-disconnect, .node, .context-menu, .node-settings-menu, .code-view-panel, .top-bar, .sidebar, .marquee-select'
   );

@@ -52,6 +52,7 @@ import {
 } from '../model/structuralDrop.js';
 import { getBottomHandle, getTopHandle, getAttachHandle } from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
+import { isEmptyStateTarget } from '../view/emptyState.js';
 import {
   createTempLine,
   removeTempLine,
@@ -118,6 +119,7 @@ let connectAttachSide = 'left';
 let appShell = null;
 
 function isOnNodeChrome(target) {
+  if (isEmptyStateTarget(target)) return true;
   return !!target?.closest?.(
     '[data-node-id], .handle, .edge, .edge-hit, .edge-disconnect, .node, .context-menu, .node-settings-menu, .node-resize-handle'
   );
@@ -933,6 +935,7 @@ function onDblClick(e) {
   }
 
   // Double-click empty canvas → new node
+  if (isEmptyStateTarget(e.target)) return;
   if (e.target.closest('.code-view-panel, .top-bar, .sidebar, .context-menu')) {
     return;
   }
@@ -990,6 +993,7 @@ function onContextClick(e) {
     return;
   }
 
+  if (isEmptyStateTarget(e.target)) return;
   if (!e.target.closest('.code-view-panel, .top-bar, .sidebar, .context-menu')) {
     e.preventDefault();
     const canvasPos = clientToCanvas(e.clientX, e.clientY);
