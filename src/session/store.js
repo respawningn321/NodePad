@@ -13,6 +13,7 @@ import {
   loadAutosave,
   clearAutosave
 } from '../model/project.js';
+import { applyNewProjectAppSettings } from '../model/appSettings.js';
 import { syncIdCounterFromProject } from '../model/node.js';
 import { syncEdgeIdCounterFromProject } from '../model/edge.js';
 import {
@@ -22,7 +23,11 @@ import {
 
 const MAX_UNDO = 50;
 
-let project = createProject();
+function freshProject() {
+  return applyNewProjectAppSettings(createProject());
+}
+
+let project = freshProject();
 /** Ordered selection (selection order matters for chain-connect). */
 let selectedIds = [];
 /** Node currently in content-edit mode (double-click). Null = select-only. */
@@ -321,7 +326,7 @@ export function saveName(name) {
 /** Reset to empty project */
 export function newProject() {
   pushUndo();
-  project = createProject();
+  project = freshProject();
   selectedIds = [];
   editingNodeId = null;
   editingField = null;

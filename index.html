@@ -954,6 +954,88 @@
       width: 100%;
     }
 
+    /* ── Settings panel (0.1.4) ── */
+    .nc-settings-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .nc-settings-overlay[hidden] {
+      display: none;
+    }
+
+    .nc-settings-panel {
+      background: var(--bg-storm);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px 14px;
+      min-width: min(360px, 92vw);
+      max-width: 420px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .nc-settings-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--fg);
+      margin-bottom: 6px;
+    }
+
+    .nc-settings-hint {
+      font-size: 11px;
+      color: var(--comment);
+      margin-bottom: 12px;
+      line-height: 1.35;
+    }
+
+    .nc-settings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .nc-settings-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .nc-settings-check {
+      margin-top: 3px;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    .nc-settings-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .nc-settings-label {
+      font-size: 13px;
+      color: var(--fg);
+    }
+
+    .nc-settings-row-hint {
+      font-size: 11px;
+      color: var(--comment);
+      line-height: 1.35;
+    }
+
+    .nc-settings-close {
+      width: 100%;
+    }
+
     /* ── Context Menu ── */
     .context-menu {
       display: none;
@@ -1486,6 +1568,6 @@
 </head>
 <body>
   <!-- Cache-bust when shipping chrome string changes (ES modules stick hard) -->
-  <script type="module" src="src/main.js?v=0.1.4-empty-state"></script>
+  <script type="module" src="src/main.js?v=0.1.4-settings"></script>
 </body>
 </html>

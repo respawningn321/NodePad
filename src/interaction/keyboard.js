@@ -32,7 +32,9 @@ import {
  *   onLoadProject?: () => void|Promise<void>,
  *   onShowShortcuts?: () => void,
  *   onCloseShortcuts?: () => void,
- *   isShortcutsOpen?: () => boolean
+ *   isShortcutsOpen?: () => boolean,
+ *   onCloseSettings?: () => void,
+ *   isSettingsOpen?: () => boolean
  * }} [options]
  */
 export function initKeyboard(options = {}) {
@@ -52,10 +54,16 @@ export function initKeyboard(options = {}) {
   const onShowShortcuts = options.onShowShortcuts || null;
   const onCloseShortcuts = options.onCloseShortcuts || null;
   const isShortcutsOpen = options.isShortcutsOpen || (() => false);
+  const onCloseSettings = options.onCloseSettings || null;
+  const isSettingsOpen = options.isSettingsOpen || (() => false);
 
   document.addEventListener('keydown', (e) => {
-    // Escape: close shortcuts panel, menus, or leave edit
+    // Escape: close overlays, menus, or leave edit
     if (e.key === 'Escape') {
+      if (isSettingsOpen()) {
+        if (onCloseSettings) onCloseSettings();
+        return;
+      }
       if (isShortcutsOpen()) {
         if (onCloseShortcuts) onCloseShortcuts();
         return;
@@ -80,8 +88,8 @@ export function initKeyboard(options = {}) {
       return;
     }
 
-    // While shortcuts panel is open, ignore other action chords (except Escape above)
-    if (isShortcutsOpen()) return;
+    // While an overlay is open, ignore other action chords (except Escape above)
+    if (isShortcutsOpen() || isSettingsOpen()) return;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();

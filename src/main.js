@@ -76,6 +76,7 @@ import {
   toggleCodeView,
   toggleShowTitles,
   toggleContextLayerVisible,
+  setContextLayerVisible,
   updateNodeField,
   setCodeViewOpen,
   setCodeSpacing,
@@ -112,7 +113,9 @@ import {
   messageForCopyDocument
 } from './view/toast.js';
 import { createShortcutsPanel } from './view/shortcuts.js';
+import { createSettingsPanel } from './view/settings.js';
 import { createEmptyStateCard } from './view/emptyState.js';
+import { readAppSettings, writeAppSettings } from './model/appSettings.js';
 import { initCanvas, clientToCanvas, setViewport, getViewport } from './view/canvas.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
@@ -162,6 +165,8 @@ function scheduleEdgesRender() {
 let saveChrome = null;
 /** First-run card — set after canvas host exists. */
 let emptyStateCard = null;
+/** Settings panel — set after chrome exists. */
+let settingsPanel = null;
 
 function refreshDiskStatus() {
   if (!saveChrome) return;
@@ -179,6 +184,7 @@ function refreshTopChrome() {
   if (saveChrome && saveChrome.setPlansVisible) {
     saveChrome.setPlansVisible(getState().contextLayerVisible === true);
   }
+  if (settingsPanel && settingsPanel.sync) settingsPanel.sync();
 }
 
 // ── Render ─────────────────────────────────────────────
@@ -530,6 +536,31 @@ async function init() {
   const shortcutsPanel = createShortcutsPanel();
   document.body.appendChild(shortcutsPanel.el);
 
+  settingsPanel = createSettingsPanel({
+    getState() {
+      const prefs = readAppSettings();
+      return {
+        contextLayerVisible: getState().contextLayerVisible === true,
+        newProjectShowPlans: prefs.newProjectShowPlans === true
+      };
+    },
+    onChange(id, checked) {
+      if (id === 'show-plans') {
+        setContextLayerVisible(checked);
+        renderAll();
+        return;
+      }
+      if (id === 'new-project-show-plans') {
+        writeAppSettings({
+          ...readAppSettings(),
+          newProjectShowPlans: checked
+        });
+        if (settingsPanel) settingsPanel.sync();
+      }
+    }
+  });
+  document.body.appendChild(settingsPanel.el);
+
   /** Shared with keyboard chords (Ctrl/Cmd+S / +O). */
   let setFileNameChrome = (name) => {};
 
@@ -608,7 +639,12 @@ async function init() {
       updateCodeView(getState());
     },
     onShowShortcuts() {
+      if (settingsPanel) settingsPanel.close();
       shortcutsPanel.toggle();
+    },
+    onShowSettings() {
+      shortcutsPanel.close();
+      if (settingsPanel) settingsPanel.toggle();
     },
     onNewProject() {
       if (getState().nodes.length > 0) {
@@ -969,9 +1005,14 @@ async function init() {
     },
     onSaveProject: handleSaveProject,
     onLoadProject: handleLoadProject,
-    onShowShortcuts: () => shortcutsPanel.toggle(),
+    onShowShortcuts: () => {
+      if (settingsPanel) settingsPanel.close();
+      shortcutsPanel.toggle();
+    },
     onCloseShortcuts: () => shortcutsPanel.close(),
-    isShortcutsOpen: () => shortcutsPanel.isOpen()
+    isShortcutsOpen: () => shortcutsPanel.isOpen(),
+    onCloseSettings: () => settingsPanel && settingsPanel.close(),
+    isSettingsOpen: () => !!(settingsPanel && settingsPanel.isOpen())
   });
 
   // Persist before leaving the page

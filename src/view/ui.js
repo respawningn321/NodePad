@@ -26,6 +26,7 @@ export function initUI(handlers) {
     shell = null,
     onToggleCodeView,
     onShowShortcuts,
+    onShowSettings,
     onNewProject,
     onLoadProject,
     onSaveProject,
@@ -173,6 +174,10 @@ export function initUI(handlers) {
       ? 'Keyboard shortcuts (⌘+/)'
       : 'Keyboard shortcuts (Ctrl+/)';
   topEnd.appendChild(keysBtn);
+
+  const settingsBtn = mkBtn('Settings', () => onShowSettings && onShowSettings(), 'btn-settings');
+  settingsBtn.title = 'Project and app settings';
+  topEnd.appendChild(settingsBtn);
 
   topBar.appendChild(topStart);
   topBar.appendChild(topEnd);
