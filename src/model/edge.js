@@ -2,7 +2,7 @@
  * Edge helpers + validation
  */
 
-import { isHeadNode } from './node.js';
+import { isHeadNode, isFileContainer, enclosingFileId } from './node.js';
 import {
   LAYER_DOCUMENT,
   LAYER_CONTEXT,
@@ -123,6 +123,16 @@ export function getConnectError(project, sourceId, targetId) {
   // Head nodes cannot be connection targets (no top handle)
   if (isHeadNode(project, targetNode)) {
     return 'Heads cannot receive connections — connect downward from a Head';
+  }
+
+  if (isFileContainer(sourceNode) || isFileContainer(targetNode)) {
+    return 'File containers have no document path in or out';
+  }
+
+  const srcFile = enclosingFileId(project, sourceId);
+  const tgtFile = enclosingFileId(project, targetId);
+  if (srcFile !== tgtFile && (srcFile || tgtFile)) {
+    return 'Document path cannot leave a File';
   }
 
   if (wouldCreateCycle(project, sourceId, targetId)) {

@@ -7,7 +7,12 @@
  * for menus, gestures (move/resize), and wrap actions.
  */
 
-import { moveNode, setNodeHeight, isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import {
+  moveNode,
+  setNodeHeight,
+  isHeadNode,
+  isHiddenOnCanvas
+} from '../model/node.js';
 import { isContextLayerNode } from '../model/layers.js';
 import { snapToGrid } from '../model/project.js';
 import {
@@ -18,6 +23,7 @@ import {
 import {
   setContainerFlag,
   wrapNodesInContainer,
+  promoteHeadToFile,
   ensureHierarchyFields,
   getDescendantIds,
   isHiddenByCollapse,
@@ -126,7 +132,10 @@ export function doSetAsContainer(nodeId, isContainer = true) {
   ensureHierarchyFields(node);
   if (!!node.isContainer === !!isContainer) return true;
   pushUndo();
-  setContainerFlag(project, nodeId, isContainer);
+  if (!setContainerFlag(project, nodeId, isContainer)) {
+    popUndo();
+    return false;
+  }
   scheduleAutosave();
   return true;
 }
@@ -242,22 +251,57 @@ export function doToggleApplyIndentation(nodeId) {
   return true;
 }
 
+/** @type {string|null} */
+let lastHierarchyError = null;
+
+export function getLastHierarchyError() {
+  return lastHierarchyError;
+}
+
+function documentAndHeads(project, ids) {
+  const documentIds = [];
+  const heads = [];
+  const seen = new Set();
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    const n = project.nodes.find(x => x.id === id);
+    if (!n || isContextLayerNode(n)) continue;
+    seen.add(id);
+    documentIds.push(id);
+    if (isHeadNode(project, n)) heads.push(id);
+  }
+  return { documentIds, heads };
+}
+
 /**
- * Multi-select → Group: wrap selection in a normal container.
- * Accepts selection of ≥ 1 node.
- * @returns {object|null} new container node
+ * Multi-select → Group: wrap non-Head document nodes in a Group container.
+ * One Head in the selection → To File (promote). Two or more Heads → refuse.
+ * @returns {object|null} Group container or promoted File
  */
 export function doGroupSelection(ids) {
+  lastHierarchyError = null;
   const project = getProject();
   const list = resolveSelectionIds(ids);
-  if (list.length === 0) return null;
+  const { documentIds, heads } = documentAndHeads(project, list);
+  if (documentIds.length === 0) {
+    lastHierarchyError = 'empty';
+    return null;
+  }
+  if (heads.length >= 2) {
+    lastHierarchyError = 'multi-head';
+    return null;
+  }
+  if (heads.length === 1) {
+    return doSelectionToFile(list);
+  }
   pushUndo();
-  const container = wrapNodesInContainer(project, list, {
+  const container = wrapNodesInContainer(project, documentIds, {
     asHead: false,
     title: 'Group'
   });
   if (!container) {
     popUndo();
+    lastHierarchyError = 'empty';
     return null;
   }
   applySelectionAfterCommand([container.id]);
@@ -266,25 +310,39 @@ export function doGroupSelection(ids) {
 }
 
 /**
- * Multi-select → To File: wrap selection in a new Head container, activate it.
- * @returns {object|null} new Head-container node
+ * Multi-select → To File: promote the selected Head, or mint a sealed File.
+ * Two or more Heads → refuse.
+ * @returns {object|null} File container
  */
 export function doSelectionToFile(ids) {
+  lastHierarchyError = null;
   const project = getProject();
   const list = resolveSelectionIds(ids);
-  if (list.length === 0) return null;
-  pushUndo();
-  const container = wrapNodesInContainer(project, list, {
-    asHead: true,
-    title: ''
-  });
-  if (!container) {
-    popUndo();
+  const { documentIds, heads } = documentAndHeads(project, list);
+  if (documentIds.length === 0) {
+    lastHierarchyError = 'empty';
     return null;
   }
-  applySelectionAfterCommand([container.id]);
+  if (heads.length >= 2) {
+    lastHierarchyError = 'multi-head';
+    return null;
+  }
+  pushUndo();
+  const file =
+    heads.length === 1
+      ? promoteHeadToFile(project, heads[0], documentIds)
+      : wrapNodesInContainer(project, documentIds, {
+          asHead: true,
+          title: ''
+        });
+  if (!file) {
+    popUndo();
+    lastHierarchyError = 'empty';
+    return null;
+  }
+  applySelectionAfterCommand([file.id]);
   scheduleAutosave();
-  return container;
+  return file;
 }
 
 /** Whether a node should be interactive/visible on the canvas. */

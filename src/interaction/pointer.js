@@ -37,7 +37,7 @@ import {
   getJsonIsArray,
   getYamlIsSequence
 } from '../session/documentCommands.js';
-import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { isHeadNode, isFileContainer, isHiddenOnCanvas } from '../model/node.js';
 import { isContextLayerNode } from '../model/layers.js';
 import { getDescendantIds } from '../model/hierarchy.js';
 import {
@@ -902,6 +902,9 @@ function startConnection(handleEl, downEvent = null) {
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return;
   if (isHeadNode(project, node) && handleType === 'top') return;
+  if (isFileContainer(node) && (handleType === 'top' || handleType === 'bottom')) {
+    return;
+  }
   if (handleType === 'attach' && !isContextLayerNode(node)) return;
 
   isConnecting = true;
@@ -976,6 +979,7 @@ function onContextClick(e) {
           const n = project.nodes.find(node => node.id === id);
           return n && !isContextLayerNode(n);
         }),
+        headCount: ids.filter(id => isHeadNode(project, id)).length,
         isContainer: !!(ctxNode && ctxNode.isContainer),
         isChild: !!(ctxNode && ctxNode.parentId),
         applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,

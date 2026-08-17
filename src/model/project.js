@@ -8,7 +8,7 @@
 
 import { syncIdCounterFromProject } from './node.js';
 import { syncEdgeIdCounterFromProject } from './edge.js';
-import { normalizeProjectHierarchy } from './hierarchy.js';
+import { normalizeProjectHierarchy, sealFilePath } from './hierarchy.js';
 import { GRID, snapToGrid } from './containerGeometry.js';
 import {
   normalizeNodeLayer,
@@ -242,6 +242,11 @@ export function finalizeProject(project) {
 
   // Hierarchy: dual-link consistency + defaults for v0 files
   normalizeProjectHierarchy(project);
+
+  // File containers are sealed (drop leftover Head↔child / crossing path edges)
+  for (const n of project.nodes) {
+    if (n.isHead && n.isContainer) sealFilePath(project, n.id);
+  }
 
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);

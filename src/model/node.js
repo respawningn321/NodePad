@@ -53,6 +53,28 @@ export function isHeadNode(project, nodeOrId) {
   return !!(node.isHead || project.activeHeadId === node.id);
 }
 
+/** A Head that is also a Container — sealed document path (File container). */
+export function isFileContainer(node) {
+  return !!(node && node.isHead && node.isContainer);
+}
+
+/**
+ * Nearest File container on the parent chain (includes the node itself).
+ * @returns {string|null}
+ */
+export function enclosingFileId(project, nodeId) {
+  if (!project || !nodeId) return null;
+  let cur = project.nodes.find(n => n.id === nodeId);
+  const guard = new Set();
+  while (cur) {
+    if (isFileContainer(cur)) return cur.id;
+    if (!cur.parentId || guard.has(cur.id)) break;
+    guard.add(cur.id);
+    cur = project.nodes.find(n => n.id === cur.parentId);
+  }
+  return null;
+}
+
 /**
  * Create a Head node (pure config root). Does not auto-activate unless
  * `makeActive` is true (or there is no active Head yet).

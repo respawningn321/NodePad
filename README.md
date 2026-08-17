@@ -129,7 +129,7 @@ Only nodes **reachable** from the Active Head on the document path appear in Doc
 - Right-click a node → **Set as container**, or drag nodes onto a container
 - Containers group children and can drive indentation in assembly
 - Collapse/expand on the container; toggle **Apply indentation** when you want a pure visual group
-- Multi-select → **Group** or **To File** (wraps selection in a container or new Head)
+- Multi-select → **Group** (regular container) or **To File** (promote a Head to a sealed File, or mint one)
 
 ### 5. Document View
 

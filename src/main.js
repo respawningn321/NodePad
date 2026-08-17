@@ -66,6 +66,7 @@ import {
   doToggleApplyIndentation,
   doGroupSelection,
   doSelectionToFile,
+  getLastHierarchyError,
   doRemoveFromContainer,
   doResetNodeSize
 } from './session/hierarchyCommands.js';
@@ -428,6 +429,7 @@ async function init() {
             const n = project.nodes.find(node => node.id === id);
             return n && !isContextLayerNode(n);
           }),
+          headCount: ids.filter(id => isHeadNode(project, id)).length,
           isContainer: !!(ctxNode && ctxNode.isContainer),
           isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
@@ -959,14 +961,33 @@ async function init() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
       const empty = !ids || ids.length === 0;
       const container = doGroupSelection(ids);
-      showToast(messageForGroup(!!container, { empty }));
+      const err = getLastHierarchyError();
+      if (container && container.isHead) {
+        showToast(messageForSelectionToFile(true, { promoted: true }));
+      } else {
+        showToast(
+          messageForGroup(!!container, {
+            empty,
+            multiHead: err === 'multi-head'
+          })
+        );
+      }
       if (container) renderAll();
     },
     onSelectionToFile() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
       const empty = !ids || ids.length === 0;
+      const project = getState();
+      const promoted = (ids || []).some(id => isHeadNode(project, id));
       const head = doSelectionToFile(ids);
-      showToast(messageForSelectionToFile(!!head, { empty }));
+      const err = getLastHierarchyError();
+      showToast(
+        messageForSelectionToFile(!!head, {
+          empty,
+          multiHead: err === 'multi-head',
+          promoted
+        })
+      );
       if (head) renderAll();
     },
     onRemoveFromContainer() {

@@ -11,12 +11,16 @@
  * @see CONTEXT.md — Container, Nest, Unparent, Head
  */
 
-import { nextId } from './node.js';
+import { nextId, isFileContainer, isHeadNode, enclosingFileId } from './node.js';
 import {
   disconnectFromFamily,
   connectChildToChainTail
 } from './edge.js';
-import { isDocumentPathEdge, LAYER_DOCUMENT } from './layers.js';
+import {
+  isDocumentPathEdge,
+  isContextLayerNode,
+  LAYER_DOCUMENT
+} from './layers.js';
 import {
   CONTAINER_PAD,
   CONTAINER_CONTENT_MIN_H,
@@ -28,8 +32,11 @@ import {
   ensureChildInWell,
   fitContainerToChildren,
   fitContainerAndAncestors,
-  snapToGrid
+  snapToGrid,
+  translateSubtree
 } from './containerGeometry.js';
+
+export { isFileContainer, enclosingFileId };
 
 /** Ensure hierarchy fields exist on a node (in-place). */
 export function ensureHierarchyFields(node) {
@@ -149,6 +156,9 @@ export function setContainerFlag(project, nodeId, isContainer = true) {
     return true;
   }
 
+  // A File stays a File — emptying or Unset must not demote it.
+  if (isFileContainer(node)) return false;
+
   // Unset: lift children to grandparent
   const childIds = node.children.slice();
   const grandparentId = node.parentId || null;
@@ -197,9 +207,18 @@ export function attachChild(project, parentId, childId, opts = {}) {
   const child = getNode(project, childId);
   if (!parent || !child) return false;
   if (parentId === childId) return false;
+  // Group / regular containers cannot hold a Head or File.
+  if (isHeadNode(project, child) && !isFileContainer(parent)) return false;
+  // A File cannot hold another File / Head.
+  if (isHeadNode(project, child) && isFileContainer(parent)) return false;
+  if (isContextLayerNode(child)) return false;
 
   ensureHierarchyFields(parent);
   ensureHierarchyFields(child);
+
+  const parentIsFile = !!(parent.isHead || isFileContainer(parent));
+  const doRewire = parentIsFile ? false : rewireEdges;
+  const doChain = parentIsFile ? false : connectChain;
 
   // Already attached
   if (child.parentId === parentId && parent.children.includes(childId)) {
@@ -214,8 +233,9 @@ export function attachChild(project, parentId, childId, opts = {}) {
   child.parentId = parentId;
   if (!parent.children.includes(childId)) parent.children.push(childId);
 
-  if (rewireEdges) rewireExternalEdgesToParent(project, parentId, [childId]);
-  if (connectChain) connectChildToChainTail(project, parentId, childId);
+  if (doRewire) rewireExternalEdgesToParent(project, parentId, [childId]);
+  if (doChain) connectChildToChainTail(project, parentId, childId);
+  if (parent.isHead) parent.isContainer = true;
   if (fit) {
     ensureChildInWell(project, parentId, childId);
     fitContainerToChildren(project, parentId);
@@ -393,38 +413,27 @@ function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descenda
 }
 
 /**
- * Wrap selected nodes in a new container.
- *
- * Group (not a Head) only nests: existing document path edges stay on the
- * selected nodes. To File (asHead) still takes external I/O onto the new Head
- * and can chain unconnected children.
- *
- * @param {{ asHead?: boolean, title?: string, rewireEdges?: boolean, connectChain?: boolean }} [opts]
- * @returns {object|null} the new container node
+ * Drop every document-path edge that touches a File or crosses its boundary.
+ * Sibling path among descendants is kept.
  */
-export function wrapNodesInContainer(project, ids, opts = {}) {
-  const asHead = !!opts.asHead;
-  const title = opts.title != null ? opts.title : asHead ? '' : 'Group';
-  const rewireExternal = asHead
-    ? opts.rewireEdges !== false
-    : opts.rewireEdges === true;
-  const connectChain = asHead
-    ? opts.connectChain !== false
-    : opts.connectChain === true;
+export function sealFilePath(project, fileId) {
+  const file = getNode(project, fileId);
+  if (!file || !file.isHead) return;
+  file.isContainer = true;
+  const descendants = new Set(getDescendantIds(project, fileId));
+  project.edges = (project.edges || []).filter(e => {
+    if (!isDocumentPathEdge(e)) return true;
+    if (e.source === fileId || e.target === fileId) return false;
+    const srcIn = descendants.has(e.source);
+    const tgtIn = descendants.has(e.target);
+    if (srcIn !== tgtIn) return false;
+    return true;
+  });
+}
 
-  const list = [];
-  const seen = new Set();
-  for (const id of ids || []) {
-    if (!id || seen.has(id)) continue;
-    const n = getNode(project, id);
-    if (!n) continue;
-    seen.add(id);
-    list.push(n);
-  }
-  if (list.length === 0) return null;
-
-  const selectedSet = new Set(list.map(n => n.id));
-  const topLevel = list.filter(n => {
+function topLevelNodes(project, nodes) {
+  const selectedSet = new Set(nodes.map(n => n.id));
+  return nodes.filter(n => {
     let cur = n;
     const guard = new Set();
     while (cur && cur.parentId) {
@@ -435,7 +444,132 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     }
     return true;
   });
+}
+
+function documentMembers(project, ids) {
+  const list = [];
+  const seen = new Set();
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    const n = getNode(project, id);
+    if (!n || isContextLayerNode(n)) continue;
+    seen.add(id);
+    list.push(n);
+  }
+  return list;
+}
+
+function rectsOverlap(a, b) {
+  const aw = a.width || DEFAULT_NODE_W;
+  const ah = a.height || DEFAULT_NODE_H;
+  const bw = b.width || DEFAULT_NODE_W;
+  const bh = b.height || DEFAULT_NODE_H;
+  return (
+    a.position.x < b.position.x + bw &&
+    a.position.x + aw > b.position.x &&
+    a.position.y < b.position.y + bh &&
+    a.position.y + ah > b.position.y
+  );
+}
+
+/** Shift a container (and children) so it does not overlap listed nodes. */
+export function placeContainerClearOf(project, containerId, avoidIds) {
+  const container = getNode(project, containerId);
+  if (!container) return;
+  const descendants = new Set(getDescendantIds(project, containerId));
+  const avoid = new Set((avoidIds || []).filter(id => id && id !== containerId));
+  if (avoid.size === 0) return;
+  const GAP = 40;
+  for (let i = 0; i < 16; i++) {
+    let hit = null;
+    for (const id of avoid) {
+      const n = getNode(project, id);
+      if (!n || descendants.has(n.id)) continue;
+      if (rectsOverlap(container, n)) {
+        hit = n;
+        break;
+      }
+    }
+    if (!hit) return;
+    const dx =
+      hit.position.x + (hit.width || DEFAULT_NODE_W) + GAP - container.position.x;
+    translateSubtree(project, containerId, Math.max(GAP, dx), 0);
+  }
+}
+
+/** Push free peers that overlap a grown File downward. */
+export function pushOverlappingPeers(project, fileId) {
+  const file = getNode(project, fileId);
+  if (!file) return;
+  const descendants = new Set(getDescendantIds(project, fileId));
+  const GAP = 24;
+  for (const n of project.nodes) {
+    if (n.id === fileId || descendants.has(n.id)) continue;
+    if (n.parentId) continue;
+    if (!rectsOverlap(file, n)) continue;
+    const dy = file.position.y + (file.height || DEFAULT_NODE_H) + GAP - n.position.y;
+    if (dy > 0) translateSubtree(project, n.id, 0, dy);
+  }
+}
+
+/**
+ * Existing Head becomes a File; regular members Nest into it.
+ * Drops Head↔child path; keeps sibling path wholly inside the File.
+ */
+export function promoteHeadToFile(project, headId, memberIds) {
+  const head = getNode(project, headId);
+  if (!head || !isHeadNode(project, head)) return null;
+  head.isContainer = true;
+  if (head.applyIndentation == null) head.applyIndentation = true;
+
+  const members = documentMembers(project, memberIds).filter(
+    n => n.id !== headId && !isHeadNode(project, n)
+  );
+  const topLevel = topLevelNodes(project, members);
+  for (const n of topLevel) {
+    attachChild(project, head.id, n.id, {
+      rewireEdges: false,
+      connectChain: false,
+      fit: false
+    });
+  }
+  sealFilePath(project, head.id);
+  for (const n of topLevel) {
+    ensureChildInWell(project, head.id, n.id);
+  }
+  fitContainerToChildren(project, head.id);
+  if (head.parentId) fitContainerAndAncestors(project, head.parentId);
+  pushOverlappingPeers(project, head.id);
+  return head;
+}
+
+/**
+ * Wrap selected nodes in a new container.
+ *
+ * Group (not a Head) only nests: existing document path edges stay on the
+ * selected nodes. To File (asHead) mints a sealed File — no path in or out.
+ *
+ * @param {{ asHead?: boolean, title?: string, rewireEdges?: boolean, connectChain?: boolean }} [opts]
+ * @returns {object|null} the new container node
+ */
+export function wrapNodesInContainer(project, ids, opts = {}) {
+  const asHead = !!opts.asHead;
+  const title = opts.title != null ? opts.title : asHead ? '' : 'Group';
+  const rewireExternal = asHead ? false : opts.rewireEdges === true;
+  const connectChain = asHead ? false : opts.connectChain === true;
+
+  const list = documentMembers(project, ids);
+  if (list.length === 0) return null;
+  if (list.some(n => isHeadNode(project, n))) return null;
+
+  const topLevel = topLevelNodes(project, list);
   if (topLevel.length === 0) return null;
+
+  const sourceFiles = new Set();
+  for (const n of topLevel) {
+    const fid = enclosingFileId(project, n.id);
+    if (fid) sourceFiles.add(fid);
+  }
 
   let minX = Infinity;
   let minY = Infinity;
@@ -496,7 +630,7 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     }
   }
 
-  if (sharedParent) {
+  if (sharedParent && !(asHead && isFileContainer(getNode(project, sharedParent)))) {
     attachChild(project, sharedParent, container.id, {
       rewireEdges: false,
       fit: false
@@ -520,7 +654,15 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
   }
 
   fitContainerToChildren(project, container.id);
-  if (sharedParent) fitContainerAndAncestors(project, sharedParent);
+  if (container.parentId) fitContainerAndAncestors(project, container.parentId);
+  if (asHead) {
+    sealFilePath(project, container.id);
+    placeContainerClearOf(project, container.id, [...sourceFiles]);
+    pushOverlappingPeers(project, container.id);
+  }
+  for (const fid of sourceFiles) {
+    if (fid !== container.id) fitContainerAndAncestors(project, fid);
+  }
 
   return container;
 }

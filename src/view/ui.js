@@ -5,14 +5,26 @@
 import { residualHeadControls } from '../model/documentStructure.js';
 import { getFrameAction } from './viewportFrame.js';
 
-/**
- * Initialize the UI chrome. Returns helpers for name updates etc.
- * When `handlers.shell` is provided, context-menu adapters and payload bind
- * to that session (no ambient window._*).
- *
- * @param {object} handlers
- * @param {ReturnType<typeof import('../appShell.js').createAppShell>} [handlers.shell]
- */
+/** Four-corner fit mark for the sidebar Frame tool (pairs with a later mini-map). */
+function makeFrameFitIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute(
+    'd',
+    'M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5'
+  );
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('stroke-linecap', 'square');
+  svg.appendChild(path);
+  return svg;
+}
+
 /** Shortcut modifier label for tooltips (⌘ on Apple, Ctrl elsewhere). */
 function historyModKey() {
   if (typeof navigator === 'undefined') return 'Ctrl';
@@ -22,6 +34,14 @@ function historyModKey() {
   return 'Ctrl';
 }
 
+/**
+ * Initialize the UI chrome. Returns helpers for name updates etc.
+ * When `handlers.shell` is provided, context-menu adapters and payload bind
+ * to that session (no ambient window._*).
+ *
+ * @param {object} handlers
+ * @param {ReturnType<typeof import('../appShell.js').createAppShell>} [handlers.shell]
+ */
 export function initUI(handlers) {
   const {
     shell = null,
@@ -155,15 +175,6 @@ export function initUI(handlers) {
     error: 'var(--red)'
   };
 
-  const frameAction = getFrameAction();
-  const frameBtn = mkBtn(
-    frameAction.label,
-    () => onFrameView && onFrameView(),
-    frameAction.id
-  );
-  frameBtn.title = frameAction.hint;
-  topEnd.appendChild(frameBtn);
-
   const plansBtn = mkBtn('Show plans', () => onTogglePlans && onTogglePlans(), 'toggle-plans');
   plansBtn.title = 'Show or hide Plans (persisted with the project)';
   topEnd.appendChild(plansBtn);
@@ -195,6 +206,7 @@ export function initUI(handlers) {
   const sidebar = document.createElement('aside');
   sidebar.className = 'sidebar';
 
+  const frameAction = getFrameAction();
   const tools = [
     {
       icon: '⚙',
@@ -218,7 +230,14 @@ export function initUI(handlers) {
       title: 'Connect — drag handles, or select nodes → right-click Connect',
       action: null
     },
-    { icon: '{}', title: 'Toggle Document View', action: onToggleCodeView }
+    { icon: '{}', title: 'Toggle Document View', action: onToggleCodeView },
+    {
+      iconEl: makeFrameFitIcon,
+      title: `${frameAction.label} — ${frameAction.hint}`,
+      action: onFrameView,
+      id: frameAction.id,
+      label: frameAction.label
+    }
   ];
 
   for (const tool of tools) {
@@ -226,7 +245,12 @@ export function initUI(handlers) {
     btn.type = 'button';
     btn.className = 'sidebar-btn';
     if (tool.id) btn.id = tool.id;
-    btn.textContent = tool.icon;
+    if (tool.iconEl) {
+      btn.appendChild(tool.iconEl());
+      if (tool.label) btn.setAttribute('aria-label', tool.label);
+    } else {
+      btn.textContent = tool.icon;
+    }
     btn.title = tool.title;
     if (tool.action) btn.addEventListener('click', () => tool.action && tool.action());
     else btn.disabled = true;
@@ -704,6 +728,12 @@ export function initUI(handlers) {
     const applyIndentation = options.applyIndentation !== false;
     const isPlan = !!options.isPlan;
     const hasPlan = !!options.hasPlan || isPlan;
+    const headCount =
+      typeof options.headCount === 'number'
+        ? options.headCount
+        : options.hasHead || options.isHead
+          ? 1
+          : 0;
 
     // "Set as active" only for an existing non-active Head (no promote-to-Head)
     const setActiveItem = ctxMenu.querySelector('#ctx-set-active');
@@ -727,7 +757,8 @@ export function initUI(handlers) {
       setContainerItem.title = 'Mark this node as a structural container';
     }
     if (unsetContainerItem) {
-      const show = count === 1 && isContainer && !isPlan;
+      const show =
+        count === 1 && isContainer && !isPlan && !options.isHead;
       unsetContainerItem.style.display = show ? 'block' : 'none';
       unsetContainerItem.title =
         'Remove container flag (children move to parent / root)';
@@ -799,19 +830,24 @@ export function initUI(handlers) {
 
     // Group / To File — document selection only (Plans stay off the document path)
     const groupItem = ctxMenu.querySelector('#ctx-group');
+    const documentCount = Math.max(0, count - (options.planCount || (hasPlan ? 1 : 0)));
     if (groupItem) {
-      groupItem.style.display = count >= 1 && !hasPlan ? 'block' : 'none';
+      const showGroup = documentCount >= 1 && headCount === 0;
+      groupItem.style.display = showGroup ? 'block' : 'none';
       groupItem.textContent =
-        count > 1 ? `Group (${count})` : 'Group';
-      groupItem.title = 'Wrap selection in a normal container';
+        documentCount > 1 ? `Group (${documentCount})` : 'Group';
+      groupItem.title = 'Wrap document nodes in a Group container (Plans ignored)';
     }
     const toFileItem = ctxMenu.querySelector('#ctx-to-file');
     if (toFileItem) {
-      toFileItem.style.display = count >= 1 && !hasPlan ? 'block' : 'none';
+      const showToFile = documentCount >= 1 && headCount <= 1;
+      toFileItem.style.display = showToFile ? 'block' : 'none';
       toFileItem.textContent =
-        count > 1 ? `To File (${count})` : 'To File';
+        documentCount > 1 ? `To File (${documentCount})` : 'To File';
       toFileItem.title =
-        'Wrap selection in a new Head container (new file) and activate it';
+        headCount === 1
+          ? 'Make this Head a File and nest the selection inside it'
+          : 'Wrap selection in a new File (Head container) and activate it';
     }
 
     const connectItem = ctxMenu.querySelector('#ctx-connect');

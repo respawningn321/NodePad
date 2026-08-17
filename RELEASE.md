@@ -37,14 +37,15 @@ These are **out of 0.2** unless a later grill reopens them. They are not forgott
 | Codebase → graph | post-0.2 | product |
 | Branches + multi-export | out of 0.2 | product |
 | CSV + table view | out of 0.2 | product |
-| Multi-Head / Folder node | out of 0.2 | product |
+| Multi-Head / Folder node | out of 0.2; type table locked; `.scratch/0.1.5-test-buffer/issues/04-folder-container.md` | product (parked) |
+| Plan containers on the Context layer + collapse-cleanliness | 0.3+ (`.scratch/0.3-plan-containers/`) | product (re-grill) |
 | Whole-Head, whole-project, or active-path package modes | out of 0.2 (re-grill to reopen) | product |
 | Plan↔Plan cluster expansion in package text | out of 0.2 | product |
 | Auto-stop launch server when the tab closes | 0.1.5 #01 (deferred) | human (design + launcher policy) |
 | Show titles preference (and assembly implications) | 0.1.5 #02 (deferred; design first) | human (grill / design) |
-| Group containers vs document path identity | 0.1.5 #03 (deferred; grilling) | human (grill) |
+| Group containers vs document path identity | 0.1.5 #03 (resolved) | — |
 | Document View visual polish, edit-in-viewer, line numbers, node density, deeper validation, package viewer, focused plan inspection, color-palette lift | 0.1.5+ candidate backlog | product / test-driven |
-| Nested child edge reconnects to container bottom | QA leftover (`needs-info`) | reporter (repro) then agent |
+| Nested child edge reconnects to container bottom | absorbed by 0.1.5 #03 (sealed File; no path to File bottom while nested) | — |
 | Published license file | not a 0.2 product gate | maintainer |
 
 The 0.1.5 polish buffer is **optional**. None of those items are required to call this 0.2.
@@ -91,8 +92,8 @@ Implementation: `src/model/project.js` (`PROJECT_VERSION = 2`) and `src/model/la
 
 | Gap | Owner |
 |-----|--------|
-| Nested-child edge / container reconnect still needs a written repro | reporter |
-| Optional 0.1.5 polish / design tickets remain deferred | human |
+| Optional 0.1.5: #01–#02 deferred; #03 resolved; #04 Folder parked | human / agent |
+| Plan containers + collapse cleanliness parked for 0.3 | product |
 | License file not published | maintainer |
 
 No §7 item is unmet. **0.2 is declared.**

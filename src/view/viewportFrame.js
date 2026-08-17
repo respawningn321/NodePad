@@ -143,7 +143,7 @@ export function computeFrame({
 }
 
 /**
- * Discoverable chrome for the Frame action.
+ * Discoverable chrome for the Frame action (sidebar icon for now).
  * @returns {{ id: string, label: string, hint: string }}
  */
 export function getFrameAction() {

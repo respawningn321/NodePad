@@ -58,6 +58,7 @@ export function messageForDelete(ok, count = 0, opts = {}) {
  * @returns {string}
  */
 export function messageForGroup(ok, opts = {}) {
+  if (opts.multiHead) return 'Cannot group more than one Head';
   if (ok) return 'Grouped into container';
   if (opts.empty) return 'Select at least one node to group';
   return 'Could not group selection';
@@ -69,7 +70,10 @@ export function messageForGroup(ok, opts = {}) {
  * @returns {string}
  */
 export function messageForSelectionToFile(ok, opts = {}) {
-  if (ok) return 'Wrapped as new File Head';
+  if (opts.multiHead) return 'Cannot wrap more than one Head in a File';
+  if (ok) {
+    return opts.promoted ? 'Head is now a File' : 'Wrapped as new File Head';
+  }
   if (opts.empty) return 'Select at least one node to wrap as a file';
   return 'Could not create file from selection';
 }

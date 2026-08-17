@@ -162,28 +162,29 @@ export function shouldShowAttachHandle(project, node, opts = {}) {
 }
 
 /**
- * Connection handles + optional resize grip.
- *
- * @param {HTMLElement} nodeEl
- * @param {object} node
- * @param {{ head: boolean, isCollapsed: boolean, isPlan?: boolean, showAttach?: boolean }} flags
- * @param {(nodeId: string, e: MouseEvent) => void} [onResizeStart]
+ * Whether a path handle should exist on this node.
+ * Files (Head + container) are sealed — no path in or out.
  */
+export function shouldEmitPathHandle(node, handleType, flags = {}) {
+  if (flags.isPlan) return false;
+  const isFile = !!(flags.head && flags.isContainer) || !!(node && node.isHead && node.isContainer);
+  if (isFile) return false;
+  if (flags.head && handleType === 'top') return false;
+  return handleType === 'top' || handleType === 'bottom';
+}
+
 export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
   const { head, isCollapsed, isPlan, showAttach } = flags;
 
-  // Plans are not on the document path — no top/bottom path handles (ticket 03 attach).
-  if (!isPlan) {
-    // Heads have bottom handle only (source). No top handle (cannot be targets).
-    if (!head) {
-      const topHandle = document.createElement('div');
-      topHandle.className = 'handle top-handle';
-      topHandle.dataset.nodeId = node.id;
-      topHandle.dataset.handleType = 'top';
-      topHandle.title = 'Connect here (target)';
-      nodeEl.appendChild(topHandle);
-    }
-
+  if (shouldEmitPathHandle(node, 'top', flags)) {
+    const topHandle = document.createElement('div');
+    topHandle.className = 'handle top-handle';
+    topHandle.dataset.nodeId = node.id;
+    topHandle.dataset.handleType = 'top';
+    topHandle.title = 'Connect here (target)';
+    nodeEl.appendChild(topHandle);
+  }
+  if (shouldEmitPathHandle(node, 'bottom', flags)) {
     const bottomHandle = document.createElement('div');
     bottomHandle.className = 'handle bottom-handle';
     bottomHandle.dataset.nodeId = node.id;

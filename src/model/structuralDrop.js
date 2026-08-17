@@ -9,7 +9,7 @@
  *   Insert into connection
  */
 
-import { isHeadNode } from './node.js';
+import { isHeadNode, isFileContainer } from './node.js';
 import { insertNodeOnEdge, connectChildToChainTail } from './edge.js';
 import { isDocumentPathEdge } from './layers.js';
 import {
@@ -17,7 +17,8 @@ import {
   reparentOnto,
   attachChild,
   getDescendantIds,
-  wouldCreateHierarchyCycle
+  wouldCreateHierarchyCycle,
+  sealFilePath
 } from './hierarchy.js';
 import {
   isOutsideParentBounds,
@@ -233,16 +234,40 @@ export function classifyStructuralDrop(project, outcome = {}) {
           ? [dragAnchorId]
           : [];
     if (nestIds.length > 0) {
-      return {
-        positionCommit,
-        action: {
-          type: 'nest',
-          childIds: nestIds,
-          parentId: nestTargetId
-        },
-        refitParentIds,
-        feedback
-      };
+      const target = project.nodes.find(n => n.id === nestTargetId);
+      const draggedFiles = nestIds.filter(id => {
+        const n = project.nodes.find(x => x.id === id);
+        return n && (isFileContainer(n) || isHeadNode(project, n));
+      });
+      if (draggedFiles.length > 0) {
+        // File onto File — not a Nest
+        if (target && (isFileContainer(target) || isHeadNode(project, target))) {
+          // fall through to plain commit
+        } else if (draggedFiles.length === 1 && target && !isHeadNode(project, target)) {
+          // Drag a File onto a free regular node → Nest the node into the File
+          return {
+            positionCommit,
+            action: {
+              type: 'nest',
+              childIds: [nestTargetId],
+              parentId: draggedFiles[0]
+            },
+            refitParentIds,
+            feedback
+          };
+        }
+      } else {
+        return {
+          positionCommit,
+          action: {
+            type: 'nest',
+            childIds: nestIds,
+            parentId: nestTargetId
+          },
+          refitParentIds,
+          feedback
+        };
+      }
     }
   }
 
@@ -423,10 +448,12 @@ function applyNest(project, childIds, parentId) {
     const child = project.nodes.find(n => n.id === childId);
     if (child?.parentId === parentId) {
       connectChildToChainTail(project, parentId, childId);
+      if (parent.isHead) sealFilePath(project, parentId);
       return { ok: true, code: 'nest', count: 1 };
     }
     const ok = reparentOnto(project, childId, parentId);
     if (!ok) return { ok: false, code: 'nest', reason: 'Could not reparent' };
+    if (parent.isHead) sealFilePath(project, parentId);
     return { ok: true, code: 'nest', count: 1 };
   }
 
@@ -454,6 +481,7 @@ function applyNest(project, childIds, parentId) {
     ensureChildInWell(project, parentId, childId);
   }
   fitContainerAndAncestors(project, parentId);
+  if (parent.isHead) sealFilePath(project, parentId);
 
   return { ok: true, code: 'nest', count };
 }
