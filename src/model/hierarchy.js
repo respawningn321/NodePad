@@ -394,12 +394,23 @@ function convertParentChildEdgeToSibling(existingEdges, parentId, edge, descenda
 
 /**
  * Wrap selected nodes in a new container.
- * @param {{ asHead?: boolean, title?: string }} [opts]
+ *
+ * Group (not a Head) only nests: existing document path edges stay on the
+ * selected nodes. To File (asHead) still takes external I/O onto the new Head
+ * and can chain unconnected children.
+ *
+ * @param {{ asHead?: boolean, title?: string, rewireEdges?: boolean, connectChain?: boolean }} [opts]
  * @returns {object|null} the new container node
  */
 export function wrapNodesInContainer(project, ids, opts = {}) {
   const asHead = !!opts.asHead;
   const title = opts.title != null ? opts.title : asHead ? '' : 'Group';
+  const rewireExternal = asHead
+    ? opts.rewireEdges !== false
+    : opts.rewireEdges === true;
+  const connectChain = asHead
+    ? opts.connectChain !== false
+    : opts.connectChain === true;
 
   const list = [];
   const seen = new Set();
@@ -495,15 +506,18 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
   for (const n of topLevel) {
     attachChild(project, container.id, n.id, {
       rewireEdges: false,
-      fit: false
+      fit: false,
+      connectChain
     });
   }
 
-  rewireExternalEdgesToParent(
-    project,
-    container.id,
-    topLevel.map(n => n.id)
-  );
+  if (rewireExternal) {
+    rewireExternalEdgesToParent(
+      project,
+      container.id,
+      topLevel.map(n => n.id)
+    );
+  }
 
   fitContainerToChildren(project, container.id);
   if (sharedParent) fitContainerAndAncestors(project, sharedParent);
