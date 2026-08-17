@@ -351,9 +351,8 @@ export function assemble(project, opts = {}) {
   const order = orderNodesForAssembly(project, reachable);
   if (order.length === 0) return '';
 
-  const head = project.activeHeadId
-    ? getNode(project, project.activeHeadId)
-    : null;
+  const headId = opts.headId || project.activeHeadId;
+  const head = headId ? getNode(project, headId) : null;
   const docType = normalizeDocumentType(head?.documentType);
   const headSettings = resolveHeadAssemblySettings(project, head);
 

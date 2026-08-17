@@ -49,6 +49,8 @@ export function initUI(handlers) {
     onConnectSpatial,
     onAttachSelection,
     onLinkSelection,
+    onCopyPackage,
+    onDownloadPackage,
     onDisconnectSelection,
     onSetAsContainer,
     onToggleApplyIndentation,
@@ -317,6 +319,16 @@ export function initUI(handlers) {
       label: 'Link Plans',
       action: () => onLinkSelection && onLinkSelection(),
       id: 'ctx-link'
+    },
+    {
+      label: 'Copy package',
+      action: () => onCopyPackage && onCopyPackage(),
+      id: 'ctx-copy-package'
+    },
+    {
+      label: 'Download package',
+      action: () => onDownloadPackage && onDownloadPackage(),
+      id: 'ctx-download-package'
     },
     {
       label: 'Disconnect external edges',
@@ -799,6 +811,8 @@ export function initUI(handlers) {
     const connectSpatialItem = ctxMenu.querySelector('#ctx-connect-spatial');
     const attachItem = ctxMenu.querySelector('#ctx-attach');
     const linkItem = ctxMenu.querySelector('#ctx-link');
+    const copyPackageItem = ctxMenu.querySelector('#ctx-copy-package');
+    const downloadPackageItem = ctxMenu.querySelector('#ctx-download-package');
     const disconnectItem = ctxMenu.querySelector('#ctx-disconnect');
 
     // Quick-connect: 2+ selected document nodes (for exactly 2: first → second)
@@ -836,6 +850,16 @@ export function initUI(handlers) {
       linkItem.style.display = plans >= 2 ? 'block' : 'none';
       linkItem.textContent = plans === 2 ? 'Link Plans' : `Link Plans (${plans})`;
       linkItem.title = 'Link selected Plans to each other (does not affect Document View)';
+    }
+    if (copyPackageItem) {
+      copyPackageItem.style.display = !isPlan ? 'block' : 'none';
+      copyPackageItem.title =
+        'Copy a plain-text package of this node (or container subtree) and attached Plans';
+    }
+    if (downloadPackageItem) {
+      downloadPackageItem.style.display = !isPlan ? 'block' : 'none';
+      downloadPackageItem.title =
+        'Download a plain-text package of this node (or container subtree) and attached Plans';
     }
     // Bulk selection actions: always available when the menu opens on a node
     // (selection is non-empty). Labels reflect multi-select size.

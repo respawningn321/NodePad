@@ -16,6 +16,7 @@ import {
   exportActiveDocument,
   copyActiveDocument
 } from './model/documentExport.js';
+import { copyPackage, downloadPackage } from './model/packageText.js';
 import { isHeadNode } from './model/node.js';
 import { isContextLayerNode } from './model/layers.js';
 import { getReachableNodes } from './model/assembler.js';
@@ -106,6 +107,7 @@ import {
   messageForConnect,
   messageForAttach,
   messageForLink,
+  messageForPackage,
   messageForExportDocument,
   messageForCopyDocument
 } from './view/toast.js';
@@ -771,6 +773,48 @@ async function init() {
         renderAll();
       } else {
         showToast(messageForLink(false, { reason: result.reason }));
+      }
+    },
+    async onCopyPackage() {
+      const nodeId =
+        appShell.contextNodeId || getSelectedIds()[getSelectedIds().length - 1];
+      try {
+        const result = await copyPackage(getState(), nodeId);
+        if (!result.ok) {
+          showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
+          return;
+        }
+        showToast(
+          messageForPackage(true, {
+            action: 'copy',
+            ambiguous: result.ambiguousOwner
+          })
+        );
+      } catch (err) {
+        showToast(messageForPackage(false, { reason: 'copy-failed' }));
+        console.warn('copy package failed', err);
+      }
+    },
+    async onDownloadPackage() {
+      const nodeId =
+        appShell.contextNodeId || getSelectedIds()[getSelectedIds().length - 1];
+      try {
+        const result = await downloadPackage(getState(), nodeId);
+        if (!result.ok) {
+          showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
+          return;
+        }
+        showToast(
+          messageForPackage(true, {
+            action: 'download',
+            fileName: result.fileName,
+            ambiguous: result.ambiguousOwner
+          })
+        );
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        showToast(messageForPackage(false));
+        console.warn('download package failed', err);
       }
     },
     onDisconnectSelection() {

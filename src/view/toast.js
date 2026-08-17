@@ -160,6 +160,38 @@ export function messageForExportDocument(ok, opts = {}) {
 }
 
 /**
+ * Copy / download a selection-scoped package (not the whole Document View).
+ * @param {boolean} ok
+ * @param {{
+ *   empty?: boolean,
+ *   action?: 'copy'|'download',
+ *   fileName?: string,
+ *   reason?: string,
+ *   ambiguous?: boolean
+ * }} [opts]
+ * @returns {string}
+ */
+export function messageForPackage(ok, opts = {}) {
+  if (opts.empty || opts.reason === 'no-selection') {
+    return 'Select a node or container to package';
+  }
+  if (!ok) {
+    if (opts.reason === 'copy-failed' || opts.reason === 'copy-unavailable') {
+      return 'Could not copy package';
+    }
+    return opts.reason || 'Could not package selection';
+  }
+  const base =
+    opts.action === 'download'
+      ? opts.fileName
+        ? `Downloaded ${opts.fileName}`
+        : 'Package downloaded'
+      : 'Package copied';
+  if (opts.ambiguous) return `${base}. Used the Active Head as the goal`;
+  return base;
+}
+
+/**
  * Copy assembled Document View as plain text.
  * @param {boolean} ok
  * @param {{ reason?: string }} [opts]
