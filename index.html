@@ -1346,7 +1346,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      padding: 4px 10px 4px 56px;
+      padding: 4px 10px 4px 8px;
       gap: 6px 8px;
       user-select: none;
       z-index: 20;
@@ -1457,7 +1457,7 @@
     /* Compact chrome on smaller windows */
     @media (max-width: 900px) {
       .top-bar {
-        padding-left: 52px;
+        padding-left: 8px;
         gap: 4px 6px;
       }
       .ui-btn {
@@ -1589,6 +1589,6 @@
 </head>
 <body>
   <!-- Cache-bust when shipping chrome string changes (ES modules stick hard) -->
-  <script type="module" src="src/main.js?v=0.1.4-settings-pack"></script>
+  <script type="module" src="src/main.js?v=0.1.4-topbar-flush"></script>
 </body>
 </html>
