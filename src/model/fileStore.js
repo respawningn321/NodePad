@@ -19,6 +19,7 @@ import {
 const IDB_NAME = 'nodecode_fs_v1';
 const IDB_STORE = 'handles';
 const IDB_KEY_DIR = 'projectsDir';
+const IDB_KEY_RECENTS = 'recentHandles';
 
 /** @type {FileSystemDirectoryHandle | null} */
 let projectsDirHandle = null;
@@ -170,6 +171,37 @@ export function projectOpenInputAccept() {
   return PROJECT_OPEN_EXTENSIONS.join(',') + ',application/json';
 }
 
+/**
+ * Choose the disk write path for Save / Save As.
+ * Permission loss is handled by the writer, not this policy helper.
+ *
+ * @param {{
+ *   saveAs?: boolean,
+ *   hasBoundFile?: boolean,
+ *   boundBaseName?: string|null,
+ *   nextBase?: string,
+ *   canUseProjectsDir?: boolean,
+ *   canUseSavePicker?: boolean
+ * }} [opts]
+ * @returns {'overwrite'|'projects-dir'|'save-picker'|'download'}
+ */
+export function chooseSavePath({
+  saveAs = false,
+  hasBoundFile = false,
+  boundBaseName = null,
+  nextBase = '',
+  canUseProjectsDir = false,
+  canUseSavePicker = false
+} = {}) {
+  if (saveAs) {
+    return canUseSavePicker ? 'save-picker' : 'download';
+  }
+  if (hasBoundFile && boundBaseName === nextBase) return 'overwrite';
+  if (canUseProjectsDir) return 'projects-dir';
+  if (canUseSavePicker) return 'save-picker';
+  return 'download';
+}
+
 // ── Init / projects directory ───────────────────────────────
 
 /** Load remembered projects directory (call once at app start) */
@@ -249,39 +281,72 @@ function downloadFallback(project) {
   return { method: 'download', fileName };
 }
 
+async function writeViaSavePicker(text, nextFileName) {
+  const opts = {
+    suggestedName: nextFileName,
+    types: projectSaveFileTypes()
+  };
+  if (projectsDirHandle) opts.startIn = projectsDirHandle;
+  else opts.startIn = 'documents';
+
+  const handle = await window.showSaveFilePicker(opts);
+  await writeToFileHandle(handle, text);
+  currentFileHandle = handle;
+  currentFileName = handle.name || nextFileName;
+  boundBaseName = sanitizeFileBase(stripProjectFileExtension(currentFileName));
+  return { method: 'save-picker', fileName: currentFileName };
+}
+
 /**
  * Save project to disk.
  *
  * Rules:
  * - Same bound name → overwrite existing file (no second copy)
  * - Renamed project → write a new file under the new name
+ * - Save As → always pick a new file (never overwrite / never silent folder write)
  * - No folder yet → ask once for projects directory, then save there
+ *
+ * @param {object} project
+ * @param {{ saveAs?: boolean }} [opts]
  */
-export async function saveProjectToDisk(project) {
+export async function saveProjectToDisk(project, { saveAs = false } = {}) {
   const text = serializeProject(project);
   const nextBase = sanitizeFileBase(project.name);
   const nextFileName = projectFileNameFor(project);
+  const canUseProjectsDir = typeof window.showDirectoryPicker === 'function';
+  const canUseSavePicker = typeof window.showSaveFilePicker === 'function';
 
-  // ── 1. Overwrite existing bound file when name unchanged ──
-  if (
-    currentFileHandle &&
-    boundBaseName === nextBase &&
-    (await ensurePermission(currentFileHandle, 'readwrite'))
-  ) {
-    await writeToFileHandle(currentFileHandle, text);
-    currentFileName = currentFileHandle.name || currentFileName || nextFileName;
-    return { method: 'overwrite', fileName: currentFileName };
+  let path = chooseSavePath({
+    saveAs,
+    hasBoundFile: !!currentFileHandle,
+    boundBaseName,
+    nextBase,
+    canUseProjectsDir,
+    canUseSavePicker
+  });
+
+  if (path === 'overwrite') {
+    if (await ensurePermission(currentFileHandle, 'readwrite')) {
+      await writeToFileHandle(currentFileHandle, text);
+      currentFileName = currentFileHandle.name || currentFileName || nextFileName;
+      return { method: 'overwrite', fileName: currentFileName };
+    }
+    path = chooseSavePath({
+      saveAs: false,
+      hasBoundFile: false,
+      boundBaseName: null,
+      nextBase,
+      canUseProjectsDir,
+      canUseSavePicker
+    });
   }
 
-  // ── 2. Prefer projects directory (create or overwrite by name) ──
-  if (typeof window.showDirectoryPicker === 'function') {
+  if (path === 'projects-dir') {
     const dir = await ensureProjectsDir({ promptIfMissing: true });
     if (dir) {
-      // Same name may already exist in the folder — getFileHandle overwrites that file
       const fileHandle = await dir.getFileHandle(nextFileName, { create: true });
       await writeToFileHandle(fileHandle, text);
-      const wasRename =
-        boundBaseName != null && boundBaseName !== nextBase;
+      const wasRename = boundBaseName != null && boundBaseName !== nextBase;
       currentFileHandle = fileHandle;
       currentFileName = nextFileName;
       boundBaseName = nextBase;
@@ -291,33 +356,24 @@ export async function saveProjectToDisk(project) {
         renamed: wasRename
       };
     }
+    path = canUseSavePicker ? 'save-picker' : 'download';
   }
 
-  // ── 3. showSaveFilePicker (still can remember handle for next overwrite) ──
-  if (typeof window.showSaveFilePicker === 'function') {
+  if (path === 'save-picker') {
     try {
-      const opts = {
-        suggestedName: nextFileName,
-        types: projectSaveFileTypes()
-      };
-      if (projectsDirHandle) opts.startIn = projectsDirHandle;
-      else opts.startIn = 'documents';
-
-      const handle = await window.showSaveFilePicker(opts);
-      await writeToFileHandle(handle, text);
-      currentFileHandle = handle;
-      currentFileName = handle.name || nextFileName;
-      boundBaseName = sanitizeFileBase(stripProjectFileExtension(currentFileName));
-      // Keep project.name in sync with file if user picked a different name
-      return { method: 'save-picker', fileName: currentFileName };
+      return await writeViaSavePicker(text, nextFileName);
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
       console.warn('save picker failed, falling back to download', err);
     }
   }
 
-  // ── 4. Last resort: browser download ──
   return downloadFallback(project);
+}
+
+/** Save As — pick a new bound `.nodepad` file. */
+export async function saveProjectAsToDisk(project) {
+  return saveProjectToDisk(project, { saveAs: true });
 }
 
 /**
@@ -404,6 +460,58 @@ export async function loadProjectFromDisk() {
     });
     input.click();
   });
+}
+
+/** Persist the current bound handle so Recents can reopen it without a picker. */
+export async function persistBoundFileAsRecent() {
+  if (!currentFileHandle || !currentFileName) return;
+  const map = (await idbGet(IDB_KEY_RECENTS)) || {};
+  map[currentFileName] = currentFileHandle;
+  await idbSet(IDB_KEY_RECENTS, map);
+}
+
+/**
+ * Reopen a recent project by stored handle, else the remembered projects folder.
+ * @param {string} path file name stored on the recent entry
+ */
+export async function loadRecentProject(path) {
+  const key = String(path || '').trim();
+  if (!key) {
+    const err = new Error('Recent file is not available');
+    err.code = 'recent-unavailable';
+    throw err;
+  }
+
+  let handle = null;
+  const map = (await idbGet(IDB_KEY_RECENTS)) || {};
+  if (map[key] && (await ensurePermission(map[key], 'readwrite'))) {
+    handle = map[key];
+  }
+  if (!handle && projectsDirHandle && (await ensurePermission(projectsDirHandle, 'readwrite'))) {
+    try {
+      handle = await projectsDirHandle.getFileHandle(key);
+    } catch {
+      handle = null;
+    }
+  }
+  if (!handle) {
+    const err = new Error('Recent file is not available');
+    err.code = 'recent-unavailable';
+    throw err;
+  }
+
+  const file = await handle.getFile();
+  const text = await file.text();
+  const project = loadProject(text);
+  currentFileHandle = handle;
+  currentFileName = handle.name || file.name || key;
+  boundBaseName = sanitizeFileBase(
+    stripProjectFileExtension(currentFileName || 'untitled')
+  );
+  if (!project.name || project.name === 'untitled') {
+    project.name = boundBaseName;
+  }
+  return project;
 }
 
 /**

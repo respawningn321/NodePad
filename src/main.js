@@ -8,7 +8,10 @@ import { snapToGrid } from './model/project.js';
 import {
   initFileStore,
   saveProjectToDisk,
+  saveProjectAsToDisk,
   loadProjectFromDisk,
+  loadRecentProject,
+  persistBoundFileAsRecent,
   clearFileBinding,
   getBoundFileName
 } from './model/fileStore.js';
@@ -36,9 +39,11 @@ import {
   startEditing,
   stopEditing,
   markDirty,
+  getDiskStatus,
   getDiskStatusLabel,
   markDiskSaved,
   markDiskSaveFailed,
+  shouldConfirmNewProject,
   undo,
   redo,
   getHistoryAvailability
@@ -117,7 +122,12 @@ import {
 import { createShortcutsPanel } from './view/shortcuts.js';
 import { createSettingsPanel } from './view/settings.js';
 import { createEmptyStateCard } from './view/emptyState.js';
-import { readAppSettings, writeAppSettings } from './model/appSettings.js';
+import {
+  readAppSettings,
+  writeAppSettings,
+  rememberRecentProject
+} from './model/appSettings.js';
+import { shouldPromptUnload } from './session/diskStatus.js';
 import {
   initCanvas,
   clientToCanvas,
@@ -551,7 +561,8 @@ async function init() {
       const prefs = readAppSettings();
       return {
         contextLayerVisible: getState().contextLayerVisible === true,
-        newProjectShowPlans: prefs.newProjectShowPlans === true
+        newProjectShowPlans: prefs.newProjectShowPlans === true,
+        recentProjects: prefs.recentProjects
       };
     },
     onChange(id, checked) {
@@ -585,7 +596,15 @@ async function init() {
       }
       if (id === 'save-project') {
         handleSaveProject();
+        return;
       }
+      if (id === 'save-project-as') {
+        handleSaveProjectAs();
+      }
+    },
+    onOpenRecent(entry) {
+      if (settingsPanel) settingsPanel.close();
+      handleOpenRecent(entry);
     }
   });
   document.body.appendChild(settingsPanel.el);
@@ -593,8 +612,20 @@ async function init() {
   /** Shared with keyboard chords (Ctrl/Cmd+S / +O). */
   let setFileNameChrome = (name) => {};
 
+  async function rememberProjectFile(fileName) {
+    if (!fileName) return;
+    writeAppSettings(
+      rememberRecentProject(readAppSettings(), {
+        name: getState().name,
+        path: fileName
+      })
+    );
+    await persistBoundFileAsRecent();
+    if (settingsPanel) settingsPanel.sync();
+  }
+
   function handleNewProject() {
-    if (getState().nodes.length > 0) {
+    if (shouldConfirmNewProject(getState())) {
       const ok = confirm('Create a new empty project? This clears the autosaved session.');
       if (!ok) return;
     }
@@ -614,6 +645,7 @@ async function init() {
       showCodeView(!!project.codeViewOpen);
       setCodeViewOpen(!!project.codeViewOpen);
       setFileNameChrome(project.name);
+      await rememberProjectFile(getBoundFileName() || project.name);
       renderAll();
     } catch (err) {
       if (err && err.message === 'No file selected') return;
@@ -622,16 +654,54 @@ async function init() {
     }
   }
 
+  async function handleOpenRecent(entry) {
+    try {
+      const project = await loadRecentProject(entry && entry.path);
+      loadIntoState(project, { fileName: getBoundFileName() || entry.path });
+      setViewport(project.viewport);
+      showCodeView(!!project.codeViewOpen);
+      setCodeViewOpen(!!project.codeViewOpen);
+      setFileNameChrome(project.name);
+      await rememberProjectFile(getBoundFileName() || entry.path);
+      renderAll();
+    } catch (err) {
+      if (err && err.code === 'recent-unavailable') {
+        alert('Could not reopen that file. Use Open to pick it again.');
+        return;
+      }
+      alert('Could not load project: ' + (err.message || err));
+    }
+  }
+
+  async function finishDiskSave(result) {
+    flushAutosave();
+    markDiskSaved(result.fileName);
+    await rememberProjectFile(result.fileName);
+    refreshTopChrome();
+  }
+
   async function handleSaveProject() {
     const project = getState();
     const vp = getViewport();
     project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
     try {
       const result = await saveProjectToDisk(project);
-      flushAutosave();
-      // Download fallback still counts as a successful disk Save for trust chrome.
-      markDiskSaved(result.fileName);
+      await finishDiskSave(result);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      markDiskSaveFailed();
       refreshTopChrome();
+      alert('Could not save project: ' + (err.message || err));
+    }
+  }
+
+  async function handleSaveProjectAs() {
+    const project = getState();
+    const vp = getViewport();
+    project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
+    try {
+      const result = await saveProjectAsToDisk(project);
+      await finishDiskSave(result);
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       markDiskSaveFailed();
@@ -1080,11 +1150,15 @@ async function init() {
   });
 
   // Persist before leaving the page
-  window.addEventListener('beforeunload', () => {
+  window.addEventListener('beforeunload', (e) => {
     const project = getState();
     const vp = getViewport();
     project.viewport = { x: vp.x, y: vp.y, zoom: vp.zoom };
     flushAutosave();
+    if (shouldPromptUnload(getDiskStatus())) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
   });
 
   saveChrome = ui;

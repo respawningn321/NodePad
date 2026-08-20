@@ -122,3 +122,11 @@ export function describeDiskStatus(status) {
     tone: 'ok'
   };
 }
+
+/**
+ * Close / navigate should prompt when the live project is dirty vs last disk Save.
+ * @param {DiskStatus|null|undefined} status
+ */
+export function shouldPromptUnload(status) {
+  return !!(status && status.dirty);
+}

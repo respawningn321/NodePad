@@ -4,6 +4,7 @@
  */
 
 import { shortcutModKey } from './shortcuts.js';
+import { normalizeRecentProjects } from '../model/appSettings.js';
 
 /**
  * @param {{ contextLayerVisible?: boolean, newProjectShowPlans?: boolean }} [state]
@@ -36,16 +37,35 @@ export function getSettingsActions(mod = 'Ctrl') {
     { id: 'new-project', label: 'New', hint: 'Empty project' },
     { id: 'open-project', label: 'Open', hint: `${mod}+O` },
     { id: 'save-project', label: 'Save', hint: `${mod}+S` },
+    { id: 'save-project-as', label: 'Save As', hint: 'New file' },
     { id: 'show-shortcuts', label: 'Keyboard shortcuts', hint: `${mod}+/` }
   ];
 }
 
 /**
+ * Recent-project rows for Settings (app-level, not the project graph).
+ * @param {unknown} recents
+ * @returns {{ path: string, label: string, hint: string }[]}
+ */
+export function getRecentProjectRows(recents) {
+  return normalizeRecentProjects(recents).map((r) => ({
+    path: r.path,
+    label: r.name || r.path,
+    hint: r.name && r.name !== r.path ? r.path : ''
+  }));
+}
+
+/**
  * Build a dismissible settings panel. Caller appends / opens.
  * @param {{
- *   getState?: () => { contextLayerVisible?: boolean, newProjectShowPlans?: boolean },
+ *   getState?: () => {
+ *     contextLayerVisible?: boolean,
+ *     newProjectShowPlans?: boolean,
+ *     recentProjects?: { name?: string, path?: string }[]
+ *   },
  *   onChange?: (id: string, checked: boolean) => void,
- *   onAction?: (id: string) => void
+ *   onAction?: (id: string) => void,
+ *   onOpenRecent?: (entry: { name: string, path: string }) => void
  * }} [handlers]
  */
 export function createSettingsPanel(handlers = {}) {
@@ -64,13 +84,16 @@ export function createSettingsPanel(handlers = {}) {
 
   const hint = document.createElement('div');
   hint.className = 'nc-settings-hint';
-  hint.textContent = 'Project file, Plans, and keyboard shortcuts.';
+  hint.textContent = 'Project file, recent projects, Plans, and keyboard shortcuts.';
 
   const actionList = document.createElement('div');
   actionList.className = 'nc-settings-actions';
 
   const list = document.createElement('div');
   list.className = 'nc-settings-list';
+
+  const recentsWrap = document.createElement('div');
+  recentsWrap.className = 'nc-settings-recents';
 
   /** @type {Map<string, HTMLInputElement>} */
   const checks = new Map();
@@ -141,19 +164,59 @@ export function createSettingsPanel(handlers = {}) {
   panel.appendChild(hint);
   panel.appendChild(actionList);
   panel.appendChild(list);
+  panel.appendChild(recentsWrap);
   panel.appendChild(closeBtn);
   overlay.appendChild(panel);
+
+  function renderRecents() {
+    recentsWrap.textContent = '';
+    const heading = document.createElement('div');
+    heading.className = 'nc-settings-recents-title';
+    heading.textContent = 'Recent projects';
+    recentsWrap.appendChild(heading);
+    const rows = getRecentProjectRows(currentState().recentProjects);
+    if (rows.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'nc-settings-recent-empty';
+      empty.textContent = 'No recent projects yet';
+      recentsWrap.appendChild(empty);
+      return;
+    }
+    for (const row of rows) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ui-btn nc-settings-recent';
+      btn.setAttribute('data-recent-path', row.path);
+      const label = document.createElement('span');
+      label.textContent = row.label;
+      btn.appendChild(label);
+      if (row.hint) {
+        const rowHint = document.createElement('span');
+        rowHint.className = 'nc-settings-action-hint';
+        rowHint.textContent = row.hint;
+        btn.appendChild(rowHint);
+      }
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof handlers.onOpenRecent === 'function') {
+          handlers.onOpenRecent({ name: row.label, path: row.path });
+        }
+      });
+      recentsWrap.appendChild(btn);
+    }
+  }
 
   function sync() {
     const state = currentState();
     if (checks.size === 0) {
       renderRows();
-      return;
+    } else {
+      for (const row of getSettingsCatalog(state)) {
+        const input = checks.get(row.id);
+        if (input) input.checked = row.checked;
+      }
     }
-    for (const row of getSettingsCatalog(state)) {
-      const input = checks.get(row.id);
-      if (input) input.checked = row.checked;
-    }
+    renderRecents();
   }
 
   function open() {
@@ -186,6 +249,7 @@ export function createSettingsPanel(handlers = {}) {
   panel.addEventListener('click', (e) => e.stopPropagation());
 
   renderRows();
+  renderRecents();
 
   return { el: overlay, open, close, toggle, isOpen, sync };
 }

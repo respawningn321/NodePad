@@ -323,6 +323,14 @@ export function saveName(name) {
   scheduleAutosave();
 }
 
+/**
+ * New still confirms when it would wipe a restored/live session that has nodes.
+ * @param {object} [project]
+ */
+export function shouldConfirmNewProject(project = getState()) {
+  return !!(project && Array.isArray(project.nodes) && project.nodes.length > 0);
+}
+
 /** Reset to empty project */
 export function newProject() {
   pushUndo();
