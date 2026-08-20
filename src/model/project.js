@@ -2,8 +2,9 @@
  * Project — create / load / save project + local autosave
  *
  * Ticket 4.3: save/load compatible with all v0.1 fields; v0 projects migrate
- * cleanly (headId → activeHeadId + isHead, documentType defaults to plain,
- * version → 2). Autosave uses the same loadProject path.
+ * cleanly (headId → activeHeadId + isHead, documentType defaults to plain).
+ * 0.2.1: on-disk version is 3; v2 files load with safe defaults. Autosave
+ * uses the same loadProject path.
  */
 
 import { syncIdCounterFromProject } from './node.js';
@@ -22,11 +23,17 @@ const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 export { GRID, snapToGrid };
 
 /**
- * On-disk project format version. Remains 2 from late v0.1 (multi-Head).
- * v0.2 added contextLayerVisible, node.layer, and edge.layer/role with
- * load defaults — no version bump (see RELEASE.md).
+ * On-disk project format version. 3 is the 0.3 schema (see Decisions §3.2).
+ * v2 files load as 3 with safe defaults; missing 0.2 fields still default
+ * the same way (contextLayerVisible false; document layer/path).
  */
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 3;
+
+/** Extension written on Save / download. Open still accepts `.json`. */
+export const PROJECT_FILE_EXTENSION = '.nodepad';
+
+/** Extensions the Open picker and file input accept. */
+export const PROJECT_OPEN_EXTENSIONS = ['.nodepad', '.json'];
 
 /** Top-level keys owned by the schema (others pass through for forward-compat) */
 const PROJECT_KNOWN_KEYS = new Set([
@@ -69,7 +76,7 @@ const NODE_KNOWN_KEYS = new Set([
   'layer'
 ]);
 
-/** Create an empty version-2 project (multi-Head, Plans hidden, no auto-Head) */
+/** Create an empty version-3 project (multi-Head, Plans hidden, no auto-Head) */
 export function createProject() {
   return {
     version: PROJECT_VERSION,
@@ -89,9 +96,9 @@ export function createProject() {
 }
 
 /**
- * True when the payload is a pre-v0.1 (v0) project that needs migration.
+ * True when the payload is older than PROJECT_VERSION and needs migration.
  * - missing version
- * - version &lt; 2
+ * - version &lt; PROJECT_VERSION
  * - has legacy `headId` without `activeHeadId`
  *
  * @param {object} data
@@ -109,14 +116,15 @@ export function isLegacyProjectData(data) {
 }
 
 /**
- * Migrate a raw parsed object to the v0.1 (version 2) shape.
+ * Migrate a raw parsed object to the current PROJECT_VERSION shape.
  * Does not run hierarchy/edge cleanup — call finalizeProject after.
  *
- * Rules (ticket 4.3):
+ * Rules (ticket 4.3 + 0.2.1):
  * - old `headId` → that node `isHead: true`, `activeHeadId = headId`
  * - `documentType` defaults to plain text
  * - nodes without container flags remain normal nodes
- * - version bumped to 2
+ * - missing known fields default; unknown keys are kept
+ * - version bumped to PROJECT_VERSION
  *
  * @param {object} data
  * @returns {object}
@@ -169,7 +177,8 @@ export function migrateProject(data) {
 }
 
 /**
- * Build a v2 project from already-v2 (or future) data without headId migration.
+ * Build a current-version project from already-current (or future) data
+ * without headId migration.
  * @param {object} data
  * @returns {object}
  */
@@ -192,7 +201,7 @@ export function normalizeProjectData(data) {
     edges: (data.edges || []).map(normalizeEdge)
   };
   copyUnknownKeys(data, project, PROJECT_KNOWN_KEYS);
-  // Never keep legacy headId on a v2 project
+  // Never keep legacy headId on a current-version project
   delete project.headId;
   return project;
 }
@@ -379,10 +388,17 @@ function normalizeEdge(e) {
   return edge;
 }
 
+/** Emit at least PROJECT_VERSION; keep a newer on-disk version as-is. */
+function emitProjectVersion(version) {
+  const n = Number(version);
+  if (!Number.isFinite(n) || n < PROJECT_VERSION) return PROJECT_VERSION;
+  return n;
+}
+
 /** Serialize project for save (clean, human-readable, git-friendly pretty JSON) */
 export function serializeProject(project) {
   const payload = {
-    version: project.version ?? PROJECT_VERSION,
+    version: emitProjectVersion(project.version),
     name: project.name,
     activeHeadId: project.activeHeadId,
     openTabIds: Array.isArray(project.openTabIds) ? project.openTabIds : [],
@@ -446,7 +462,8 @@ export function saveProject(project) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = (project.name || 'untitled').replace(/[^a-z0-9._-]/gi, '_') + '.json';
+  a.download =
+    (project.name || 'untitled').replace(/[^a-z0-9._-]/gi, '_') + PROJECT_FILE_EXTENSION;
   a.click();
   URL.revokeObjectURL(url);
 }

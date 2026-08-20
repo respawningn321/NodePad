@@ -5,10 +5,16 @@
  * - Remembers the open file handle so Save overwrites (no second copy)
  * - If the project is renamed, writes a new file under the new name
  * - Open starts in the remembered projects directory
+ * - Write `.nodepad`; open `.nodepad` and `.json`
  * - Falls back to download / <input type=file> when the API is unavailable
  */
 
-import { serializeProject, loadProject } from './project.js';
+import {
+  serializeProject,
+  loadProject,
+  PROJECT_FILE_EXTENSION,
+  PROJECT_OPEN_EXTENSIONS
+} from './project.js';
 
 const IDB_NAME = 'nodecode_fs_v1';
 const IDB_STORE = 'handles';
@@ -18,9 +24,9 @@ const IDB_KEY_DIR = 'projectsDir';
 let projectsDirHandle = null;
 /** @type {FileSystemFileHandle | null} */
 let currentFileHandle = null;
-/** Base name without .json bound to the current file (sanitized) */
+/** Base name without .nodepad / .json bound to the current file (sanitized) */
 let boundBaseName = null;
-/** Display file name including .json */
+/** Display file name including .nodepad or .json */
 let currentFileName = null;
 
 // ── IndexedDB for durable directory handles ─────────────────
@@ -125,8 +131,43 @@ export function sanitizeFileBase(name) {
   return base.replace(/[^a-z0-9._-]/gi, '_').replace(/_+/g, '_');
 }
 
-function fileNameFor(project) {
-  return sanitizeFileBase(project.name) + '.json';
+/** Strip a known project extension (`.nodepad` or `.json`) from a file name. */
+export function stripProjectFileExtension(fileName) {
+  return String(fileName || '').replace(/\.(nodepad|json)$/i, '');
+}
+
+/** Disk / download name for a project Save (always `.nodepad`). */
+export function projectFileNameFor(project) {
+  return sanitizeFileBase(project && project.name) + PROJECT_FILE_EXTENSION;
+}
+
+/** File System Access save picker types — write `.nodepad` only. */
+export function projectSaveFileTypes() {
+  return [
+    {
+      description: 'NodePad Project',
+      // Custom MIME so Chromium does not remap application/json → .json
+      accept: { 'application/x-nodepad+json': [PROJECT_FILE_EXTENSION] }
+    }
+  ];
+}
+
+/** File System Access open picker types — `.nodepad` and `.json`. */
+export function projectOpenFileTypes() {
+  return [
+    {
+      description: 'NodePad Project',
+      accept: {
+        'application/x-nodepad+json': [PROJECT_FILE_EXTENSION],
+        'application/json': ['.json']
+      }
+    }
+  ];
+}
+
+/** Classic `<input type=file>` accept string. */
+export function projectOpenInputAccept() {
+  return PROJECT_OPEN_EXTENSIONS.join(',') + ',application/json';
 }
 
 // ── Init / projects directory ───────────────────────────────
@@ -197,14 +238,15 @@ async function writeToFileHandle(fileHandle, text) {
 }
 
 function downloadFallback(project) {
+  const fileName = projectFileNameFor(project);
   const blob = new Blob([serializeProject(project)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileNameFor(project);
+  a.download = fileName;
   a.click();
   URL.revokeObjectURL(url);
-  return { method: 'download', fileName: fileNameFor(project) };
+  return { method: 'download', fileName };
 }
 
 /**
@@ -218,7 +260,7 @@ function downloadFallback(project) {
 export async function saveProjectToDisk(project) {
   const text = serializeProject(project);
   const nextBase = sanitizeFileBase(project.name);
-  const nextFileName = nextBase + '.json';
+  const nextFileName = projectFileNameFor(project);
 
   // ── 1. Overwrite existing bound file when name unchanged ──
   if (
@@ -227,7 +269,7 @@ export async function saveProjectToDisk(project) {
     (await ensurePermission(currentFileHandle, 'readwrite'))
   ) {
     await writeToFileHandle(currentFileHandle, text);
-    currentFileName = nextFileName;
+    currentFileName = currentFileHandle.name || currentFileName || nextFileName;
     return { method: 'overwrite', fileName: currentFileName };
   }
 
@@ -256,12 +298,7 @@ export async function saveProjectToDisk(project) {
     try {
       const opts = {
         suggestedName: nextFileName,
-        types: [
-          {
-            description: 'NodePad Project',
-            accept: { 'application/json': ['.json'] }
-          }
-        ]
+        types: projectSaveFileTypes()
       };
       if (projectsDirHandle) opts.startIn = projectsDirHandle;
       else opts.startIn = 'documents';
@@ -270,7 +307,7 @@ export async function saveProjectToDisk(project) {
       await writeToFileHandle(handle, text);
       currentFileHandle = handle;
       currentFileName = handle.name || nextFileName;
-      boundBaseName = sanitizeFileBase(currentFileName.replace(/\.json$/i, ''));
+      boundBaseName = sanitizeFileBase(stripProjectFileExtension(currentFileName));
       // Keep project.name in sync with file if user picked a different name
       return { method: 'save-picker', fileName: currentFileName };
     } catch (err) {
@@ -306,12 +343,7 @@ export async function loadProjectFromDisk() {
     }
 
     const opts = {
-      types: [
-        {
-          description: 'NodePad Project',
-          accept: { 'application/json': ['.json'] }
-        }
-      ],
+      types: projectOpenFileTypes(),
       multiple: false,
       excludeAcceptAllOption: false
     };
@@ -330,7 +362,7 @@ export async function loadProjectFromDisk() {
       currentFileHandle = handle;
       currentFileName = handle.name || file.name;
       boundBaseName = sanitizeFileBase(
-        (currentFileName || 'untitled').replace(/\.json$/i, '')
+        stripProjectFileExtension(currentFileName || 'untitled')
       );
 
       // Align project display name with file if still default
@@ -349,7 +381,7 @@ export async function loadProjectFromDisk() {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json,application/json';
+    input.accept = projectOpenInputAccept();
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
       if (!file) {
@@ -361,7 +393,7 @@ export async function loadProjectFromDisk() {
         const project = loadProject(text);
         clearFileBinding(); // cannot bind without a handle
         currentFileName = file.name;
-        boundBaseName = sanitizeFileBase(file.name.replace(/\.json$/i, ''));
+        boundBaseName = sanitizeFileBase(stripProjectFileExtension(file.name));
         if (!project.name || project.name === 'untitled') {
           project.name = boundBaseName;
         }
