@@ -1,8 +1,9 @@
 /**
  * Session store — thin live state only.
  *
- * Owns: project, selection, edit mode, undo/redo stacks, autosave scheduling,
- * and disk dirty/save trust (distinct from localStorage autosave).
+ * Owns: project, selection, edit mode, undo/redo stacks, autosave scheduling
+ * (localStorage always; bound-file disk autosave via setDiskAutosave),
+ * and disk dirty/save trust (distinct from localStorage crash recovery).
  * Mutation commands live in graphCommands / hierarchyCommands / documentCommands.
  */
 
@@ -41,6 +42,91 @@ let autosaveTimer = null;
 /** Disk trust vs last successful project-file Save (not localStorage). */
 const diskStatus = createDiskStatusTracker();
 
+/** Debounce for bound-file disk autosave (slower than localStorage crash recovery). */
+export const DISK_AUTOSAVE_DELAY_MS = 2000;
+
+let diskAutosaveTimer = null;
+let diskAutosaveEpoch = 0;
+let diskAutosaveChain = Promise.resolve();
+/** @type {{ isAvailable?: () => boolean, write: (project: object) => Promise<{ ok?: boolean, reason?: string, fileName?: string }>, onSaved?: (fileName?: string) => void, onFailed?: (err?: unknown) => void } | null} */
+let diskAutosave = null;
+
+/**
+ * Register the bound-file disk autosave adapter (composition root).
+ * @param {{ isAvailable?: () => boolean, write: (project: object) => Promise<{ ok?: boolean, reason?: string, fileName?: string }>, onSaved?: (fileName?: string) => void, onFailed?: (err?: unknown) => void } | null} adapter
+ */
+export function setDiskAutosave(adapter) {
+  diskAutosave = adapter && typeof adapter.write === 'function' ? adapter : null;
+}
+
+function cancelDiskAutosaveTimer() {
+  if (diskAutosaveTimer) {
+    clearTimeout(diskAutosaveTimer);
+    diskAutosaveTimer = null;
+  }
+}
+
+function invalidateDiskAutosave() {
+  cancelDiskAutosaveTimer();
+  diskAutosaveEpoch += 1;
+}
+
+function queueDiskAutosave() {
+  if (!diskAutosave) return;
+  if (typeof diskAutosave.isAvailable === 'function' && !diskAutosave.isAvailable()) return;
+  cancelDiskAutosaveTimer();
+  diskAutosaveTimer = setTimeout(() => {
+    diskAutosaveTimer = null;
+    void flushDiskAutosave();
+  }, DISK_AUTOSAVE_DELAY_MS);
+}
+
+async function runDiskAutosave() {
+  if (!diskAutosave || typeof diskAutosave.write !== 'function') return;
+  if (typeof diskAutosave.isAvailable === 'function' && !diskAutosave.isAvailable()) return;
+  if (!diskStatus.get().dirty) return;
+
+  const epoch = diskAutosaveEpoch;
+  try {
+    const result = await diskAutosave.write(project);
+    if (!result || !result.ok) {
+      if (result && result.reason === 'failed') {
+        diskStatus.markSaveFailed();
+        if (typeof diskAutosave.onFailed === 'function') diskAutosave.onFailed();
+      }
+      return;
+    }
+    if (epoch === diskAutosaveEpoch) {
+      diskStatus.markSaved(result.fileName);
+      if (typeof diskAutosave.onSaved === 'function') diskAutosave.onSaved(result.fileName);
+    }
+  } catch (err) {
+    diskStatus.markSaveFailed();
+    if (typeof diskAutosave.onFailed === 'function') diskAutosave.onFailed(err);
+  }
+}
+
+async function runDiskAutosaveLoop() {
+  while (diskStatus.get().dirty) {
+    if (!diskAutosave) return;
+    if (typeof diskAutosave.isAvailable === 'function' && !diskAutosave.isAvailable()) return;
+    const epochBefore = diskAutosaveEpoch;
+    await runDiskAutosave();
+    if (diskStatus.get().dirty && diskAutosaveEpoch === epochBefore) return;
+  }
+}
+
+/** Flush pending bound-file disk autosave (tests, leave, significant changes). */
+export function flushDiskAutosave() {
+  cancelDiskAutosaveTimer();
+  const next = diskAutosaveChain.then(runDiskAutosaveLoop, runDiskAutosaveLoop);
+  diskAutosaveChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 function clearEditIfOutsideSelection() {
   if (editingNodeId && !selectedIds.includes(editingNodeId)) {
     editingNodeId = null;
@@ -61,8 +147,10 @@ function queueAutosaveOnly() {
  * @internal command modules
  */
 export function scheduleAutosave() {
+  diskAutosaveEpoch += 1;
   diskStatus.markDirty();
   queueAutosaveOnly();
+  queueDiskAutosave();
 }
 
 /** Flush autosave immediately (before unload / after big actions) */
@@ -72,6 +160,7 @@ export function flushAutosave() {
     autosaveTimer = null;
   }
   autosaveProject(project);
+  void flushDiskAutosave();
 }
 
 /** @returns {import('./diskStatus.js').DiskStatus} */
@@ -334,6 +423,7 @@ export function shouldConfirmNewProject(project = getState()) {
 /** Reset to empty project */
 export function newProject() {
   pushUndo();
+  invalidateDiskAutosave();
   project = freshProject();
   selectedIds = [];
   editingNodeId = null;
@@ -349,6 +439,7 @@ export function newProject() {
  * @param {{ fileName?: string|null }} [opts]
  */
 export function loadIntoState(data, opts = {}) {
+  invalidateDiskAutosave();
   project = loadProject(data);
   selectedIds = [];
   editingNodeId = null;

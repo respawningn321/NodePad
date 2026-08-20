@@ -259,6 +259,7 @@ export function finalizeProject(project) {
 
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
+  stripSecretFields(project);
 
   return project;
 }
@@ -287,6 +288,7 @@ function copyUnknownKeys(src, dest, knownKeys) {
   for (const key of Object.keys(src)) {
     if (knownKeys.has(key)) continue;
     if (key === 'headId') continue;
+    if (isSecretKey(key)) continue;
     if (dest[key] === undefined) dest[key] = src[key];
   }
 }
@@ -373,6 +375,37 @@ function normalizeContainerTypeField(value) {
   return CONTAINER_TYPE_SET.has(t) ? t : 'none';
 }
 
+/** Keys that must never round-trip in a project file (app settings only). */
+const PROJECT_SECRET_KEY_SET = new Set([
+  'apikey',
+  'api_key',
+  'apikeys',
+  'frontierapikey',
+  'secret',
+  'secrets',
+  'accesstoken',
+  'authtoken',
+  'authorization'
+]);
+
+function isSecretKey(key) {
+  return PROJECT_SECRET_KEY_SET.has(String(key).toLowerCase());
+}
+
+/** Drop API keys / secret fields from a project payload (mutates). */
+function stripSecretFields(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    for (const item of value) stripSecretFields(item);
+    return value;
+  }
+  for (const key of Object.keys(value)) {
+    if (isSecretKey(key)) delete value[key];
+    else stripSecretFields(value[key]);
+  }
+  return value;
+}
+
 const EDGE_KNOWN_KEYS = new Set(['id', 'source', 'target', 'layer', 'role']);
 
 function normalizeEdge(e) {
@@ -451,6 +484,7 @@ export function serializeProject(project) {
   // Round-trip unknown top-level fields (never emit legacy headId)
   copyUnknownKeys(project, payload, PROJECT_KNOWN_KEYS);
   delete payload.headId;
+  stripSecretFields(payload);
   return JSON.stringify(payload, null, 2);
 }
 
@@ -471,6 +505,7 @@ export function saveProject(project) {
 /** Persist to localStorage so refresh keeps work */
 export function autosaveProject(project) {
   try {
+    if (typeof localStorage === 'undefined') return;
     localStorage.setItem(AUTOSAVE_KEY, serializeProject(project));
   } catch (err) {
     console.warn('autosave failed', err);

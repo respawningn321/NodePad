@@ -13,7 +13,9 @@ import {
   loadRecentProject,
   persistBoundFileAsRecent,
   clearFileBinding,
-  getBoundFileName
+  getBoundFileName,
+  hasBoundFile,
+  overwriteBoundProject
 } from './model/fileStore.js';
 import {
   exportActiveDocument,
@@ -36,6 +38,7 @@ import {
   loadIntoState,
   tryRestoreAutosave,
   flushAutosave,
+  setDiskAutosave,
   startEditing,
   stopEditing,
   markDirty,
@@ -556,13 +559,25 @@ async function init() {
   const shortcutsPanel = createShortcutsPanel();
   document.body.appendChild(shortcutsPanel.el);
 
+  setDiskAutosave({
+    isAvailable: hasBoundFile,
+    write: overwriteBoundProject,
+    onSaved() {
+      refreshTopChrome();
+    },
+    onFailed() {
+      refreshTopChrome();
+    }
+  });
+
   settingsPanel = createSettingsPanel({
     getState() {
       const prefs = readAppSettings();
       return {
         contextLayerVisible: getState().contextLayerVisible === true,
         newProjectShowPlans: prefs.newProjectShowPlans === true,
-        recentProjects: prefs.recentProjects
+        recentProjects: prefs.recentProjects,
+        frontierApiKey: prefs.frontierApiKey
       };
     },
     onChange(id, checked) {
@@ -578,6 +593,13 @@ async function init() {
         });
         if (settingsPanel) settingsPanel.sync();
       }
+    },
+    onSecretChange(id, value) {
+      if (id !== 'frontier-api-key') return;
+      writeAppSettings({
+        ...readAppSettings(),
+        frontierApiKey: value
+      });
     },
     onAction(id) {
       if (id === 'show-shortcuts') {
@@ -674,8 +696,8 @@ async function init() {
   }
 
   async function finishDiskSave(result) {
-    flushAutosave();
     markDiskSaved(result.fileName);
+    flushAutosave();
     await rememberProjectFile(result.fileName);
     refreshTopChrome();
   }

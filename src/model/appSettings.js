@@ -13,12 +13,16 @@ export const RECENT_PROJECTS_CAP = 10;
 
 /**
  * @typedef {{ name: string, path: string }} RecentProject
- * @typedef {{ newProjectShowPlans: boolean, recentProjects: RecentProject[] }} AppSettings
+ * @typedef {{
+ *   newProjectShowPlans: boolean,
+ *   recentProjects: RecentProject[],
+ *   frontierApiKey: string
+ * }} AppSettings
  */
 
 /** @returns {AppSettings} */
 export function defaultAppSettings() {
-  return { newProjectShowPlans: false, recentProjects: [] };
+  return { newProjectShowPlans: false, recentProjects: [], frontierApiKey: '' };
 }
 
 /**
@@ -52,6 +56,7 @@ export function normalizeAppSettings(raw) {
   if (!raw || typeof raw !== 'object') return next;
   next.newProjectShowPlans = raw.newProjectShowPlans === true;
   next.recentProjects = normalizeRecentProjects(raw.recentProjects);
+  next.frontierApiKey = typeof raw.frontierApiKey === 'string' ? raw.frontierApiKey : '';
   return next;
 }
 

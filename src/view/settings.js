@@ -28,6 +28,24 @@ export function getSettingsCatalog(state = {}) {
 }
 
 /**
+ * App-settings secret slots (never serialized into the project file).
+ * Placeholder until Send (0.2.6) uses the stored key.
+ * @param {{ frontierApiKey?: string }} [state]
+ * @returns {{ id: string, label: string, hint: string, value: string, placeholder: string }[]}
+ */
+export function getSettingsSecretFields(state = {}) {
+  return [
+    {
+      id: 'frontier-api-key',
+      label: 'Frontier API key',
+      hint: 'Stored on this device, never in the project file.',
+      value: typeof state.frontierApiKey === 'string' ? state.frontierApiKey : '',
+      placeholder: 'Optional'
+    }
+  ];
+}
+
+/**
  * File and discoverability actions packed into Settings (keeps the top bar thin).
  * @param {string} [mod] 'Ctrl' or '⌘'
  * @returns {{ id: string, label: string, hint: string }[]}
@@ -61,9 +79,11 @@ export function getRecentProjectRows(recents) {
  *   getState?: () => {
  *     contextLayerVisible?: boolean,
  *     newProjectShowPlans?: boolean,
- *     recentProjects?: { name?: string, path?: string }[]
+ *     recentProjects?: { name?: string, path?: string }[],
+ *     frontierApiKey?: string
  *   },
  *   onChange?: (id: string, checked: boolean) => void,
+ *   onSecretChange?: (id: string, value: string) => void,
  *   onAction?: (id: string) => void,
  *   onOpenRecent?: (entry: { name: string, path: string }) => void
  * }} [handlers]
@@ -84,7 +104,7 @@ export function createSettingsPanel(handlers = {}) {
 
   const hint = document.createElement('div');
   hint.className = 'nc-settings-hint';
-  hint.textContent = 'Project file, recent projects, Plans, and keyboard shortcuts.';
+  hint.textContent = 'Project file, recent projects, Plans, API key, and keyboard shortcuts.';
 
   const actionList = document.createElement('div');
   actionList.className = 'nc-settings-actions';
@@ -92,11 +112,16 @@ export function createSettingsPanel(handlers = {}) {
   const list = document.createElement('div');
   list.className = 'nc-settings-list';
 
+  const secretsWrap = document.createElement('div');
+  secretsWrap.className = 'nc-settings-secrets';
+
   const recentsWrap = document.createElement('div');
   recentsWrap.className = 'nc-settings-recents';
 
   /** @type {Map<string, HTMLInputElement>} */
   const checks = new Map();
+  /** @type {Map<string, HTMLInputElement>} */
+  const secretInputs = new Map();
 
   function currentState() {
     if (typeof handlers.getState === 'function') return handlers.getState() || {};
@@ -160,10 +185,55 @@ export function createSettingsPanel(handlers = {}) {
   closeBtn.className = 'ui-btn nc-settings-close';
   closeBtn.textContent = 'Close';
 
+  function renderSecrets() {
+    const fields = getSettingsSecretFields(currentState());
+    if (secretInputs.size > 0) {
+      for (const field of fields) {
+        const input = secretInputs.get(field.id);
+        if (input && document.activeElement !== input) input.value = field.value;
+      }
+      return;
+    }
+    secretsWrap.textContent = '';
+    secretInputs.clear();
+    for (const field of fields) {
+      const item = document.createElement('label');
+      item.className = 'nc-settings-secret';
+      const text = document.createElement('span');
+      text.className = 'nc-settings-text';
+      const label = document.createElement('span');
+      label.className = 'nc-settings-label';
+      label.textContent = field.label;
+      const rowHint = document.createElement('span');
+      rowHint.className = 'nc-settings-row-hint';
+      rowHint.textContent = field.hint;
+      text.appendChild(label);
+      text.appendChild(rowHint);
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.className = 'nc-settings-secret-input';
+      input.setAttribute('data-setting', field.id);
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('spellcheck', 'false');
+      input.placeholder = field.placeholder;
+      input.value = field.value;
+      input.addEventListener('change', () => {
+        if (typeof handlers.onSecretChange === 'function') {
+          handlers.onSecretChange(field.id, input.value);
+        }
+      });
+      item.appendChild(text);
+      item.appendChild(input);
+      secretsWrap.appendChild(item);
+      secretInputs.set(field.id, input);
+    }
+  }
+
   panel.appendChild(title);
   panel.appendChild(hint);
   panel.appendChild(actionList);
   panel.appendChild(list);
+  panel.appendChild(secretsWrap);
   panel.appendChild(recentsWrap);
   panel.appendChild(closeBtn);
   overlay.appendChild(panel);
@@ -216,6 +286,7 @@ export function createSettingsPanel(handlers = {}) {
         if (input) input.checked = row.checked;
       }
     }
+    renderSecrets();
     renderRecents();
   }
 
@@ -249,6 +320,7 @@ export function createSettingsPanel(handlers = {}) {
   panel.addEventListener('click', (e) => e.stopPropagation());
 
   renderRows();
+  renderSecrets();
   renderRecents();
 
   return { el: overlay, open, close, toggle, isOpen, sync };

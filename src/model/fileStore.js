@@ -202,6 +202,58 @@ export function chooseSavePath({
   return 'download';
 }
 
+/**
+ * Disk autosave never prompts: overwrite the bound file or skip.
+ * @param {{ hasBoundFile?: boolean, permissionGranted?: boolean }} [opts]
+ * @returns {'overwrite'|'skip'}
+ */
+export function chooseDiskAutosavePath({
+  hasBoundFile = false,
+  permissionGranted = false
+} = {}) {
+  if (hasBoundFile && permissionGranted) return 'overwrite';
+  return 'skip';
+}
+
+/**
+ * Silent overwrite of the bound file. Never opens a picker.
+ * Used for disk autosave when a file is bound.
+ * @param {object} project
+ * @returns {Promise<{ ok: boolean, method: string, reason?: string, fileName?: string }>}
+ */
+export async function overwriteBoundProject(project) {
+  const handle = currentFileHandle;
+  if (!handle) {
+    return { ok: false, method: 'skipped', reason: 'unbound' };
+  }
+
+  let permissionGranted = true;
+  if (typeof handle.queryPermission === 'function') {
+    try {
+      permissionGranted = (await handle.queryPermission({ mode: 'readwrite' })) === 'granted';
+    } catch {
+      permissionGranted = false;
+    }
+  }
+
+  const path = chooseDiskAutosavePath({
+    hasBoundFile: true,
+    permissionGranted
+  });
+  if (path !== 'overwrite') {
+    return { ok: false, method: 'skipped', reason: 'no-permission' };
+  }
+
+  try {
+    const text = serializeProject(project);
+    await writeToFileHandle(handle, text);
+    currentFileName = handle.name || currentFileName;
+    return { ok: true, method: 'overwrite', fileName: currentFileName };
+  } catch {
+    return { ok: false, method: 'failed', reason: 'failed' };
+  }
+}
+
 // ── Init / projects directory ───────────────────────────────
 
 /** Load remembered projects directory (call once at app start) */
