@@ -15,6 +15,8 @@ export const RECENT_PROJECTS_CAP = 10;
  * @typedef {{ name: string, path: string }} RecentProject
  * @typedef {{
  *   newProjectShowPlans: boolean,
+ *   alwaysShowFlowPorts: boolean,
+ *   showAssemblyIndex: boolean,
  *   recentProjects: RecentProject[],
  *   frontierApiKey: string
  * }} AppSettings
@@ -22,7 +24,13 @@ export const RECENT_PROJECTS_CAP = 10;
 
 /** @returns {AppSettings} */
 export function defaultAppSettings() {
-  return { newProjectShowPlans: false, recentProjects: [], frontierApiKey: '' };
+  return {
+    newProjectShowPlans: false,
+    alwaysShowFlowPorts: false,
+    showAssemblyIndex: false,
+    recentProjects: [],
+    frontierApiKey: ''
+  };
 }
 
 /**
@@ -55,6 +63,8 @@ export function normalizeAppSettings(raw) {
   const next = defaultAppSettings();
   if (!raw || typeof raw !== 'object') return next;
   next.newProjectShowPlans = raw.newProjectShowPlans === true;
+  next.alwaysShowFlowPorts = raw.alwaysShowFlowPorts === true;
+  next.showAssemblyIndex = raw.showAssemblyIndex === true;
   next.recentProjects = normalizeRecentProjects(raw.recentProjects);
   next.frontierApiKey = typeof raw.frontierApiKey === 'string' ? raw.frontierApiKey : '';
   return next;

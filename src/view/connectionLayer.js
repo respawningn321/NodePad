@@ -9,8 +9,10 @@ import { isDocumentPathEdge, edgeVisualKind } from '../model/layers.js';
 import {
   getBottomHandle,
   getTopHandle,
+  getFlowHandle,
   contextEdgeRoute
 } from '../utils.js';
+import { isFlowPathEdge, edgeSourcePort, edgeTargetPort } from '../model/edge.js';
 
 const COLORS = {
   cyan: '#7DCFFF',
@@ -18,7 +20,8 @@ const COLORS = {
   panel: '#24283B',
   danger: '#F7768E',
   orange: '#FF9E64',
-  yellow: '#E0AF68'
+  yellow: '#E0AF68',
+  purple: '#9D7CD8'
 };
 
 let svgEl;
@@ -47,11 +50,35 @@ export function initConnectionLayer(wrapperEl, edgeClickCb) {
  * @param {object} project
  * @param {Set<string>} [reachable] optional precomputed set (ticket 4.6)
  */
+function ensureFlowArrowMarker() {
+  if (!svgEl) return;
+  let defs = svgEl.querySelector('defs');
+  if (!defs) {
+    defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    svgEl.appendChild(defs);
+  }
+  if (svgEl.querySelector('#flow-arrow')) return;
+  const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'flow-arrow');
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '9');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '7');
+  marker.setAttribute('markerHeight', '7');
+  marker.setAttribute('orient', 'auto');
+  const tip = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  tip.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
+  tip.setAttribute('fill', COLORS.purple);
+  marker.appendChild(tip);
+  defs.appendChild(marker);
+}
+
 export function renderEdges(project, reachable = null) {
   if (!svgEl) return;
   const prevHover = hoverEdgeId;
   clearHoverState();
   svgEl.innerHTML = '';
+  ensureFlowArrowMarker();
 
   if (!reachable) reachable = getReachableNodes(project);
   const nodeMap = new Map(project.nodes.map(n => [n.id, n]));
@@ -65,6 +92,7 @@ export function renderEdges(project, reachable = null) {
 
     const isAttach = kind === 'attach';
     const isLink = kind === 'link';
+    const isFlow = !isAttach && !isLink && isFlowPathEdge(edge);
     const sideRouted = isAttach || isLink;
     const route = sideRouted
       ? contextEdgeRoute(sourceNode, targetNode, {
@@ -74,15 +102,28 @@ export function renderEdges(project, reachable = null) {
       : null;
     const from = sideRouted
       ? route.from
-      : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+      : isFlow
+        ? getFlowHandle(
+            sourceNode,
+            isHeadNode(project, sourceNode),
+            edgeSourcePort(edge)
+          )
+        : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = sideRouted
       ? route.to
-      : getTopHandle(targetNode);
+      : isFlow
+        ? getFlowHandle(
+            targetNode,
+            isHeadNode(project, targetNode),
+            edgeTargetPort(edge)
+          )
+        : getTopHandle(targetNode);
     const isActive = !sideRouted && reachable.has(edge.source) && reachable.has(edge.target);
-    const d = sideRouted ? createAttachPath(from, to) : createConnectionPath(from, to);
-    const mid = sideRouted
-      ? attachBezierPoint(from, to, 0.5)
-      : cubicBezierPoint(from, to, 0.5);
+    const d = sideRouted || isFlow ? createSidePath(from, to) : createConnectionPath(from, to);
+    const mid =
+      sideRouted || isFlow
+        ? attachBezierPoint(from, to, 0.5)
+        : cubicBezierPoint(from, to, 0.5);
 
     const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     group.classList.add('edge-group');
@@ -96,7 +137,9 @@ export function renderEdges(project, reachable = null) {
         ? 'edge attach'
         : isLink
           ? 'edge link'
-          : `edge ${isActive ? 'active' : 'inactive'}`
+          : isFlow
+            ? `edge flow ${isActive ? 'active' : 'inactive'}`
+            : `edge ${isActive ? 'active' : 'inactive'}`
     );
     pathEl.dataset.edgeId = edge.id;
 
@@ -112,6 +155,12 @@ export function renderEdges(project, reachable = null) {
       pathEl.style.strokeWidth = '1.75px';
       pathEl.style.strokeDasharray = '2,4';
       pathEl.style.opacity = '0.95';
+    } else if (isFlow) {
+      pathEl.style.stroke = COLORS.purple;
+      pathEl.style.fill = 'none';
+      pathEl.style.strokeWidth = isActive ? '2px' : '1.5px';
+      pathEl.style.opacity = isActive ? '1' : '0.7';
+      pathEl.setAttribute('marker-end', 'url(#flow-arrow)');
     } else if (isActive) {
       pathEl.style.stroke = COLORS.cyan;
       pathEl.style.fill = 'none';
@@ -176,6 +225,7 @@ export function renderEdges(project, reachable = null) {
         const kind = edgeVisualKind(project, edge);
         const isAttach = kind === 'attach';
         const isLink = kind === 'link';
+        const isFlow = !isAttach && !isLink && isFlowPathEdge(edge);
         const sideRouted = isAttach || isLink;
         const route = sideRouted
           ? contextEdgeRoute(sourceNode, targetNode, {
@@ -185,11 +235,26 @@ export function renderEdges(project, reachable = null) {
           : null;
         const from = sideRouted
           ? route.from
-          : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-        const to = sideRouted ? route.to : getTopHandle(targetNode);
-        const mid = sideRouted
-          ? attachBezierPoint(from, to, 0.5)
-          : cubicBezierPoint(from, to, 0.5);
+          : isFlow
+            ? getFlowHandle(
+                sourceNode,
+                isHeadNode(project, sourceNode),
+                edgeSourcePort(edge)
+              )
+            : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+        const to = sideRouted
+          ? route.to
+          : isFlow
+            ? getFlowHandle(
+                targetNode,
+                isHeadNode(project, targetNode),
+                edgeTargetPort(edge)
+              )
+            : getTopHandle(targetNode);
+        const mid =
+          sideRouted || isFlow
+            ? attachBezierPoint(from, to, 0.5)
+            : cubicBezierPoint(from, to, 0.5);
         const isActive =
           !sideRouted && reachable.has(edge.source) && reachable.has(edge.target);
         showEdgeHover(prevHover, pathEl, mid, isActive);
@@ -216,7 +281,9 @@ function showEdgeHover(edgeId, pathEl, mid, isActive) {
     ? COLORS.orange
     : pathEl.classList.contains('link')
       ? COLORS.yellow
-      : COLORS.cyan;
+      : pathEl.classList.contains('flow')
+        ? COLORS.purple
+        : COLORS.cyan;
 
   disconnectIconEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   disconnectIconEl.classList.add('edge-disconnect');
@@ -289,6 +356,13 @@ function clearHoverState(resetId = true) {
     } else if (hoverPathEl.classList.contains('link')) {
       hoverPathEl.style.strokeWidth = '1.75px';
       hoverPathEl.style.opacity = '0.95';
+    } else if (hoverPathEl.classList.contains('flow')) {
+      hoverPathEl.style.strokeWidth = hoverPathEl.classList.contains('active')
+        ? '2px'
+        : '1.5px';
+      hoverPathEl.style.opacity = hoverPathEl.classList.contains('active')
+        ? '1'
+        : '0.7';
     } else if (hoverPathEl.classList.contains('active')) {
       hoverPathEl.style.strokeWidth = '2px';
     } else {
@@ -327,6 +401,7 @@ export function findEdgeNearPoints(project, points, threshold = 20, opts = {}) {
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
     if (!isDocumentPathEdge(edge)) continue;
+    if (isFlowPathEdge(edge)) continue;
     if (exclude.has(edge.source) || exclude.has(edge.target)) continue;
     if (!isEdgeDrawnOnCanvas(project, edge)) continue;
     const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
@@ -445,16 +520,22 @@ export function getInsertTargetEdge() {
   return insertTargetEdgeId;
 }
 
-/** Temporary connection line while dragging. kind: 'path' | 'attach' | 'link' */
+/** Temporary connection line while dragging. kind: 'path' | 'attach' | 'link' | 'flow' */
 export function createTempLine(startX, startY, endX, endY, kind = 'path') {
   if (!svgEl) return null;
 
   const from = { x: startX, y: startY };
   const to = { x: endX, y: endY };
-  const sideRouted = kind === 'attach' || kind === 'link';
-  const d = sideRouted ? createAttachPath(from, to) : createConnectionPath(from, to);
+  const sideRouted = kind === 'attach' || kind === 'link' || kind === 'flow';
+  const d = sideRouted ? createSidePath(from, to) : createConnectionPath(from, to);
   const stroke =
-    kind === 'link' ? COLORS.yellow : kind === 'attach' ? COLORS.orange : COLORS.cyan;
+    kind === 'link'
+      ? COLORS.yellow
+      : kind === 'attach'
+        ? COLORS.orange
+        : kind === 'flow'
+          ? COLORS.purple
+          : COLORS.cyan;
   const dash = kind === 'link' ? '2,4' : kind === 'attach' ? '5,4' : '4,4';
 
   if (tempLineEl) {
@@ -492,8 +573,8 @@ function createConnectionPath(from, to) {
   return `M ${from.x} ${from.y} C ${from.x} ${from.y + controlOffset}, ${to.x} ${to.y - controlOffset}, ${to.x} ${to.y}`;
 }
 
-/** Side-to-side cubic between facing attach diamonds. */
-function createAttachPath(from, to) {
+/** Side-to-side cubic (Flow ports and Attach/Link diamonds). */
+function createSidePath(from, to) {
   const mx = (from.x + to.x) / 2;
   return `M ${from.x} ${from.y} C ${mx} ${from.y}, ${mx} ${to.y}, ${to.x} ${to.y}`;
 }

@@ -34,6 +34,7 @@
       --fg: #C0CAF5;
       --blue: #7AA2F7;
       --purple: #BB9AF7;
+      --deep-purple: #9D7CD8;
       --cyan: #7DCFFF;
       --green: #9ECE6A;
       --yellow: #E0AF68;
@@ -789,6 +790,63 @@
     .canvas-wrapper.is-attaching-from-plan .node:not(.plan) .attach-handle {
       opacity: 1;
       pointer-events: auto;
+    }
+
+    /* Flow ports — circles on Group sides, distinct from attach diamonds */
+    .flow-handle {
+      top: 28%;
+      left: 0;
+      background: var(--deep-purple);
+    }
+    .flow-handle-left {
+      transform: translate(-50%, -50%);
+    }
+    .flow-handle-right {
+      left: auto;
+      right: 0;
+      transform: translate(50%, -50%);
+    }
+    .flow-handle-left:hover {
+      background: var(--purple);
+      transform: translate(-50%, -50%) scale(1.25);
+    }
+    .flow-handle-right:hover {
+      background: var(--purple);
+      transform: translate(50%, -50%) scale(1.25);
+    }
+    .node.normal-container .flow-handle {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .node.normal-container:hover .flow-handle,
+    .node.normal-container .flow-handle.is-connected,
+    .canvas-wrapper.is-flowing-from-group .node.normal-container .flow-handle,
+    .canvas-wrapper.always-show-flow-ports .node.normal-container .flow-handle {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .edge.flow {
+      stroke: var(--deep-purple);
+      fill: none;
+    }
+
+    .assembly-index {
+      position: absolute;
+      top: -8px;
+      left: -8px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      border-radius: 9px;
+      background: var(--deep-purple);
+      color: var(--bg-night);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 18px;
+      text-align: center;
+      z-index: 6;
+      pointer-events: none;
     }
 
     .edge.attach {

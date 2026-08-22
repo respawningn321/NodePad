@@ -166,17 +166,38 @@ export function shouldShowAttachHandle(project, node, opts = {}) {
 /**
  * Whether a path handle should exist on this node.
  * Files (Head + container) are sealed — no path in or out.
+ * Group containers also emit left/right Flow ports.
  */
 export function shouldEmitPathHandle(node, handleType, flags = {}) {
   if (flags.isPlan) return false;
-  const isFile = !!(flags.head && flags.isContainer) || !!(node && node.isHead && node.isContainer);
+  const isFile =
+    !!(flags.head && flags.isContainer) ||
+    !!(node && node.isHead && node.isContainer);
   if (isFile) return false;
   if (flags.head && handleType === 'top') return false;
-  return handleType === 'top' || handleType === 'bottom';
+  if (handleType === 'top' || handleType === 'bottom') return true;
+  const isGroup = !flags.head && !!(flags.isContainer || node?.isContainer);
+  return isGroup && (handleType === 'left' || handleType === 'right');
+}
+
+/**
+ * Whether a Flow port should be visibly shown (Plan-port behavior).
+ * Connected, targeting (drag), or always-show. Files never show Flow ports.
+ */
+export function shouldShowFlowHandle(project, node, handleType, opts = {}) {
+  const flags = {
+    head: !!(node && node.isHead),
+    isContainer: !!(node && node.isContainer),
+    isPlan: false
+  };
+  if (!shouldEmitPathHandle(node, handleType, flags)) return false;
+  if (handleType !== 'left' && handleType !== 'right') return false;
+  return !!(opts.alwaysShow || opts.connected || opts.targeting);
 }
 
 export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
-  const { head, isCollapsed, isPlan, showAttach } = flags;
+  const { head, isCollapsed, isPlan, showAttach, connectedFlowPorts } = flags;
+  const connected = connectedFlowPorts instanceof Set ? connectedFlowPorts : new Set();
 
   if (shouldEmitPathHandle(node, 'top', flags)) {
     const topHandle = document.createElement('div');
@@ -195,6 +216,22 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
     nodeEl.appendChild(bottomHandle);
   }
 
+  for (const side of ['left', 'right']) {
+    if (!shouldEmitPathHandle(node, side, flags)) continue;
+    const flowHandle = document.createElement('div');
+    const connectedHere = connected.has(side);
+    flowHandle.className = `handle flow-handle flow-handle-${side}${
+      connectedHere ? ' is-connected' : ''
+    }`;
+    flowHandle.dataset.nodeId = node.id;
+    flowHandle.dataset.handleType = side;
+    flowHandle.title =
+      side === 'right'
+        ? 'Drag to Flow right (horizontal document path)'
+        : 'Drag to Flow left (horizontal document path)';
+    nodeEl.appendChild(flowHandle);
+  }
+
   if (showAttach) {
     for (const side of ['left', 'right']) {
       const attachHandle = document.createElement('div');
@@ -207,6 +244,14 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
         : 'Attach a Plan here';
       nodeEl.appendChild(attachHandle);
     }
+  }
+
+  if (typeof flags.assemblyIndex === 'number') {
+    const chip = document.createElement('div');
+    chip.className = 'assembly-index';
+    chip.textContent = String(flags.assemblyIndex);
+    chip.title = `Assembly order ${flags.assemblyIndex}`;
+    nodeEl.appendChild(chip);
   }
 
   // Resize grip (bottom-right) — skip when collapsed

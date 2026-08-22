@@ -23,6 +23,18 @@ export function getSettingsCatalog(state = {}) {
       label: 'Show plans on new projects',
       hint: 'Default when you click New',
       checked: state.newProjectShowPlans === true
+    },
+    {
+      id: 'always-show-flow-ports',
+      label: 'Always show flow connection points',
+      hint: 'Left/right Flow ports on Groups (still appear while dragging or when connected)',
+      checked: state.alwaysShowFlowPorts === true
+    },
+    {
+      id: 'show-assembly-index',
+      label: 'Show assembly order',
+      hint: 'Number chips on canvas nodes in Document View order',
+      checked: state.showAssemblyIndex === true
     }
   ];
 }

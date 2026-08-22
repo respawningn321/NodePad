@@ -24,8 +24,7 @@ import {
   getAttachError,
   getLinkError,
   disconnectBoundaryEdges,
-  incomingCount,
-  outgoingCount,
+  isPathPortOccupied,
   plansDetachedByDeleting
 } from '../model/edge.js';
 import { attachChild } from '../model/hierarchy.js';
@@ -151,16 +150,17 @@ export function doDisconnectSelection(ids) {
 }
 
 /**
- * Try to connect two nodes (source bottom → target top) with undo.
+ * Try to connect two nodes with undo. Defaults to bottom → top.
+ * @param {{ sourcePort?: string, targetPort?: string }} [opts]
  * @returns {{ ok: boolean, reason?: string }}
  */
-export function tryConnect(sourceId, targetId) {
+export function tryConnect(sourceId, targetId, opts = {}) {
   const project = getProject();
-  const reason = getConnectError(project, sourceId, targetId);
+  const reason = getConnectError(project, sourceId, targetId, opts);
   if (reason) return { ok: false, reason };
 
   pushUndo();
-  const success = createEdge(project, sourceId, targetId);
+  const success = createEdge(project, sourceId, targetId, opts);
   if (!success) {
     popUndo();
     return { ok: false, reason: 'Could not create connection' };
@@ -312,7 +312,7 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
 
   // Origin-side capacity before we allocate a node (fail closed, no undo frame)
   if (handleType === 'bottom') {
-    if (outgoingCount(project, fromNodeId) > 0) {
+    if (isPathPortOccupied(project, fromNodeId, 'bottom')) {
       return {
         ok: false,
         reason: 'Already has an outgoing connection (one per node)'
@@ -325,7 +325,7 @@ export function doCreateAndConnectFromHandle(fromNodeId, handleType, x, y) {
         reason: 'Heads cannot receive connections — connect downward from a Head'
       };
     }
-    if (incomingCount(project, fromNodeId) > 0) {
+    if (isPathPortOccupied(project, fromNodeId, 'top')) {
       return {
         ok: false,
         reason: 'Already has an incoming connection (one per node)'

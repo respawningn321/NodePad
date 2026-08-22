@@ -8,7 +8,7 @@
  */
 
 import { syncIdCounterFromProject } from './node.js';
-import { syncEdgeIdCounterFromProject } from './edge.js';
+import { syncEdgeIdCounterFromProject, normalizePathPort } from './edge.js';
 import { normalizeProjectHierarchy, sealFilePath } from './hierarchy.js';
 import { GRID, snapToGrid } from './containerGeometry.js';
 import {
@@ -406,7 +406,15 @@ function stripSecretFields(value) {
   return value;
 }
 
-const EDGE_KNOWN_KEYS = new Set(['id', 'source', 'target', 'layer', 'role']);
+const EDGE_KNOWN_KEYS = new Set([
+  'id',
+  'source',
+  'target',
+  'layer',
+  'role',
+  'sourcePort',
+  'targetPort'
+]);
 
 function normalizeEdge(e) {
   const edge = {
@@ -416,6 +424,10 @@ function normalizeEdge(e) {
     layer: normalizeEdgeLayer(e.layer),
     role: normalizeEdgeRole(e.role)
   };
+  if (isDocumentPathEdge(edge)) {
+    edge.sourcePort = normalizePathPort(e.sourcePort, 'bottom');
+    edge.targetPort = normalizePathPort(e.targetPort, 'top');
+  }
   // Forward-compatible: keep unknown edge fields (ticket 4.3)
   copyUnknownKeys(e, edge, EDGE_KNOWN_KEYS);
   return edge;
@@ -477,6 +489,10 @@ export function serializeProject(project) {
         layer: normalizeEdgeLayer(e.layer),
         role: normalizeEdgeRole(e.role)
       };
+      if (isDocumentPathEdge(out)) {
+        out.sourcePort = normalizePathPort(e.sourcePort, 'bottom');
+        out.targetPort = normalizePathPort(e.targetPort, 'top');
+      }
       copyUnknownKeys(e, out, EDGE_KNOWN_KEYS);
       return out;
     })

@@ -2,7 +2,12 @@
  * Edge helpers + validation
  */
 
-import { isHeadNode, isFileContainer, enclosingFileId } from './node.js';
+import {
+  isHeadNode,
+  isFileContainer,
+  isGroupContainer,
+  enclosingFileId
+} from './node.js';
 import {
   LAYER_DOCUMENT,
   LAYER_CONTEXT,
@@ -27,14 +32,87 @@ export function nextEdgeId() {
   return 'e' + (_nextEdgeId++);
 }
 
-function newPathEdge(source, target) {
+const PATH_PORTS = new Set(['top', 'bottom', 'left', 'right']);
+
+/** @param {unknown} value @param {'top'|'bottom'|'left'|'right'} [fallback] */
+export function normalizePathPort(value, fallback = 'bottom') {
+  const t = String(value || '')
+    .toLowerCase()
+    .trim();
+  return PATH_PORTS.has(t) ? t : fallback;
+}
+
+export function edgeSourcePort(edge) {
+  return normalizePathPort(edge?.sourcePort, 'bottom');
+}
+
+export function edgeTargetPort(edge) {
+  return normalizePathPort(edge?.targetPort, 'top');
+}
+
+export function isFlowPort(port) {
+  return port === 'left' || port === 'right';
+}
+
+/** Horizontal Flow path (left/right ports). Vertical is top/bottom. */
+export function isFlowPathEdge(edge) {
+  if (!edge) return false;
+  return isFlowPort(edgeSourcePort(edge)) || isFlowPort(edgeTargetPort(edge));
+}
+
+function isValidPortPair(sourcePort, targetPort) {
+  if (sourcePort === 'bottom' && targetPort === 'top') return true;
+  if (sourcePort === 'right' && targetPort === 'left') return true;
+  if (sourcePort === 'left' && targetPort === 'right') return true;
+  return false;
+}
+
+function resolveConnectPorts(opts = {}) {
+  return {
+    sourcePort: normalizePathPort(opts.sourcePort, 'bottom'),
+    targetPort: normalizePathPort(opts.targetPort, 'top')
+  };
+}
+
+function newPathEdge(source, target, opts = {}) {
+  const ports = resolveConnectPorts(opts);
   return {
     id: nextEdgeId(),
     source,
     target,
     layer: LAYER_DOCUMENT,
-    role: ROLE_PATH
+    role: ROLE_PATH,
+    sourcePort: ports.sourcePort,
+    targetPort: ports.targetPort
   };
+}
+
+function pathPortOccupancyReason(project, nodeId, port) {
+  const p = normalizePathPort(port, port);
+  for (const edge of documentPathEdges(project)) {
+    if (edge.source === nodeId && edgeSourcePort(edge) === p) {
+      return `Already has an outgoing connection on the ${p} port`;
+    }
+    if (edge.target === nodeId && edgeTargetPort(edge) === p) {
+      return `Already has an incoming connection on the ${p} port`;
+    }
+  }
+  return null;
+}
+
+/** True when this node already uses `port` as a path source or target. */
+export function isPathPortOccupied(project, nodeId, port) {
+  return !!pathPortOccupancyReason(project, nodeId, port);
+}
+
+/** Path ports this node currently occupies (source or target). */
+export function occupiedPathPorts(project, nodeId) {
+  const ports = new Set();
+  for (const edge of documentPathEdges(project)) {
+    if (edge.source === nodeId) ports.add(edgeSourcePort(edge));
+    if (edge.target === nodeId) ports.add(edgeTargetPort(edge));
+  }
+  return ports;
 }
 
 function newAttachEdge(planId, documentId) {
@@ -86,12 +164,14 @@ export function syncEdgeIdCounterFromProject(project) {
 
 /**
  * Why a connection would fail, or null if allowed.
- * Rules: bottom→top, max one incoming, max one outgoing, no Head target,
- * no cycles, no duplicates. Linear chain topology.
+ * Leaves / Heads: bottom→top, one in / one out.
+ * Group containers: one path edge per port (N/S/E/W); Flow is left/right.
+ * No Head targets, no File path, no cycles (including mixed-axis).
  *
+ * @param {{ sourcePort?: string, targetPort?: string }} [opts]
  * Messages are short and human-readable (leave-app / connect feedback).
  */
-export function getConnectError(project, sourceId, targetId) {
+export function getConnectError(project, sourceId, targetId, opts = {}) {
   if (sourceId === targetId) {
     return 'A node cannot connect to itself';
   }
@@ -104,20 +184,15 @@ export function getConnectError(project, sourceId, targetId) {
     return 'Only document nodes can join the document path';
   }
 
+  const { sourcePort, targetPort } = resolveConnectPorts(opts);
   const path = documentPathEdges(project);
 
   if (path.some(e => e.source === sourceId && e.target === targetId)) {
     return 'That connection already exists';
   }
 
-  // Source already has an outgoing path? (one output max)
-  if (path.some(e => e.source === sourceId)) {
-    return 'Already has an outgoing connection (one per node)';
-  }
-
-  // Target already has an incoming path? (one input max)
-  if (path.some(e => e.target === targetId)) {
-    return 'Already has an incoming connection (one per node)';
+  if (!isValidPortPair(sourcePort, targetPort)) {
+    return 'Path connections are top/bottom or left/right Flow';
   }
 
   // Head nodes cannot be connection targets (no top handle)
@@ -135,6 +210,28 @@ export function getConnectError(project, sourceId, targetId) {
     return 'Document path cannot leave a File';
   }
 
+  const flow = isFlowPort(sourcePort) || isFlowPort(targetPort);
+  if (flow && (!isGroupContainer(sourceNode) || !isGroupContainer(targetNode))) {
+    return 'Only Group containers have Flow ports';
+  }
+
+  const sourceIsGroup = isGroupContainer(sourceNode);
+  const targetIsGroup = isGroupContainer(targetNode);
+
+  if (sourceIsGroup) {
+    const busy = pathPortOccupancyReason(project, sourceId, sourcePort);
+    if (busy) return busy;
+  } else if (path.some(e => e.source === sourceId)) {
+    return 'Already has an outgoing connection (one per node)';
+  }
+
+  if (targetIsGroup) {
+    const busy = pathPortOccupancyReason(project, targetId, targetPort);
+    if (busy) return busy;
+  } else if (path.some(e => e.target === targetId)) {
+    return 'Already has an incoming connection (one per node)';
+  }
+
   if (wouldCreateCycle(project, sourceId, targetId)) {
     return 'That link would create a loop';
   }
@@ -142,11 +239,11 @@ export function getConnectError(project, sourceId, targetId) {
   return null;
 }
 
-/** Create a new edge with validation (source bottom → target top) */
-export function createEdge(project, sourceId, targetId) {
-  if (getConnectError(project, sourceId, targetId)) return false;
+/** Create a new path edge with validation. Defaults to bottom → top. */
+export function createEdge(project, sourceId, targetId, opts = {}) {
+  if (getConnectError(project, sourceId, targetId, opts)) return false;
 
-  project.edges.push(newPathEdge(sourceId, targetId));
+  project.edges.push(newPathEdge(sourceId, targetId, opts));
   return true;
 }
 
@@ -380,6 +477,10 @@ export function insertNodeOnEdge(project, nodeId, edgeId) {
     return { ok: false, reason: 'Only a document path can be split' };
   }
 
+  if (isFlowPathEdge(edge)) {
+    return { ok: false, reason: 'Horizontal Flow connections cannot be split' };
+  }
+
   if (documentPathEdges(project).some(e => e.target === nodeId)) {
     return {
       ok: false,
@@ -427,13 +528,25 @@ export function disconnectBoundaryEdges(project, ids, opts = {}) {
   if (boundary.length === 0) return { removed: 0, bridged: 0 };
 
   // Entry sources (outside → selection) and exit targets (selection → outside)
-  const entries = []; // { source, target in set }
-  const exits = []; // { source in set, target }
+  const entries = []; // { source, target in set, ports }
+  const exits = []; // { source in set, target, ports }
   for (const e of boundary) {
     if (!set.has(e.source) && set.has(e.target)) {
-      entries.push({ source: e.source, target: e.target, id: e.id });
+      entries.push({
+        source: e.source,
+        target: e.target,
+        id: e.id,
+        sourcePort: edgeSourcePort(e),
+        targetPort: edgeTargetPort(e)
+      });
     } else if (set.has(e.source) && !set.has(e.target)) {
-      exits.push({ source: e.source, target: e.target, id: e.id });
+      exits.push({
+        source: e.source,
+        target: e.target,
+        id: e.id,
+        sourcePort: edgeSourcePort(e),
+        targetPort: edgeTargetPort(e)
+      });
     }
   }
 
@@ -445,8 +558,12 @@ export function disconnectBoundaryEdges(project, ids, opts = {}) {
     // Pair entry sources with exit targets (linear chain: usually 1+1)
     for (const ent of entries) {
       for (const ex of exits) {
-        if (!getConnectError(project, ent.source, ex.target)) {
-          project.edges.push(newPathEdge(ent.source, ex.target));
+        const ports = {
+          sourcePort: ent.sourcePort,
+          targetPort: ex.targetPort
+        };
+        if (!getConnectError(project, ent.source, ex.target, ports)) {
+          project.edges.push(newPathEdge(ent.source, ex.target, ports));
           bridged += 1;
           // One out from entry source, one in to exit target — stop for this pair set
           // After first success from this entry, break inner (source used)
@@ -471,12 +588,12 @@ export function disconnectFromFamily(project, leavingIds, familyIds) {
   // Bridge mid-chain: pred (in family, not leaving) → node → succ (in family, not leaving)
   let bridged = 0;
   for (const id of leaving) {
-    const preds = documentPathEdges(project)
-      .filter(e => e.target === id && family.has(e.source) && !leaving.has(e.source))
-      .map(e => e.source);
-    const succs = documentPathEdges(project)
-      .filter(e => e.source === id && family.has(e.target) && !leaving.has(e.target))
-      .map(e => e.target);
+    const predEdges = documentPathEdges(project).filter(
+      e => e.target === id && family.has(e.source) && !leaving.has(e.source)
+    );
+    const succEdges = documentPathEdges(project).filter(
+      e => e.source === id && family.has(e.target) && !leaving.has(e.target)
+    );
 
     // Remove this node's path edges into/out of the family first (so slots free for bridge)
     project.edges = project.edges.filter(e => {
@@ -490,10 +607,14 @@ export function disconnectFromFamily(project, leavingIds, familyIds) {
       return true;
     });
 
-    for (const p of preds) {
-      for (const s of succs) {
-        if (!getConnectError(project, p, s)) {
-          project.edges.push(newPathEdge(p, s));
+    for (const pred of predEdges) {
+      for (const succ of succEdges) {
+        const ports = {
+          sourcePort: edgeSourcePort(pred),
+          targetPort: edgeTargetPort(succ)
+        };
+        if (!getConnectError(project, pred.source, succ.target, ports)) {
+          project.edges.push(newPathEdge(pred.source, succ.target, ports));
           bridged += 1;
         }
       }
@@ -534,7 +655,10 @@ export function findChildChainTail(project, parentId, excludeId = null) {
   if (kids.length === 0) return null;
 
   const freeOut = kids.filter(
-    id => !documentPathEdges(project).some(e => e.source === id)
+    id =>
+      !documentPathEdges(project).some(
+        e => e.source === id && edgeSourcePort(e) === 'bottom'
+      )
   );
   if (freeOut.length === 0) return null;
 
@@ -556,7 +680,13 @@ export function findChildChainTail(project, parentId, excludeId = null) {
 export function connectChildToChainTail(project, parentId, childId) {
   const child = project.nodes.find(n => n.id === childId);
   if (!child || isHeadNode(project, child)) return false;
-  if (documentPathEdges(project).some(e => e.target === childId)) return false;
+  if (
+    documentPathEdges(project).some(
+      e => e.target === childId && edgeTargetPort(e) === 'top'
+    )
+  ) {
+    return false;
+  }
 
   const tail = findChildChainTail(project, parentId, childId);
   if (!tail) return false;

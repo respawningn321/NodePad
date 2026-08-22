@@ -12,6 +12,8 @@
  */
 
 import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { occupiedPathPorts, isFlowPort } from '../model/edge.js';
+import { orderNodesForAssembly, assemblyIndexFor } from '../model/assembler.js';
 import { ensureHierarchyFields } from '../model/hierarchy.js';
 import { isContextLayerNode } from '../model/layers.js';
 import {
@@ -79,7 +81,14 @@ function fieldActions() {
 }
 
 /** Build DOM for a single node. selectedIds: string | string[] | Set | null */
-export function createNodeElement(project, node, selectedIds, reachable, editingId) {
+export function createNodeElement(
+  project,
+  node,
+  selectedIds,
+  reachable,
+  editingId,
+  extraFlags = {}
+) {
   ensureHierarchyFields(node);
   const head = isHeadNode(project, node);
   const isActiveHead = project.activeHeadId === node.id;
@@ -93,7 +102,11 @@ export function createNodeElement(project, node, selectedIds, reachable, editing
     isContainer,
     isCollapsed,
     isPlan,
-    showAttach: shouldEmitAttachHandle(project, node)
+    showAttach: shouldEmitAttachHandle(project, node),
+    connectedFlowPorts: new Set(
+      [...occupiedPathPorts(project, node.id)].filter(p => isFlowPort(p))
+    ),
+    assemblyIndex: extraFlags.assemblyIndex
   };
   const hasChildren =
     isContainer && Array.isArray(node.children) && node.children.length > 0;
@@ -263,7 +276,8 @@ export function renderAllNodes(
   selectedIds,
   editingId = null,
   editingField = 'body',
-  reachable = null
+  reachable = null,
+  opts = {}
 ) {
   if (!wrapperEl) wrapperEl = document.querySelector('.canvas-wrapper');
   if (!wrapperEl) return;
@@ -289,6 +303,10 @@ export function renderAllNodes(
   wrapperEl.querySelectorAll('.node-wrapper').forEach(el => el.remove());
 
   if (!reachable) reachable = getReachableNodes(project);
+  const showIndex = opts.showAssemblyIndex === true;
+  const assemblyOrder = showIndex
+    ? orderNodesForAssembly(project, reachable)
+    : null;
 
   // Precompute collapse + Context-layer hide set once per render
   const hiddenIds = new Set();
@@ -301,7 +319,9 @@ export function renderAllNodes(
   for (const node of sorted) {
     // Hide children while any ancestor container is collapsed
     if (hiddenIds.has(node.id)) continue;
-    const el = createNodeElement(project, node, selectedIds, reachable, editingId);
+    const el = createNodeElement(project, node, selectedIds, reachable, editingId, {
+      assemblyIndex: showIndex ? assemblyIndexFor(assemblyOrder, node.id) : null
+    });
     if (el) wrapperEl.appendChild(el);
   }
 

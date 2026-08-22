@@ -218,12 +218,18 @@ function renderAll() {
 
   // One reachability pass shared by nodes, edges, and Document View (4.6)
   const reachable = getReachableNodes(project);
+  const prefs = readAppSettings();
+  document.querySelector('.canvas-wrapper')?.classList.toggle(
+    'always-show-flow-ports',
+    prefs.alwaysShowFlowPorts === true
+  );
   renderAllNodes(
     project,
     getSelectedIds(),
     getEditing(),
     getEditingField(),
-    reachable
+    reachable,
+    { showAssemblyIndex: prefs.showAssemblyIndex === true }
   );
   // Cancel pending light edge frame; full render wins
   if (edgesRaf != null) {
@@ -581,6 +587,8 @@ async function init() {
       return {
         contextLayerVisible: getState().contextLayerVisible === true,
         newProjectShowPlans: prefs.newProjectShowPlans === true,
+        alwaysShowFlowPorts: prefs.alwaysShowFlowPorts === true,
+        showAssemblyIndex: prefs.showAssemblyIndex === true,
         recentProjects: prefs.recentProjects,
         frontierApiKey: prefs.frontierApiKey
       };
@@ -597,6 +605,24 @@ async function init() {
           newProjectShowPlans: checked
         });
         if (settingsPanel) settingsPanel.sync();
+        return;
+      }
+      if (id === 'always-show-flow-ports') {
+        writeAppSettings({
+          ...readAppSettings(),
+          alwaysShowFlowPorts: checked
+        });
+        if (settingsPanel) settingsPanel.sync();
+        renderAll();
+        return;
+      }
+      if (id === 'show-assembly-index') {
+        writeAppSettings({
+          ...readAppSettings(),
+          showAssemblyIndex: checked
+        });
+        if (settingsPanel) settingsPanel.sync();
+        renderAll();
       }
     },
     onSecretChange(id, value) {

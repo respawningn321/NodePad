@@ -14,6 +14,7 @@
 
 import { getChildIds, getNode } from './hierarchy.js';
 import { isDocumentLayerNode, isDocumentPathEdge } from './layers.js';
+import { isFlowPathEdge } from './edge.js';
 import { translatePlain } from './translators/plain.js';
 import { translateJson } from './translators/json.js';
 import { translateYaml } from './translators/yaml.js';
@@ -311,12 +312,27 @@ export function orderNodesForAssembly(project, reachable) {
       }
     }
 
-    // Follow outgoing document path edges (external chain / sibling chain)
+    // Vertical outgoing to completion, then left-to-right Flow (Decisions §7)
+    const outgoing = [];
     for (const edge of project.edges) {
       if (!isDocumentPathEdge(edge)) continue;
       if (edge.source === id && reachable.has(edge.target)) {
-        visit(edge.target);
+        outgoing.push(edge);
       }
+    }
+    outgoing.sort((a, b) => {
+      const aFlow = isFlowPathEdge(a) ? 1 : 0;
+      const bFlow = isFlowPathEdge(b) ? 1 : 0;
+      if (aFlow !== bFlow) return aFlow - bFlow;
+      if (!aFlow) return 0;
+      const na = nodeMap.get(a.target);
+      const nb = nodeMap.get(b.target);
+      if (!na || !nb) return 0;
+      if (na.position.x !== nb.position.x) return na.position.x - nb.position.x;
+      return (na.position.y || 0) - (nb.position.y || 0);
+    });
+    for (const edge of outgoing) {
+      visit(edge.target);
     }
   }
 
@@ -331,6 +347,18 @@ export function orderNodesForAssembly(project, reachable) {
   for (const id of remaining) visit(id);
 
   return out;
+}
+
+/**
+ * 1-based assembly index for a node in an order list, or null if absent.
+ * @param {string[]} order
+ * @param {string} nodeId
+ * @returns {number|null}
+ */
+export function assemblyIndexFor(order, nodeId) {
+  if (!order || !nodeId) return null;
+  const i = order.indexOf(nodeId);
+  return i >= 0 ? i + 1 : null;
 }
 
 /**

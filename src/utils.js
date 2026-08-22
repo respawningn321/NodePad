@@ -48,6 +48,17 @@ export function getAttachHandle(node, isHead = false, side = 'left') {
 }
 
 /**
+ * Group Flow port — left/right, above attach diamonds so the families never share a hit target.
+ */
+export function getFlowHandle(node, isHead = false, side = 'left') {
+  const y = node.position.y + getNodeVisualHeight(node, isHead) * 0.28;
+  if (side === 'right') {
+    return { x: node.position.x + (node.width || 0), y };
+  }
+  return { x: node.position.x, y };
+}
+
+/**
  * Facing left/right ports for a Context-layer line (attach or link).
  * Computed from live centers each paint — not stored on the edge — so
  * moving a Plan past a document (or another Plan) swaps the ports.

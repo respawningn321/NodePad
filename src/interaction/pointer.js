@@ -50,7 +50,12 @@ import {
   applyStructuralDrop,
   resolveInsertHover
 } from '../model/structuralDrop.js';
-import { getBottomHandle, getTopHandle, getAttachHandle } from '../utils.js';
+import {
+  getBottomHandle,
+  getTopHandle,
+  getAttachHandle,
+  getFlowHandle
+} from '../utils.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
 import { isEmptyStateTarget } from '../view/emptyState.js';
 import {
@@ -570,14 +575,20 @@ function onMouseMove(e) {
             )
           : connectHandleType === 'top'
             ? getTopHandle(sourceNode)
-            : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-      createTempLine(
-        handle.x,
-        handle.y,
-        canvasPos.x,
-        canvasPos.y,
-        connectHandleType === 'attach' ? 'link' : 'path'
-      );
+            : connectHandleType === 'left' || connectHandleType === 'right'
+              ? getFlowHandle(
+                  sourceNode,
+                  isHeadNode(project, sourceNode),
+                  connectHandleType
+                )
+              : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+      const tempKind =
+        connectHandleType === 'attach'
+          ? 'link'
+          : connectHandleType === 'left' || connectHandleType === 'right'
+            ? 'flow'
+            : 'path';
+      createTempLine(handle.x, handle.y, canvasPos.x, canvasPos.y, tempKind);
     }
   }
 }
@@ -761,6 +772,7 @@ function onMouseUp(e) {
     connectAttachSide = 'left';
     connectCreateArmed = false;
     setAttachingFromPlan(false);
+    setFlowingFromGroup(false);
   }
 }
 
@@ -835,8 +847,23 @@ function finishConnection(e) {
         targetId = currentConnectId;
       }
 
+      let ports = undefined;
+      if (connectHandleType === 'right' && otherType === 'left') {
+        sourceId = currentConnectId;
+        targetId = otherId;
+        ports = { sourcePort: 'right', targetPort: 'left' };
+      } else if (connectHandleType === 'left' && otherType === 'right') {
+        sourceId = currentConnectId;
+        targetId = otherId;
+        ports = { sourcePort: 'left', targetPort: 'right' };
+      } else if (connectHandleType === 'left' && otherType === 'left') {
+        sourceId = null;
+      } else if (connectHandleType === 'right' && otherType === 'right') {
+        sourceId = null;
+      }
+
       if (sourceId && targetId) {
-        const result = tryConnect(sourceId, targetId);
+        const result = tryConnect(sourceId, targetId, ports);
         if (result.ok) {
           onRender();
         } else if (result.reason) {
@@ -855,8 +882,10 @@ function finishConnection(e) {
 
   // Not a successful handle connect: Shift intent → create + connect (ticket 4.14).
   // Plain release cancels so users can abort or rearrange before connecting.
+  // Flow handles do not Shift-create (leaves have no Flow ports).
   if (!wantCreate) return;
   if (!currentConnectId || !connectHandleType) return;
+  if (connectHandleType === 'left' || connectHandleType === 'right') return;
 
   // Do not spawn under chrome panels (code view / menus). Node bodies and
   // empty canvas both allowed so container wells and near-misses still work.
@@ -897,6 +926,11 @@ function setAttachingFromPlan(on) {
   wrapperElRef.classList.toggle('is-attaching-from-plan', !!on);
 }
 
+function setFlowingFromGroup(on) {
+  if (!wrapperElRef) return;
+  wrapperElRef.classList.toggle('is-flowing-from-group', !!on);
+}
+
 function startConnection(handleEl, downEvent = null) {
   const nodeId = handleEl.dataset.nodeId;
   const handleType = handleEl.dataset.handleType;
@@ -908,6 +942,12 @@ function startConnection(handleEl, downEvent = null) {
     return;
   }
   if (handleType === 'attach' && !isContextLayerNode(node)) return;
+  if (
+    (handleType === 'left' || handleType === 'right') &&
+    (isFileContainer(node) || !node.isContainer || isContextLayerNode(node))
+  ) {
+    return;
+  }
 
   isConnecting = true;
   currentConnectId = nodeId;
@@ -920,6 +960,7 @@ function startConnection(handleEl, downEvent = null) {
     (downEvent && (downEvent.shiftKey || downEvent.getModifierState?.('Shift')))
   );
   if (handleType === 'attach') setAttachingFromPlan(true);
+  if (handleType === 'left' || handleType === 'right') setFlowingFromGroup(true);
 }
 
 function onDblClick(e) {
