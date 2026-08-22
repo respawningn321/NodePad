@@ -748,7 +748,7 @@ export function initUI(handlers) {
       }
     }
 
-    // Container flag (single document node — Plans are not containers)
+    // Container flag — document-layer only (Group mints Plan containers)
     const setContainerItem = ctxMenu.querySelector('#ctx-set-container');
     const unsetContainerItem = ctxMenu.querySelector('#ctx-unset-container');
     if (setContainerItem) {
@@ -828,15 +828,29 @@ export function initUI(handlers) {
         'Reset width/height to default (or fit container to children)';
     }
 
-    // Group / To File — document selection only (Plans stay off the document path)
     const groupItem = ctxMenu.querySelector('#ctx-group');
     const documentCount = Math.max(0, count - (options.planCount || (hasPlan ? 1 : 0)));
     if (groupItem) {
-      const showGroup = documentCount >= 1 && headCount === 0;
+      const planCount = Number(options.planCount);
+      const plans =
+        Number.isFinite(planCount) && planCount >= 0
+          ? planCount
+          : hasPlan
+            ? 1
+            : 0;
+      const showPlanGroup = documentCount === 0 && plans >= 1 && headCount === 0;
+      const showGroup =
+        (documentCount >= 1 && headCount === 0) || showPlanGroup;
       groupItem.style.display = showGroup ? 'block' : 'none';
-      groupItem.textContent =
-        documentCount > 1 ? `Group (${documentCount})` : 'Group';
-      groupItem.title = 'Wrap document nodes in a Group container (Plans ignored)';
+      if (showPlanGroup) {
+        groupItem.textContent = plans > 1 ? `Group (${plans})` : 'Group';
+        groupItem.title = 'Wrap Plan Nodes in a Plan container';
+      } else {
+        groupItem.textContent =
+          documentCount > 1 ? `Group (${documentCount})` : 'Group';
+        groupItem.title =
+          'Wrap document nodes in a Group container (Plans ignored)';
+      }
     }
     const toFileItem = ctxMenu.querySelector('#ctx-to-file');
     if (toFileItem) {
@@ -878,19 +892,31 @@ export function initUI(handlers) {
         count === 2 ? 'Connect by position' : `Connect by position (${count})`;
     }
     if (attachItem) {
-      const mixed = count >= 2 && hasPlan && !!options.hasDocument;
+      const loose = Number(options.loosePlanCount);
+      const loosePlans =
+        Number.isFinite(loose) && loose >= 0
+          ? loose
+          : Number.isFinite(Number(options.planCount))
+            ? Number(options.planCount)
+            : hasPlan
+              ? 1
+              : 0;
+      const mixed = count >= 2 && loosePlans >= 1 && !!options.hasDocument;
       attachItem.style.display = mixed ? 'block' : 'none';
       attachItem.textContent = count === 2 ? 'Attach Plan' : `Attach Plans (${count})`;
       attachItem.title = 'Attach selected Plans to selected document nodes';
     }
     if (linkItem) {
+      const loose = Number(options.loosePlanCount);
       const planCount = Number(options.planCount);
       const plans =
-        Number.isFinite(planCount) && planCount >= 0
-          ? planCount
-          : hasPlan
-            ? count
-            : 0;
+        Number.isFinite(loose) && loose >= 0
+          ? loose
+          : Number.isFinite(planCount) && planCount >= 0
+            ? planCount
+            : hasPlan
+              ? count
+              : 0;
       linkItem.style.display = plans >= 2 ? 'block' : 'none';
       linkItem.textContent = plans === 2 ? 'Link Plans' : `Link Plans (${plans})`;
       linkItem.title = 'Link selected Plans to each other (does not affect Document View)';

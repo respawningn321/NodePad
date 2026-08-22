@@ -69,8 +69,9 @@ export function getNodeVisualClasses(
   if (isActiveHead) classes.push('active-head');
   if (isPlan) classes.push('plan');
   if (isContainer) classes.push('container-node');
-  if (isContainer && !head) classes.push('normal-container');
+  if (isContainer && !head && !isPlan) classes.push('normal-container');
   if (isContainer && head) classes.push('head-container');
+  if (isContainer && isPlan) classes.push('plan-container');
 
   // Active path from activeHeadId only (4.2). Non-active Heads never dim.
   // Plans are not document content — never dim as inactive path nodes.
@@ -148,6 +149,7 @@ export function buildContainerWell(node, head, hasChildren) {
 export function shouldEmitAttachHandle(project, node) {
   if (!project || !node) return false;
   if (!isContextLayerVisible(project)) return false;
+  if (isContextLayerNode(node) && node.parentId) return false;
   return isContextLayerNode(node) || isDocumentLayerNode(node);
 }
 

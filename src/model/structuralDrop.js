@@ -17,8 +17,9 @@ import {
   reparentOnto,
   attachChild,
   getDescendantIds,
-  wouldCreateHierarchyCycle,
-  sealFilePath
+  getNestError,
+  sealFilePath,
+  planEdgesWerePromoted
 } from './hierarchy.js';
 import {
   isOutsideParentBounds,
@@ -433,12 +434,9 @@ function applyNest(project, childIds, parentId) {
   for (const childId of toNest) {
     const child = project.nodes.find(n => n.id === childId);
     if (!child) return { ok: false, code: 'nest', reason: 'Node not found' };
-    if (wouldCreateHierarchyCycle(project, childId, parentId)) {
-      return {
-        ok: false,
-        code: 'nest',
-        reason: 'Cannot parent a node into its own descendant'
-      };
+    const nestErr = getNestError(project, parentId, childId);
+    if (nestErr) {
+      return { ok: false, code: 'nest', reason: nestErr };
     }
   }
 
@@ -454,10 +452,16 @@ function applyNest(project, childIds, parentId) {
     const ok = reparentOnto(project, childId, parentId);
     if (!ok) return { ok: false, code: 'nest', reason: 'Could not reparent' };
     if (parent.isHead) sealFilePath(project, parentId);
-    return { ok: true, code: 'nest', count: 1 };
+    return {
+      ok: true,
+      code: 'nest',
+      count: 1,
+      promoted: planEdgesWerePromoted()
+    };
   }
 
   let count = 0;
+  let promoted = false;
   for (const childId of toNest) {
     const child = project.nodes.find(n => n.id === childId);
     if (!child) continue;
@@ -474,6 +478,7 @@ function applyNest(project, childIds, parentId) {
     if (!ok) {
       return { ok: false, code: 'nest', reason: 'Could not reparent' };
     }
+    if (planEdgesWerePromoted()) promoted = true;
     count += 1;
   }
 
@@ -483,5 +488,5 @@ function applyNest(project, childIds, parentId) {
   fitContainerAndAncestors(project, parentId);
   if (parent.isHead) sealFilePath(project, parentId);
 
-  return { ok: true, code: 'nest', count };
+  return { ok: true, code: 'nest', count, promoted };
 }

@@ -168,6 +168,10 @@ export function getAttachError(project, aId, bId) {
     return 'Attach links a Plan to a document node';
   }
 
+  if (ends.plan.parentId) {
+    return 'Nested Plans cannot Attach';
+  }
+
   const already = (project.edges || []).some(e => {
     if (!isContextAttachEdge(e)) return false;
     return (
@@ -208,6 +212,10 @@ export function getLinkError(project, aId, bId) {
     return 'Link joins two Plans';
   }
 
+  if (a.parentId || b.parentId) {
+    return 'Nested Plans cannot Link';
+  }
+
   const already = (project.edges || []).some(e => {
     if (!isContextLinkEdge(e)) return false;
     return (
@@ -227,6 +235,94 @@ export function createLinkEdge(project, aId, bId) {
   if (getLinkError(project, aId, bId)) return false;
   project.edges.push(newLinkEdge(aId, bId));
   return true;
+}
+
+function emptyPromoteStats() {
+  return { attachMoved: 0, linkMoved: 0, linkDropped: 0 };
+}
+
+/**
+ * Move a nested Plan's Attach/Link onto its Plan container (union).
+ * Strips the child. Drops Links that are now internal to the container.
+ * @returns {{ attachMoved: number, linkMoved: number, linkDropped: number }}
+ */
+export function promotePlanEdgesToContainer(project, containerId, childId) {
+  const stats = emptyPromoteStats();
+  if (!project || !containerId || !childId || containerId === childId) {
+    return stats;
+  }
+  const container = project.nodes.find(n => n.id === containerId);
+  if (!container) return stats;
+
+  const family = new Set([containerId, ...(container.children || [])]);
+  family.add(childId);
+
+  const attachTargets = [];
+  const seenDocs = new Set();
+  const linkOthers = [];
+  const seenOthers = new Set();
+  const next = [];
+
+  for (const edge of project.edges || []) {
+    if (isContextAttachEdge(edge)) {
+      if (edge.source !== childId && edge.target !== childId) {
+        next.push(edge);
+        continue;
+      }
+      const ends = attachEndpoints(project, edge.source, edge.target);
+      if (ends && ends.plan.id === childId && !seenDocs.has(ends.document.id)) {
+        seenDocs.add(ends.document.id);
+        attachTargets.push(ends.document.id);
+      }
+      continue;
+    }
+    if (isContextLinkEdge(edge)) {
+      if (edge.source !== childId && edge.target !== childId) {
+        next.push(edge);
+        continue;
+      }
+      const other = edge.source === childId ? edge.target : edge.source;
+      if (family.has(other)) {
+        stats.linkDropped += 1;
+      } else if (!seenOthers.has(other)) {
+        seenOthers.add(other);
+        linkOthers.push(other);
+      }
+      continue;
+    }
+    next.push(edge);
+  }
+
+  const hasAttach = (planId, docId) =>
+    next.some(
+      e => isContextAttachEdge(e) && e.source === planId && e.target === docId
+    );
+  const hasLink = (a, b) =>
+    next.some(
+      e =>
+        isContextLinkEdge(e) &&
+        ((e.source === a && e.target === b) || (e.source === b && e.target === a))
+    );
+
+  for (const docId of attachTargets) {
+    if (!hasAttach(containerId, docId)) {
+      next.push(newAttachEdge(containerId, docId));
+    }
+    stats.attachMoved += 1;
+  }
+  for (const otherId of linkOthers) {
+    if (otherId === containerId || family.has(otherId)) {
+      stats.linkDropped += 1;
+      continue;
+    }
+    if (!hasLink(containerId, otherId)) {
+      next.push(newLinkEdge(containerId, otherId));
+    }
+    stats.linkMoved += 1;
+  }
+
+  project.edges = next;
+  return stats;
 }
 
 /**

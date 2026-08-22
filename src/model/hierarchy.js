@@ -11,15 +11,24 @@
  * @see CONTEXT.md — Container, Nest, Unparent, Head
  */
 
-import { nextId, isFileContainer, isHeadNode, enclosingFileId } from './node.js';
+import {
+  nextId,
+  isFileContainer,
+  isPlanContainer,
+  isGroupContainer,
+  isHeadNode,
+  enclosingFileId
+} from './node.js';
 import {
   disconnectFromFamily,
-  connectChildToChainTail
+  connectChildToChainTail,
+  promotePlanEdgesToContainer
 } from './edge.js';
 import {
   isDocumentPathEdge,
   isContextLayerNode,
-  LAYER_DOCUMENT
+  LAYER_DOCUMENT,
+  LAYER_CONTEXT
 } from './layers.js';
 import {
   CONTAINER_PAD,
@@ -36,7 +45,24 @@ import {
   translateSubtree
 } from './containerGeometry.js';
 
-export { isFileContainer, enclosingFileId };
+export { isFileContainer, isPlanContainer, isGroupContainer, enclosingFileId };
+
+let lastPlanEdgePromote = { attachMoved: 0, linkMoved: 0, linkDropped: 0 };
+
+export function getLastPlanEdgePromote() {
+  return lastPlanEdgePromote;
+}
+
+export function planEdgesWerePromoted(stats = lastPlanEdgePromote) {
+  return !!(
+    stats &&
+    (stats.attachMoved || stats.linkMoved || stats.linkDropped)
+  );
+}
+
+function emptyPromoteStats() {
+  return { attachMoved: 0, linkMoved: 0, linkDropped: 0 };
+}
 
 /** Ensure hierarchy fields exist on a node (in-place). */
 export function ensureHierarchyFields(node) {
@@ -192,6 +218,39 @@ export function detachFromParent(project, nodeId) {
 }
 
 /**
+ * Why Nest would fail, or null if allowed.
+ * Plan Nodes nest only into a Plan container; Plan containers do not Nest.
+ */
+export function getNestError(project, parentId, childId) {
+  if (!parentId || !childId) return 'Invalid drop target';
+  if (parentId === childId) return 'Invalid drop target';
+  if (wouldCreateHierarchyCycle(project, childId, parentId)) {
+    return 'Cannot nest a node into its own descendant';
+  }
+  const parent = getNode(project, parentId);
+  const child = getNode(project, childId);
+  if (!parent || !child) return 'Node not found';
+
+  if (isPlanContainer(child)) {
+    return 'Cannot nest Plan containers';
+  }
+  if (isContextLayerNode(child)) {
+    if (!isPlanContainer(parent)) {
+      return 'Plans can only nest into a Plan container';
+    }
+    return null;
+  }
+  if (isPlanContainer(parent)) {
+    return 'Plan containers hold Plan Nodes only';
+  }
+  // Group / File cannot hold a Head or File.
+  if (isHeadNode(project, child)) {
+    return 'Cannot nest a Head into this container';
+  }
+  return null;
+}
+
+/**
  * Attach child under parent. Makes parent a container.
  * @param {{ rewireEdges?: boolean, fit?: boolean, connectChain?: boolean }} [opts]
  *   connectChain=false skips auto chain-append when the caller already wired edges
@@ -201,24 +260,20 @@ export function attachChild(project, parentId, childId, opts = {}) {
   const rewireEdges = opts.rewireEdges !== false;
   const fit = opts.fit !== false;
   const connectChain = opts.connectChain !== false;
+  lastPlanEdgePromote = emptyPromoteStats();
 
-  if (wouldCreateHierarchyCycle(project, childId, parentId)) return false;
+  if (getNestError(project, parentId, childId)) return false;
   const parent = getNode(project, parentId);
   const child = getNode(project, childId);
   if (!parent || !child) return false;
-  if (parentId === childId) return false;
-  // Group / regular containers cannot hold a Head or File.
-  if (isHeadNode(project, child) && !isFileContainer(parent)) return false;
-  // A File cannot hold another File / Head.
-  if (isHeadNode(project, child) && isFileContainer(parent)) return false;
-  if (isContextLayerNode(child)) return false;
 
   ensureHierarchyFields(parent);
   ensureHierarchyFields(child);
 
-  const parentIsFile = !!(parent.isHead || isFileContainer(parent));
-  const doRewire = parentIsFile ? false : rewireEdges;
-  const doChain = parentIsFile ? false : connectChain;
+  const skipDocPath =
+    !!(parent.isHead || isFileContainer(parent)) || isPlanContainer(parent);
+  const doRewire = skipDocPath ? false : rewireEdges;
+  const doChain = skipDocPath ? false : connectChain;
 
   // Already attached
   if (child.parentId === parentId && parent.children.includes(childId)) {
@@ -236,6 +291,13 @@ export function attachChild(project, parentId, childId, opts = {}) {
   if (doRewire) rewireExternalEdgesToParent(project, parentId, [childId]);
   if (doChain) connectChildToChainTail(project, parentId, childId);
   if (parent.isHead) parent.isContainer = true;
+  if (isPlanContainer(parent) && isContextLayerNode(child)) {
+    lastPlanEdgePromote = promotePlanEdgesToContainer(
+      project,
+      parentId,
+      childId
+    );
+  }
   if (fit) {
     ensureChildInWell(project, parentId, childId);
     fitContainerToChildren(project, parentId);
@@ -459,6 +521,20 @@ function documentMembers(project, ids) {
   return list;
 }
 
+function planNodeMembers(project, ids) {
+  const list = [];
+  const seen = new Set();
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    const n = getNode(project, id);
+    if (!n || !isContextLayerNode(n)) continue;
+    if (isPlanContainer(n)) return null;
+    seen.add(id);
+    list.push(n);
+  }
+  return list;
+}
+
 function rectsOverlap(a, b) {
   const aw = a.width || DEFAULT_NODE_W;
   const ah = a.height || DEFAULT_NODE_H;
@@ -548,27 +624,34 @@ export function promoteHeadToFile(project, headId, memberIds) {
  *
  * Group (not a Head) only nests: existing document path edges stay on the
  * selected nodes. To File (asHead) mints a sealed File — no path in or out.
+ * asPlanContainer wraps loose Plan Nodes as a Context-layer Plan container.
  *
- * @param {{ asHead?: boolean, title?: string, rewireEdges?: boolean, connectChain?: boolean }} [opts]
+ * @param {{ asHead?: boolean, asPlanContainer?: boolean, title?: string, rewireEdges?: boolean, connectChain?: boolean }} [opts]
  * @returns {object|null} the new container node
  */
 export function wrapNodesInContainer(project, ids, opts = {}) {
-  const asHead = !!opts.asHead;
-  const title = opts.title != null ? opts.title : asHead ? '' : 'Group';
-  const rewireExternal = asHead ? false : opts.rewireEdges === true;
-  const connectChain = asHead ? false : opts.connectChain === true;
+  const asPlanContainer = !!opts.asPlanContainer;
+  const asHead = asPlanContainer ? false : !!opts.asHead;
+  const title =
+    opts.title != null ? opts.title : asHead || asPlanContainer ? '' : 'Group';
+  const rewireExternal = asHead || asPlanContainer ? false : opts.rewireEdges === true;
+  const connectChain = asHead || asPlanContainer ? false : opts.connectChain === true;
 
-  const list = documentMembers(project, ids);
-  if (list.length === 0) return null;
-  if (list.some(n => isHeadNode(project, n))) return null;
+  const list = asPlanContainer
+    ? planNodeMembers(project, ids)
+    : documentMembers(project, ids);
+  if (!list || list.length === 0) return null;
+  if (!asPlanContainer && list.some(n => isHeadNode(project, n))) return null;
 
   const topLevel = topLevelNodes(project, list);
   if (topLevel.length === 0) return null;
 
   const sourceFiles = new Set();
-  for (const n of topLevel) {
-    const fid = enclosingFileId(project, n.id);
-    if (fid) sourceFiles.add(fid);
+  if (!asPlanContainer) {
+    for (const n of topLevel) {
+      const fid = enclosingFileId(project, n.id);
+      if (fid) sourceFiles.add(fid);
+    }
   }
 
   let minX = Infinity;
@@ -618,7 +701,7 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     contentBandHeight: CONTAINER_CONTENT_MIN_H,
     expandPushes: null,
     settings: {},
-    layer: LAYER_DOCUMENT
+    layer: asPlanContainer ? LAYER_CONTEXT : LAYER_DOCUMENT
   };
   project.nodes.push(container);
 
@@ -630,20 +713,31 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
     }
   }
 
-  if (sharedParent && !(asHead && isFileContainer(getNode(project, sharedParent)))) {
+  // New Plan containers stay on the canvas.
+  if (
+    !asPlanContainer &&
+    sharedParent &&
+    !(asHead && isFileContainer(getNode(project, sharedParent)))
+  ) {
     attachChild(project, sharedParent, container.id, {
       rewireEdges: false,
       fit: false
     });
   }
 
+  const promote = emptyPromoteStats();
   for (const n of topLevel) {
     attachChild(project, container.id, n.id, {
       rewireEdges: false,
       fit: false,
       connectChain
     });
+    const p = lastPlanEdgePromote;
+    promote.attachMoved += p.attachMoved;
+    promote.linkMoved += p.linkMoved;
+    promote.linkDropped += p.linkDropped;
   }
+  lastPlanEdgePromote = promote;
 
   if (rewireExternal) {
     rewireExternalEdgesToParent(

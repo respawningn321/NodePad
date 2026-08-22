@@ -75,6 +75,7 @@ import {
   doGroupSelection,
   doSelectionToFile,
   getLastHierarchyError,
+  planEdgesWerePromoted,
   doRemoveFromContainer,
   doResetNodeSize
 } from './session/hierarchyCommands.js';
@@ -438,6 +439,10 @@ async function init() {
           planCount: ids.filter(id =>
             isContextLayerNode(project.nodes.find(n => n.id === id))
           ).length,
+          loosePlanCount: ids.filter(id => {
+            const n = project.nodes.find(node => node.id === id);
+            return n && isContextLayerNode(n) && !n.parentId;
+          }).length,
           hasDocument: ids.some(id => {
             const n = project.nodes.find(node => node.id === id);
             return n && !isContextLayerNode(n);
@@ -1060,7 +1065,9 @@ async function init() {
         showToast(
           messageForGroup(!!container, {
             empty,
-            multiHead: err === 'multi-head'
+            multiHead: err === 'multi-head',
+            nestedPlanContainer: err === 'nested-plan-container',
+            promoted: !!container && planEdgesWerePromoted()
           })
         );
       }

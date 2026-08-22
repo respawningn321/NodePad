@@ -67,7 +67,7 @@ import {
   beginMarqueeSuppressPan
 } from '../view/canvas.js';
 import { snapToGrid } from '../model/project.js';
-import { showToast } from '../view/toast.js';
+import { showToast, messageForNest } from '../view/toast.js';
 
 let isDragging = false;
 let isResizing = false;
@@ -717,9 +717,11 @@ function onMouseUp(e) {
           } else if (result.code === 'insert') {
             showToast('Inserted into connection');
           } else if (result.code === 'nest') {
-            const n = result.count != null ? result.count : 1;
             showToast(
-              n > 1 ? `Nested ${n} into container` : 'Nested into container'
+              messageForNest(true, {
+                count: result.count != null ? result.count : 1,
+                promoted: !!result.promoted
+              })
             );
           }
         } else if (result.reason) {
@@ -975,6 +977,10 @@ function onContextClick(e) {
         planCount: ids.filter(id =>
           isContextLayerNode(project.nodes.find(n => n.id === id))
         ).length,
+        loosePlanCount: ids.filter(id => {
+          const n = project.nodes.find(node => node.id === id);
+          return n && isContextLayerNode(n) && !n.parentId;
+        }).length,
         hasDocument: ids.some(id => {
           const n = project.nodes.find(node => node.id === id);
           return n && !isContextLayerNode(n);

@@ -15,6 +15,8 @@ import {
   LAYER_DOCUMENT,
   LAYER_CONTEXT,
   normalizeNodeLayer,
+  isDocumentLayerNode,
+  isContextLayerNode,
   isDocumentPathEdge,
   isHiddenByContextLayer
 } from './layers.js';
@@ -56,6 +58,24 @@ export function isHeadNode(project, nodeOrId) {
 /** A Head that is also a Container — sealed document path (File container). */
 export function isFileContainer(node) {
   return !!(node && node.isHead && node.isContainer);
+}
+
+/**
+ * Context-layer Container. Not a Head, File, or Group.
+ * Children are Plan Nodes only.
+ */
+export function isPlanContainer(node) {
+  return !!(node && node.isContainer && !node.isHead && isContextLayerNode(node));
+}
+
+/** Document-layer regular Container created by Group. Not a Head or File. */
+export function isGroupContainer(node) {
+  return !!(
+    node &&
+    node.isContainer &&
+    !node.isHead &&
+    isDocumentLayerNode(node)
+  );
 }
 
 /**

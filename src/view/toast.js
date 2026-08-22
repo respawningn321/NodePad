@@ -59,9 +59,28 @@ export function messageForDelete(ok, count = 0, opts = {}) {
  */
 export function messageForGroup(ok, opts = {}) {
   if (opts.multiHead) return 'Cannot group more than one Head';
+  if (opts.nestedPlanContainer) return 'Cannot nest Plan containers';
+  if (ok && opts.promoted) {
+    return 'Grouped. Attach and Link moved onto the Plan container';
+  }
   if (ok) return 'Grouped into container';
   if (opts.empty) return 'Select at least one node to group';
   return 'Could not group selection';
+}
+
+/**
+ * @param {boolean} ok
+ * @param {{ count?: number, promoted?: boolean, reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForNest(ok, opts = {}) {
+  if (!ok) return opts.reason || 'Could not nest';
+  if (opts.promoted) {
+    return 'Nested. Attach and Link moved onto the Plan container';
+  }
+  const n = opts.count || 0;
+  if (n > 1) return `Nested ${n} into container`;
+  return 'Nested into container';
 }
 
 /**

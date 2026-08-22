@@ -11,7 +11,8 @@ import {
   moveNode,
   setNodeHeight,
   isHeadNode,
-  isHiddenOnCanvas
+  isHiddenOnCanvas,
+  isPlanContainer
 } from '../model/node.js';
 import { isContextLayerNode } from '../model/layers.js';
 import { snapToGrid } from '../model/project.js';
@@ -27,7 +28,8 @@ import {
   ensureHierarchyFields,
   getDescendantIds,
   isHiddenByCollapse,
-  removeFromContainer
+  removeFromContainer,
+  planEdgesWerePromoted
 } from '../model/hierarchy.js';
 import {
   fitContainerAndAncestors,
@@ -258,6 +260,8 @@ export function getLastHierarchyError() {
   return lastHierarchyError;
 }
 
+export { planEdgesWerePromoted };
+
 function documentAndHeads(project, ids) {
   const documentIds = [];
   const heads = [];
@@ -273,10 +277,27 @@ function documentAndHeads(project, ids) {
   return { documentIds, heads };
 }
 
+function planSelection(project, ids) {
+  const planIds = [];
+  let hasPlanContainer = false;
+  const seen = new Set();
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    const n = project.nodes.find(x => x.id === id);
+    if (!n || !isContextLayerNode(n)) continue;
+    seen.add(id);
+    if (isPlanContainer(n)) hasPlanContainer = true;
+    planIds.push(id);
+  }
+  return { planIds, hasPlanContainer };
+}
+
 /**
  * Multi-select → Group: wrap non-Head document nodes in a Group container.
+ * All-Plan selection → wrap loose Plan Nodes in a Plan container.
  * One Head in the selection → To File (promote). Two or more Heads → refuse.
- * @returns {object|null} Group container or promoted File
+ * Plan containers in an all-Plan selection → refuse.
+ * @returns {object|null} Group container, Plan container, or promoted File
  */
 export function doGroupSelection(ids) {
   lastHierarchyError = null;
@@ -284,8 +305,29 @@ export function doGroupSelection(ids) {
   const list = resolveSelectionIds(ids);
   const { documentIds, heads } = documentAndHeads(project, list);
   if (documentIds.length === 0) {
-    lastHierarchyError = 'empty';
-    return null;
+    const { planIds, hasPlanContainer } = planSelection(project, list);
+    if (hasPlanContainer) {
+      lastHierarchyError = 'nested-plan-container';
+      return null;
+    }
+    if (planIds.length === 0) {
+      lastHierarchyError = 'empty';
+      return null;
+    }
+    pushUndo();
+    const container = wrapNodesInContainer(project, planIds, {
+      asHead: false,
+      asPlanContainer: true,
+      title: ''
+    });
+    if (!container) {
+      popUndo();
+      lastHierarchyError = 'empty';
+      return null;
+    }
+    applySelectionAfterCommand([container.id]);
+    scheduleAutosave();
+    return container;
   }
   if (heads.length >= 2) {
     lastHierarchyError = 'multi-head';
