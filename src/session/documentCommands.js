@@ -5,11 +5,18 @@
  * - Head activation, tabs, create Head
  * - Head assembly settings (spacing, indent, document type, JSON layout, …)
  * - Dual-path Structure controls via documentStructure.js (not a parallel flag forest)
- * - Document View panel flags (open, show titles)
+ * - Side panel flags (Document View / Package View, show titles)
  * - Context layer / Show plans visibility
  */
 
-import { snapToGrid } from '../model/project.js';
+import {
+  snapToGrid,
+  getSidePanel,
+  writeSidePanel,
+  SIDE_PANEL_HIDDEN,
+  SIDE_PANEL_DOCUMENT,
+  SIDE_PANEL_PACKAGE
+} from '../model/project.js';
 import { createHeadNode } from '../model/node.js';
 import { isContextLayerNode } from '../model/layers.js';
 import {
@@ -533,19 +540,45 @@ export function getReachable() {
   return getReachableNodes(getProject());
 }
 
-/** Toggle Document View open flag */
-export function toggleCodeView() {
+/**
+ * Set the side panel mode. Opening Document closes Package and vice versa.
+ * @param {'hidden'|'document'|'package'} mode
+ * @returns {'hidden'|'document'|'package'}
+ */
+export function setSidePanel(mode) {
   const project = getProject();
-  project.codeViewOpen = !project.codeViewOpen;
+  const next = writeSidePanel(project, mode);
   scheduleAutosave();
-  return project.codeViewOpen;
+  return next;
 }
 
-/** Set Document View open */
-export function setCodeViewOpen(open) {
+/** Toggle Document View: document ↔ hidden (Package → document). */
+export function toggleCodeView() {
   const project = getProject();
-  project.codeViewOpen = !!open;
+  const next =
+    getSidePanel(project) === SIDE_PANEL_DOCUMENT
+      ? SIDE_PANEL_HIDDEN
+      : SIDE_PANEL_DOCUMENT;
+  writeSidePanel(project, next);
   scheduleAutosave();
+  return next === SIDE_PANEL_DOCUMENT;
+}
+
+/** Toggle Package View: package ↔ hidden (Document → package). */
+export function togglePackageView() {
+  const project = getProject();
+  const next =
+    getSidePanel(project) === SIDE_PANEL_PACKAGE
+      ? SIDE_PANEL_HIDDEN
+      : SIDE_PANEL_PACKAGE;
+  writeSidePanel(project, next);
+  scheduleAutosave();
+  return next === SIDE_PANEL_PACKAGE;
+}
+
+/** Set Document View open (true → document, false → hidden). */
+export function setCodeViewOpen(open) {
+  setSidePanel(open ? SIDE_PANEL_DOCUMENT : SIDE_PANEL_HIDDEN);
 }
 
 /** Toggle show titles in Document View */

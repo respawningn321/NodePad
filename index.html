@@ -1278,6 +1278,14 @@
       white-space: nowrap;
     }
 
+    /* display:flex on actions/tabs overrides the hidden attribute — mode classes hide. */
+    .code-view-panel--package .code-view-document-actions,
+    .code-view-panel--package .code-view-tabs,
+    .code-view-panel--package .code-view-validation,
+    .code-view-panel:not(.code-view-panel--package) .code-view-package-actions {
+      display: none !important;
+    }
+
     .code-view-header-actions {
       display: flex;
       flex-wrap: wrap;
@@ -1584,6 +1592,7 @@
     }
 
     #toggle-code-view,
+    #toggle-package-view,
     #toggle-plans {
       flex-shrink: 0;
     }
@@ -1592,6 +1601,12 @@
       background: rgba(125, 207, 255, 0.15);
       border-color: var(--cyan);
       color: var(--cyan);
+    }
+
+    #toggle-package-view.active {
+      background: rgba(255, 158, 100, 0.16);
+      border-color: var(--orange);
+      color: var(--orange);
     }
 
     #toggle-plans.active {
@@ -1613,7 +1628,8 @@
       .save-status {
         max-width: min(160px, 18vw);
       }
-      #toggle-code-view {
+      #toggle-code-view,
+      #toggle-package-view {
         /* keep full meaning via title attribute */
         max-width: 9.5rem;
         overflow: hidden;

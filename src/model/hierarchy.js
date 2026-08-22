@@ -220,6 +220,8 @@ export function detachFromParent(project, nodeId) {
 /**
  * Why Nest would fail, or null if allowed.
  * Plan Nodes nest only into a Plan container; Plan containers do not Nest.
+ * A loose Plan is not a Nest host — dropping a document onto it must not
+ * promote it into a Plan container with a document child.
  */
 export function getNestError(project, parentId, childId) {
   if (!parentId || !childId) return 'Invalid drop target';
@@ -240,7 +242,7 @@ export function getNestError(project, parentId, childId) {
     }
     return null;
   }
-  if (isPlanContainer(parent)) {
+  if (isContextLayerNode(parent)) {
     return 'Plan containers hold Plan Nodes only';
   }
   // Group / File cannot hold a Head or File.

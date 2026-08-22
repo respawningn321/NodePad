@@ -116,6 +116,8 @@ export {
   getCodeView,
   getReachable,
   toggleCodeView,
+  togglePackageView,
+  setSidePanel,
   setCodeViewOpen,
   toggleShowTitles,
   setContextLayerVisible,

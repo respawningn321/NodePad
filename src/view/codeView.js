@@ -1,8 +1,9 @@
 /**
- * Document View — toggleable read-only assembly panel + browser-style Head tabs
+ * Side panel — Document View and Package View share one chrome.
  * (Module / CSS ids keep codeView* names for internal compatibility.)
  *
  * Ticket 4.4: live JSON/YAML validity badge in the header (informational only).
+ * 0.2.2: Package View preview + Copy; no Send / Accept.
  */
 
 import { assemble, normalizeDocumentType } from '../model/assembler.js';
@@ -11,22 +12,35 @@ import {
   validateAssembledOutput,
   explainValidationResult
 } from '../model/validateOutput.js';
+import { previewPackage } from '../model/packageText.js';
+import {
+  getSidePanel,
+  SIDE_PANEL_HIDDEN,
+  SIDE_PANEL_DOCUMENT,
+  SIDE_PANEL_PACKAGE
+} from '../model/project.js';
 import { showToast } from './toast.js';
 
 let panelEl = null;
 let codeEl = null;
+let headingEl = null;
 let titleCheckbox = null;
 let tabStripEl = null;
+let documentActionsEl = null;
+let packageActionsEl = null;
 /** @type {HTMLElement|null} */
 let validationBadgeEl = null;
 /** Last human explanation for invalid JSON/YAML (click-to-toast). */
 let lastValidationExplanation = '';
 let open = false;
+/** @type {'document'|'package'} */
+let panelMode = SIDE_PANEL_DOCUMENT;
 let onToggleTitles = null;
 let onSelectTab = null;
 let onCloseTab = null;
 let onExportDocument = null;
 let onCopyDocument = null;
+let onCopyPackage = null;
 
 /** Create panel and return it for mounting into the shell */
 export function initCodeView(options = {}) {
@@ -35,6 +49,7 @@ export function initCodeView(options = {}) {
   onCloseTab = options.onCloseTab || null;
   onExportDocument = options.onExportDocument || null;
   onCopyDocument = options.onCopyDocument || null;
+  onCopyPackage = options.onCopyPackage || null;
 
   panelEl = document.createElement('div');
   panelEl.className = 'code-view-panel';
@@ -46,10 +61,10 @@ export function initCodeView(options = {}) {
   const titleRow = document.createElement('div');
   titleRow.className = 'code-view-header-left';
 
-  const title = document.createElement('span');
-  title.className = 'code-view-heading';
-  title.textContent = 'Document View';
-  titleRow.appendChild(title);
+  headingEl = document.createElement('span');
+  headingEl.className = 'code-view-heading';
+  headingEl.textContent = 'Document View';
+  titleRow.appendChild(headingEl);
 
   validationBadgeEl = document.createElement('span');
   validationBadgeEl.className = 'code-view-validation';
@@ -68,8 +83,9 @@ export function initCodeView(options = {}) {
   header.appendChild(titleRow);
 
   // Actions wrap under the title when the panel is narrow (no overlap/clip)
-  const settings = document.createElement('div');
-  settings.className = 'code-view-header-actions';
+  documentActionsEl = document.createElement('div');
+  documentActionsEl.className = 'code-view-header-actions code-view-document-actions';
+  const settings = documentActionsEl;
 
   const titleToggle = document.createElement('label');
   titleToggle.className = 'code-view-title-toggle';
@@ -122,6 +138,27 @@ export function initCodeView(options = {}) {
   settings.appendChild(exportBtn);
 
   header.appendChild(settings);
+
+  packageActionsEl = document.createElement('div');
+  packageActionsEl.className = 'code-view-header-actions code-view-package-actions';
+
+  const copyPackageBtn = document.createElement('button');
+  copyPackageBtn.type = 'button';
+  copyPackageBtn.className = 'ui-btn code-view-export-btn';
+  copyPackageBtn.id = 'btn-copy-package';
+  copyPackageBtn.innerHTML =
+    '<span class="code-view-btn-full">Copy package</span>' +
+    '<span class="code-view-btn-short">Copy</span>';
+  copyPackageBtn.title =
+    'Copy the full Package preview as plain text (same string as Copy package on the canvas)';
+  copyPackageBtn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onCopyPackage) onCopyPackage();
+  });
+  packageActionsEl.appendChild(copyPackageBtn);
+  header.appendChild(packageActionsEl);
+
   panelEl.appendChild(header);
 
   // Browser-style tab strip for open Heads
@@ -257,34 +294,82 @@ function renderTabs(project) {
   }
 }
 
-/** Show or hide the Document View panel */
-export function showCodeView(show) {
-  if (!panelEl) return;
-  open = !!show;
-  panelEl.style.display = open ? 'flex' : 'none';
-  if (open) {
-    // Layout after display so width class is correct
-    requestAnimationFrame(() => syncPanelWidthClass());
+function applyModeChrome(mode) {
+  const isDocument = mode === SIDE_PANEL_DOCUMENT;
+  const isPackage = mode === SIDE_PANEL_PACKAGE;
+  if (headingEl) {
+    headingEl.textContent = isPackage ? 'Package View' : 'Document View';
+  }
+  if (panelEl) {
+    panelEl.classList.toggle('code-view-panel--document', isDocument);
+    panelEl.classList.toggle('code-view-panel--package', isPackage);
+  }
+  if (validationBadgeEl && !isDocument) {
+    lastValidationExplanation = '';
+    validationBadgeEl.hidden = true;
   }
 
-  const toggleBtn = document.getElementById('toggle-code-view');
-  if (toggleBtn) toggleBtn.classList.toggle('active', open);
+  const docBtn = document.getElementById('toggle-code-view');
+  if (docBtn) docBtn.classList.toggle('active', isDocument);
+  const pkgBtn = document.getElementById('toggle-package-view');
+  if (pkgBtn) pkgBtn.classList.toggle('active', isPackage);
+}
+
+/**
+ * Show Document View, Package View, or hide the shared side panel.
+ * @param {'hidden'|'document'|'package'|boolean} mode
+ */
+export function showSidePanel(mode) {
+  if (!panelEl) return;
+  const next =
+    mode === true
+      ? SIDE_PANEL_DOCUMENT
+      : mode === false
+        ? SIDE_PANEL_HIDDEN
+        : mode === SIDE_PANEL_DOCUMENT || mode === SIDE_PANEL_PACKAGE
+          ? mode
+          : SIDE_PANEL_HIDDEN;
+  open = next !== SIDE_PANEL_HIDDEN;
+  if (next !== SIDE_PANEL_HIDDEN) panelMode = next;
+  panelEl.style.display = open ? 'flex' : 'none';
+  applyModeChrome(open ? panelMode : SIDE_PANEL_HIDDEN);
+  if (open) {
+    requestAnimationFrame(() => syncPanelWidthClass());
+  }
+}
+
+/** Show or hide the Document View panel (boolean → document / hidden). */
+export function showCodeView(show) {
+  showSidePanel(show ? SIDE_PANEL_DOCUMENT : SIDE_PANEL_HIDDEN);
 }
 
 export function isCodeViewOpen() {
+  return open && panelMode === SIDE_PANEL_DOCUMENT;
+}
+
+export function isSidePanelOpen() {
   return open;
 }
 
 /**
- * Update the Document View content + tabs from project.
+ * Update the side panel from project.
  * @param {object} project
- * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
+ * @param {{ reachable?: Set<string>, selectedId?: string|null }} [opts]
  */
 export function updateCodeView(project, opts = {}) {
   if (!codeEl) return;
   if (titleCheckbox) titleCheckbox.checked = !!project.showTitlesInCodeView;
-  if (!open && !project.codeViewOpen) return;
-  if (project.codeViewOpen && !open) showCodeView(true);
+
+  const mode = getSidePanel(project);
+  if (mode === SIDE_PANEL_HIDDEN && !open) return;
+  showSidePanel(mode);
+  if (mode === SIDE_PANEL_HIDDEN) return;
+
+  if (mode === SIDE_PANEL_PACKAGE) {
+    const preview = previewPackage(project, opts.selectedId);
+    codeEl.textContent = preview.text;
+    return;
+  }
 
   renderTabs(project);
 

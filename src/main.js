@@ -4,7 +4,7 @@
  * Pure HTML/CSS/JS — Zero Dependencies
  */
 
-import { snapToGrid } from './model/project.js';
+import { snapToGrid, getSidePanel, SIDE_PANEL_PACKAGE } from './model/project.js';
 import {
   initFileStore,
   saveProjectToDisk,
@@ -84,6 +84,7 @@ import {
   doCreateHead,
   closeTab,
   toggleCodeView,
+  togglePackageView,
   toggleShowTitles,
   toggleContextLayerVisible,
   setContextLayerVisible,
@@ -142,7 +143,7 @@ import {
 import { computeFrame } from './view/viewportFrame.js';
 import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
-import { initCodeView, showCodeView, updateCodeView } from './view/codeView.js';
+import { initCodeView, showSidePanel, updateCodeView } from './view/codeView.js';
 import { initUI } from './view/ui.js';
 import {
   initPointerInteractions,
@@ -160,11 +161,15 @@ let codeViewTimer = null;
 /** Coalesce edge SVG rebuilds to one per animation frame during light updates. */
 let edgesRaf = null;
 
+function codeViewOpts(project, extra = {}) {
+  return { selectedId: getSelected(), ...extra };
+}
+
 function scheduleCodeViewUpdate() {
   if (codeViewTimer) clearTimeout(codeViewTimer);
   codeViewTimer = setTimeout(() => {
     codeViewTimer = null;
-    updateCodeView(getState());
+    updateCodeView(getState(), codeViewOpts(getState()));
   }, CODE_VIEW_DEBOUNCE_MS);
 }
 
@@ -173,7 +178,22 @@ function flushCodeViewUpdate(project, reachable) {
     clearTimeout(codeViewTimer);
     codeViewTimer = null;
   }
-  updateCodeView(project, reachable ? { reachable } : {});
+  updateCodeView(
+    project,
+    codeViewOpts(project, reachable ? { reachable } : {})
+  );
+}
+
+function syncSidePanel(project = getState()) {
+  showSidePanel(getSidePanel(project));
+  updateCodeView(project, codeViewOpts(project));
+}
+
+/** Package View follows the selected document node without a full canvas rebuild. */
+function refreshPackagePreview() {
+  const project = getState();
+  if (getSidePanel(project) !== SIDE_PANEL_PACKAGE) return;
+  flushCodeViewUpdate(project);
 }
 
 function scheduleEdgesRender() {
@@ -380,8 +400,7 @@ async function init() {
     },
     onOpenDocumentView() {
       setCodeViewOpen(true);
-      showCodeView(true);
-      updateCodeView(getState());
+      syncSidePanel();
     }
   });
   emptyStateCard.sync(getState().nodes.length);
@@ -471,6 +490,7 @@ async function init() {
       }
       // Light style update only — full re-render would be wasteful for a menu open
       updateSelectionStyles(getSelectedIds());
+      refreshPackagePreview();
     },
     onStartEdit(nodeId, field = 'body') {
       startEditing(nodeId, field);
@@ -563,6 +583,9 @@ async function init() {
     },
     onCopyDocument() {
       handleCopyDocument();
+    },
+    onCopyPackage() {
+      handleCopyPackage();
     }
   });
   main.appendChild(codePanel);
@@ -685,7 +708,7 @@ async function init() {
     newProject();
     clearFileBinding();
     setViewport({ x: 0, y: 0, zoom: 1 });
-    showCodeView(false);
+    syncSidePanel();
     setFileNameChrome('untitled');
     renderAll();
   }
@@ -695,8 +718,7 @@ async function init() {
       const project = await loadProjectFromDisk();
       loadIntoState(project, { fileName: getBoundFileName() || null });
       setViewport(project.viewport);
-      showCodeView(!!project.codeViewOpen);
-      setCodeViewOpen(!!project.codeViewOpen);
+      syncSidePanel();
       setFileNameChrome(project.name);
       await rememberProjectFile(getBoundFileName() || project.name);
       renderAll();
@@ -712,8 +734,7 @@ async function init() {
       const project = await loadRecentProject(entry && entry.path);
       loadIntoState(project, { fileName: getBoundFileName() || entry.path });
       setViewport(project.viewport);
-      showCodeView(!!project.codeViewOpen);
-      setCodeViewOpen(!!project.codeViewOpen);
+      syncSidePanel();
       setFileNameChrome(project.name);
       await rememberProjectFile(getBoundFileName() || entry.path);
       renderAll();
@@ -796,12 +817,34 @@ async function init() {
     }
   }
 
+  async function handleCopyPackage(nodeId = getSelected()) {
+    try {
+      const result = await copyPackage(getState(), nodeId);
+      if (!result.ok) {
+        showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
+        return;
+      }
+      showToast(
+        messageForPackage(true, {
+          action: 'copy',
+          ambiguous: result.ambiguousOwner
+        })
+      );
+    } catch (err) {
+      showToast(messageForPackage(false, { reason: 'copy-failed' }));
+      console.warn('copy package failed', err);
+    }
+  }
+
   const ui = initUI({
     shell: appShell,
     onToggleCodeView() {
-      const open = toggleCodeView();
-      showCodeView(open);
-      updateCodeView(getState());
+      toggleCodeView();
+      syncSidePanel();
+    },
+    onTogglePackageView() {
+      togglePackageView();
+      syncSidePanel();
     },
     onShowShortcuts() {
       if (settingsPanel) settingsPanel.close();
@@ -1000,24 +1043,9 @@ async function init() {
       }
     },
     async onCopyPackage() {
-      const nodeId =
-        appShell.contextNodeId || getSelectedIds()[getSelectedIds().length - 1];
-      try {
-        const result = await copyPackage(getState(), nodeId);
-        if (!result.ok) {
-          showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
-          return;
-        }
-        showToast(
-          messageForPackage(true, {
-            action: 'copy',
-            ambiguous: result.ambiguousOwner
-          })
-        );
-      } catch (err) {
-        showToast(messageForPackage(false, { reason: 'copy-failed' }));
-        console.warn('copy package failed', err);
-      }
+      await handleCopyPackage(
+        appShell.contextNodeId || getSelected()
+      );
     },
     async onDownloadPackage() {
       const nodeId =
@@ -1167,12 +1195,11 @@ async function init() {
     renderAll();
   };
   appShell.onToggleCodeView = () => {
-    showCodeView(getState().codeViewOpen);
-    updateCodeView(getState());
+    syncSidePanel();
   };
   appShell.onToggleTitles = () => {
     toggleShowTitles();
-    updateCodeView(getState());
+    updateCodeView(getState(), codeViewOpts(getState()));
   };
   appShell.onEdgeClick = (edgeId) => {
     doDeleteEdge(edgeId);
@@ -1182,15 +1209,15 @@ async function init() {
   initPointerInteractions(canvasContainer, wrapperEl, {
     shell: appShell,
     onRender: renderAll,
-    onRenderEdges: () => renderEdges(getState())
+    onRenderEdges: () => renderEdges(getState()),
+    onSelectionChange: refreshPackagePreview
   });
 
   initKeyboard({
     shell: appShell,
     onRender: renderAll,
     onToggleCodeView: () => {
-      showCodeView(getState().codeViewOpen);
-      updateCodeView(getState());
+      syncSidePanel();
     },
     onSaveProject: handleSaveProject,
     onLoadProject: handleLoadProject,
@@ -1221,7 +1248,7 @@ async function init() {
 
   const project = getState();
   setViewport(project.viewport);
-  showCodeView(project.codeViewOpen);
+  syncSidePanel(project);
   ui.setFileName(project.name);
   // Disk chrome: autosave restore / fresh session is "Not saved to a file" until Save.
   renderAll();

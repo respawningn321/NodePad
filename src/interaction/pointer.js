@@ -116,12 +116,17 @@ const DRAG_THRESHOLD_PX = 4;
 
 let onRender = null;
 let onRenderEdges = null;
+let onSelectionChange = null;
 let canvasElRef = null;
 let wrapperElRef = null;
 /** Side of the Plan attach diamond that started the drag ('left' | 'right'). */
 let connectAttachSide = 'left';
 /** @type {ReturnType<typeof import('../appShell.js').createAppShell>|null} */
 let appShell = null;
+
+function noteSelectionChange() {
+  if (typeof onSelectionChange === 'function') onSelectionChange();
+}
 
 function isOnNodeChrome(target) {
   if (isEmptyStateTarget(target)) return true;
@@ -146,6 +151,7 @@ export function startNodeResize(nodeId, e) {
   beginGesture();
   selectNode(nodeId);
   updateSelectionStyles([nodeId]);
+  noteSelectionChange();
 }
 
 /** Clear selection/edit when clicking empty canvas (works even if pan starts first) */
@@ -162,7 +168,10 @@ function clearSelectionOnEmpty(e) {
   if (appShell) appShell.hideMenus();
 
   if (wasEditing) onRender();
-  else if (wasSelected) updateSelectionStyles([]);
+  else if (wasSelected) {
+    updateSelectionStyles([]);
+    noteSelectionChange();
+  }
   return true;
 }
 
@@ -172,7 +181,8 @@ function clearSelectionOnEmpty(e) {
  * @param {{
  *   shell?: ReturnType<typeof import('../appShell.js').createAppShell>,
  *   onRender?: () => void,
- *   onRenderEdges?: () => void
+ *   onRenderEdges?: () => void,
+ *   onSelectionChange?: () => void
  * }} [options]
  */
 export function initPointerInteractions(canvasEl, wrapperEl, options = {}) {
@@ -185,6 +195,10 @@ export function initPointerInteractions(canvasEl, wrapperEl, options = {}) {
       if (appShell) appShell.render();
     });
   onRenderEdges = options.onRenderEdges || (() => renderEdges(getState()));
+  onSelectionChange =
+    typeof options.onSelectionChange === 'function'
+      ? options.onSelectionChange
+      : null;
 
   // Capture phase so we deselect even when canvas pan starts first
   canvasEl.addEventListener('mousedown', onMouseDownCapture, true);
@@ -241,7 +255,10 @@ function onMouseDownCapture(e) {
       deselectAll();
       if (appShell) appShell.hideMenus();
       if (wasEditing) onRender();
-      else if (wasSelected) updateSelectionStyles([]);
+      else if (wasSelected) {
+        updateSelectionStyles([]);
+        noteSelectionChange();
+      }
     }
     e.preventDefault();
     return;
@@ -336,6 +353,7 @@ function finishMarquee(e) {
   }
 
   updateSelectionStyles(getSelectedIds());
+  noteSelectionChange();
 
   if (marqueeEl) {
     marqueeEl.style.display = 'none';
@@ -397,6 +415,7 @@ function onMouseDown(e) {
       selectNode(nodeId, { additive: true });
       updateSelectionStyles(getSelectedIds());
       if (leftEdit) onRender();
+      else noteSelectionChange();
       // Ctrl/Cmd+click only toggles selection — no drag
       return;
     }
@@ -451,7 +470,10 @@ function onMouseDown(e) {
     );
 
     if (leftEdit) onRender();
-    else updateSelectionStyles(getSelectedIds());
+    else {
+      updateSelectionStyles(getSelectedIds());
+      noteSelectionChange();
+    }
     return;
   }
 }
@@ -746,6 +768,7 @@ function onMouseUp(e) {
       // Click (no drag) on a node inside a multi-selection → select only that node
       selectNode(collapseTo);
       updateSelectionStyles([collapseTo]);
+      noteSelectionChange();
       clearInsertTargetHighlight();
     } else {
       clearInsertTargetHighlight();
@@ -1004,6 +1027,7 @@ function onContextClick(e) {
       setSelection([...current.filter(id => id !== nodeId), nodeId]);
     }
     updateSelectionStyles(getSelectedIds());
+    noteSelectionChange();
     if (appShell?.showContextMenu) {
       const project = getState();
       const ids = getSelectedIds();

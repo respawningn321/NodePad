@@ -1,16 +1,23 @@
 /**
- * Plain-text package builder — selection unit + attached Plans only.
+ * Plain-text package builder — 0.3 contract (Decisions §5).
  *
- * Copy/download adapter over this text. Never follows Plan↔Plan links.
- * Restricted assemble reuses the Document View translators for the unit.
+ * One document node. Goal / purpose = Head + Head-attached Plans.
+ * Attached Plans = direct + Group covering on leaves. Linked Plans = one hop.
+ * Plan container = one payload. Collapse → title only.
  */
 
 import { assemble, getReachableNodes } from './assembler.js';
-import { getNode, getDescendantIds } from './hierarchy.js';
+import { getNode, getChildIds } from './hierarchy.js';
+import {
+  isPlanContainer,
+  isGroupContainer,
+  enclosingFileId
+} from './node.js';
 import {
   isContextLayerNode,
   isDocumentLayerNode,
-  isContextAttachEdge
+  isContextAttachEdge,
+  isContextLinkEdge
 } from './layers.js';
 import { sanitizeFileBase } from './fileStore.js';
 import {
@@ -19,8 +26,10 @@ import {
 } from './documentExport.js';
 
 const INSTRUCTION = 'Work on the following unit.';
-const EMPTY_NOTES = 'No plan notes attached';
+const EMPTY_ATTACHED = 'No plans attached';
 const NO_HEAD_GOAL = 'No file (Head)';
+export const EMPTY_PACKAGE_PREVIEW =
+  'Select a document node to preview its Package.';
 
 /**
  * Download name: package-<project>-<node>.txt
@@ -39,37 +48,48 @@ export function packageFileName(project, node) {
 
 /**
  * Document-layer ids that form the packaged unit.
- * Single node: itself. Container / Head: itself (if it emits) + descendants.
+ * 0.3: the selected node only (Heads emit nothing). Descendants are post-0.3.
  * @param {object} project
  * @param {object} node
  * @returns {Set<string>}
  */
 export function packageUnitIds(project, node) {
+  void project;
   const ids = new Set();
   if (!node || !isDocumentLayerNode(node)) return ids;
   if (!node.isHead) ids.add(node.id);
-  if (node.isContainer || node.isHead) {
-    for (const id of getDescendantIds(project, node.id)) {
-      const child = getNode(project, id);
-      if (child && isDocumentLayerNode(child) && !child.isHead) ids.add(id);
-    }
-  }
   return ids;
 }
 
+function isLeafDocument(node) {
+  return !!(
+    node &&
+    isDocumentLayerNode(node) &&
+    !node.isHead &&
+    !node.isContainer
+  );
+}
+
 /**
- * Heads from which this node is reachable on the document path.
+ * Heads from which this node is reachable on the document path,
+ * plus the enclosing File (sealed path; membership is hierarchy).
  * @param {object} project
  * @param {string} nodeId
  * @returns {object[]}
  */
 function owningHeads(project, nodeId) {
+  const byId = new Map();
   const heads = (project.nodes || []).filter(n => n.isHead);
-  const owners = [];
   for (const head of heads) {
     const reachable = getReachableNodes({ ...project, activeHeadId: head.id });
-    if (reachable.has(nodeId)) owners.push(head);
+    if (reachable.has(nodeId)) byId.set(head.id, head);
   }
+  const fileId = enclosingFileId(project, nodeId);
+  if (fileId) {
+    const file = getNode(project, fileId);
+    if (file) byId.set(file.id, file);
+  }
+  const owners = [...byId.values()];
   owners.sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return owners;
 }
@@ -93,45 +113,89 @@ function resolveOwningHead(project, nodeId) {
   return { head: owners[0], ambiguous: false };
 }
 
-function attachedPlansForUnit(project, unitIds) {
+function planTitle(plan) {
+  return (plan.title || '').trim() || plan.id;
+}
+
+function sortPlans(plans) {
+  plans.sort((a, b) => {
+    const t = planTitle(a).localeCompare(planTitle(b));
+    if (t !== 0) return t;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return plans;
+}
+
+/**
+ * One Plan payload. Plan container = title/body then children in well order.
+ * Collapsed Plan or Plan container → title only.
+ * @param {object} project
+ * @param {object} plan
+ * @returns {string}
+ */
+function formatPlanPayload(project, plan) {
+  if (!plan) return '';
+  const title = planTitle(plan);
+  if (plan.collapsed) return title;
+  const body = plan.content == null ? '' : String(plan.content);
+  const parts = [title];
+  if (body) parts.push(body);
+  if (isPlanContainer(plan)) {
+    for (const cid of getChildIds(project, plan.id)) {
+      const child = getNode(project, cid);
+      if (!child || !isContextLayerNode(child)) continue;
+      const chunk = formatPlanPayload(project, child);
+      if (chunk) {
+        parts.push('');
+        parts.push(chunk);
+      }
+    }
+  }
+  return parts.join('\n');
+}
+
+/**
+ * Loose Plans attached to any of the given document ids.
+ * Nested children are not in this graph (inner attach is post-0.3).
+ * @param {object} project
+ * @param {Set<string>} docIds
+ * @returns {Map<string, object>}
+ */
+function plansAttachedTo(project, docIds) {
   const byPlan = new Map();
+  if (!docIds || docIds.size === 0) return byPlan;
   for (const edge of project.edges || []) {
     if (!isContextAttachEdge(edge)) continue;
-    if (!unitIds.has(edge.target)) continue;
+    if (!docIds.has(edge.target)) continue;
     const plan = getNode(project, edge.source);
-    const doc = getNode(project, edge.target);
-    if (!plan || !isContextLayerNode(plan) || !doc) continue;
-    let entry = byPlan.get(plan.id);
-    if (!entry) {
-      entry = { plan, docs: [] };
-      byPlan.set(plan.id, entry);
-    }
-    if (!entry.docs.some(d => d.id === doc.id)) entry.docs.push(doc);
+    if (!plan || !isContextLayerNode(plan) || plan.parentId) continue;
+    if (!byPlan.has(plan.id)) byPlan.set(plan.id, plan);
   }
-  const list = [...byPlan.values()];
-  list.sort((a, b) => {
-    const ta = (a.plan.title || '').localeCompare(b.plan.title || '');
-    if (ta !== 0) return ta;
-    return String(a.plan.id).localeCompare(String(b.plan.id));
-  });
-  return list;
+  return byPlan;
 }
 
-function formatNotes(entries) {
-  if (entries.length === 0) return EMPTY_NOTES;
-  return entries
-    .map(({ plan, docs }) => {
-      const titles = docs.map(d => (d.title || '').trim() || d.id).join(', ');
-      const title = (plan.title || '').trim() || plan.id;
-      const body = plan.content == null ? '' : String(plan.content);
-      const lines = [`### ${title}`, `Attached to: ${titles}`];
-      if (body) lines.push(body);
-      return lines.join('\n');
-    })
-    .join('\n\n');
+/**
+ * Ancestor Group containers of a leaf (covering Attach hosts).
+ * File / Head is not covering. Inner Groups do not inherit as packages.
+ * @param {object} project
+ * @param {object} node
+ * @returns {string[]}
+ */
+function ancestorGroupIds(project, node) {
+  const ids = [];
+  let cur = node;
+  const guard = new Set();
+  while (cur?.parentId && !guard.has(cur.id)) {
+    guard.add(cur.id);
+    const parent = getNode(project, cur.parentId);
+    if (!parent) break;
+    if (isGroupContainer(parent)) ids.push(parent.id);
+    cur = parent;
+  }
+  return ids;
 }
 
-function formatGoal(head) {
+function formatHeadGoal(head) {
   if (!head) return NO_HEAD_GOAL;
   const title = (head.title || '').trim();
   const content = head.content == null ? '' : String(head.content).trim();
@@ -141,8 +205,40 @@ function formatGoal(head) {
   return NO_HEAD_GOAL;
 }
 
+function formatGoal(head, project, goalPlans) {
+  const headText = formatHeadGoal(head);
+  if (!goalPlans.length) return headText;
+  const payloads = goalPlans.map(p => formatPlanPayload(project, p)).filter(Boolean);
+  if (!payloads.length) return headText;
+  return [headText, ...payloads].join('\n\n');
+}
+
+function formatPlanSection(project, plans, emptyLine) {
+  if (!plans.length) return emptyLine;
+  return plans.map(p => formatPlanPayload(project, p)).join('\n\n');
+}
+
+function linkedPlansFrom(project, shippedIds) {
+  const linked = [];
+  const seen = new Set();
+  for (const edge of project.edges || []) {
+    if (!isContextLinkEdge(edge)) continue;
+    const a = edge.source;
+    const b = edge.target;
+    let other = null;
+    if (shippedIds.has(a) && !shippedIds.has(b)) other = b;
+    else if (shippedIds.has(b) && !shippedIds.has(a)) other = a;
+    if (!other || seen.has(other)) continue;
+    const plan = getNode(project, other);
+    if (!plan || !isContextLayerNode(plan) || plan.parentId) continue;
+    seen.add(other);
+    linked.push(plan);
+  }
+  return sortPlans(linked);
+}
+
 /**
- * Build a package for one document node or container.
+ * Build a package for one document node.
  *
  * @param {object} project
  * @param {string|null|undefined} nodeId
@@ -169,23 +265,44 @@ export function buildPackage(project, nodeId) {
     reachable: unit,
     headId: head?.id
   });
-  // Notes include attaches to the selected node itself (Heads emit no body
-  // but can still carry Plans). Do not add the Head to `unit` or assemble
-  // would walk its path chain (whole-file dump is out of scope).
-  const noteTargets = new Set(unit);
-  noteTargets.add(node.id);
-  const notes = formatNotes(attachedPlansForUnit(project, noteTargets));
+
+  const goalPlanMap = head
+    ? plansAttachedTo(project, new Set([head.id]))
+    : new Map();
+  const shipped = new Set(goalPlanMap.keys());
+  const goalPlans = sortPlans([...goalPlanMap.values()]);
+
+  const attachTargets = new Set();
+  if (!node.isHead) attachTargets.add(node.id);
+  if (isLeafDocument(node)) {
+    for (const gid of ancestorGroupIds(project, node)) {
+      attachTargets.add(gid);
+    }
+  }
+  const attachedPlans = [];
+  for (const [id, plan] of plansAttachedTo(project, attachTargets)) {
+    if (shipped.has(id)) continue;
+    shipped.add(id);
+    attachedPlans.push(plan);
+  }
+  sortPlans(attachedPlans);
+
+  const linkedPlans = linkedPlansFrom(project, shipped);
+
   const text = [
     INSTRUCTION,
     '',
     '## Goal / purpose',
-    formatGoal(head),
+    formatGoal(head, project, goalPlans),
     '',
     '## Document',
     body,
     '',
-    '## Notes / context',
-    notes,
+    '## Attached Plans',
+    formatPlanSection(project, attachedPlans, EMPTY_ATTACHED),
+    '',
+    '## Linked Plans (secondary)',
+    formatPlanSection(project, linkedPlans, ''),
     ''
   ].join('\n');
 
@@ -195,6 +312,31 @@ export function buildPackage(project, nodeId) {
     fileName: packageFileName(project, node),
     ambiguousOwner: ambiguous
   };
+}
+
+/**
+ * Package View preview: the same string Copy/Download emit, or empty-state
+ * copy when the selection is not a document node (no invented dump).
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
+ * @returns {{
+ *   ok: boolean,
+ *   reason?: string,
+ *   text: string,
+ *   fileName?: string,
+ *   ambiguousOwner?: boolean
+ * }}
+ */
+export function previewPackage(project, nodeId) {
+  const built = buildPackage(project, nodeId);
+  if (!built.ok) {
+    return {
+      ok: false,
+      reason: built.reason || 'no-selection',
+      text: EMPTY_PACKAGE_PREVIEW
+    };
+  }
+  return built;
 }
 
 /**

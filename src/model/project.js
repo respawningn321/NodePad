@@ -35,6 +35,51 @@ export const PROJECT_FILE_EXTENSION = '.nodepad';
 /** Extensions the Open picker and file input accept. */
 export const PROJECT_OPEN_EXTENSIONS = ['.nodepad', '.json'];
 
+/** Side panel: hidden / Document View / Package View. Migrates `codeViewOpen`. */
+export const SIDE_PANEL_HIDDEN = 'hidden';
+export const SIDE_PANEL_DOCUMENT = 'document';
+export const SIDE_PANEL_PACKAGE = 'package';
+
+/**
+ * @param {unknown} value
+ * @param {boolean} [codeViewOpen]
+ * @returns {'hidden'|'document'|'package'}
+ */
+export function normalizeSidePanel(value, codeViewOpen) {
+  if (
+    value === SIDE_PANEL_DOCUMENT ||
+    value === SIDE_PANEL_PACKAGE ||
+    value === SIDE_PANEL_HIDDEN
+  ) {
+    return value;
+  }
+  return codeViewOpen ? SIDE_PANEL_DOCUMENT : SIDE_PANEL_HIDDEN;
+}
+
+/**
+ * @param {object|null|undefined} project
+ * @returns {'hidden'|'document'|'package'}
+ */
+export function getSidePanel(project) {
+  if (!project) return SIDE_PANEL_HIDDEN;
+  return normalizeSidePanel(project.sidePanel, project.codeViewOpen);
+}
+
+/**
+ * Source of truth is `sidePanel`. `codeViewOpen` stays in sync for older readers
+ * (true only while Document View is the open mode).
+ * @param {object} project
+ * @param {unknown} mode
+ * @returns {'hidden'|'document'|'package'}
+ */
+export function writeSidePanel(project, mode) {
+  if (!project) return SIDE_PANEL_HIDDEN;
+  const next = normalizeSidePanel(mode, false);
+  project.sidePanel = next;
+  project.codeViewOpen = next === SIDE_PANEL_DOCUMENT;
+  return next;
+}
+
 /** Top-level keys owned by the schema (others pass through for forward-compat) */
 const PROJECT_KNOWN_KEYS = new Set([
   'version',
@@ -45,6 +90,7 @@ const PROJECT_KNOWN_KEYS = new Set([
   'showTitlesInCodeView',
   'codeSpacing',
   'codeViewOpen',
+  'sidePanel',
   'contextLayerVisible',
   'viewport',
   'nodes',
@@ -88,6 +134,7 @@ export function createProject() {
     /** 'single' = one newline between nodes; 'double' = blank line between */
     codeSpacing: 'double',
     codeViewOpen: false,
+    sidePanel: SIDE_PANEL_HIDDEN,
     contextLayerVisible: false,
     viewport: { x: 0, y: 0, zoom: 1 },
     nodes: [],
@@ -145,6 +192,7 @@ export function migrateProject(data) {
     showTitlesInCodeView: data.showTitlesInCodeView !== false,
     codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: !!data.codeViewOpen,
+    sidePanel: normalizeSidePanel(data.sidePanel, !!data.codeViewOpen),
     contextLayerVisible: data.contextLayerVisible === true,
     viewport: {
       x: data.viewport?.x ?? 0,
@@ -191,6 +239,7 @@ export function normalizeProjectData(data) {
     showTitlesInCodeView: data.showTitlesInCodeView !== false,
     codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: !!data.codeViewOpen,
+    sidePanel: normalizeSidePanel(data.sidePanel, !!data.codeViewOpen),
     contextLayerVisible: data.contextLayerVisible === true,
     viewport: {
       x: data.viewport?.x ?? 0,
@@ -214,6 +263,10 @@ export function normalizeProjectData(data) {
  */
 export function finalizeProject(project) {
   if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
+  writeSidePanel(
+    project,
+    normalizeSidePanel(project.sidePanel, project.codeViewOpen)
+  );
 
   const nodeIds = new Set(project.nodes.map(n => n.id));
   project.edges = project.edges.filter(
@@ -449,7 +502,8 @@ export function serializeProject(project) {
     openTabIds: Array.isArray(project.openTabIds) ? project.openTabIds : [],
     showTitlesInCodeView: project.showTitlesInCodeView,
     codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
-    codeViewOpen: project.codeViewOpen,
+    codeViewOpen: getSidePanel(project) === SIDE_PANEL_DOCUMENT,
+    sidePanel: getSidePanel(project),
     contextLayerVisible: project.contextLayerVisible === true,
     viewport: project.viewport,
     nodes: project.nodes.map(n => {

@@ -46,6 +46,7 @@ export function initUI(handlers) {
   const {
     shell = null,
     onToggleCodeView,
+    onTogglePackageView,
     onShowShortcuts,
     onShowSettings,
     onNewProject,
@@ -185,6 +186,14 @@ export function initUI(handlers) {
       ? 'Toggle Document View (⌘+E)'
       : 'Toggle Document View (Ctrl+E)';
   topEnd.appendChild(toggleBtn);
+
+  const packageBtn = mkBtn(
+    'Package View',
+    () => onTogglePackageView && onTogglePackageView(),
+    'toggle-package-view'
+  );
+  packageBtn.title = 'Toggle Package View — computed preview for the selected document node';
+  topEnd.appendChild(packageBtn);
 
   topBar.appendChild(topStart);
   topBar.appendChild(topEnd);
@@ -924,12 +933,12 @@ export function initUI(handlers) {
     if (copyPackageItem) {
       copyPackageItem.style.display = !isPlan ? 'block' : 'none';
       copyPackageItem.title =
-        'Copy a plain-text package of this node (or container subtree) and attached Plans';
+        'Copy a plain-text package of this document node (same text as Package View)';
     }
     if (downloadPackageItem) {
       downloadPackageItem.style.display = !isPlan ? 'block' : 'none';
       downloadPackageItem.title =
-        'Download a plain-text package of this node (or container subtree) and attached Plans';
+        'Download a plain-text package of this document node (same text as Package View)';
     }
     // Bulk selection actions: always available when the menu opens on a node
     // (selection is non-empty). Labels reflect multi-select size.
