@@ -69,6 +69,8 @@ python scripts/launch.py
 
 The launcher prefers Node, then Python 3. If neither is available it prints what to install (or how to serve manually) and exits with an error.
 
+It listens on **port 5513** by default so it does not collide with tools that already use 8080 (for example a local Ollama HTTP proxy). Override with `launch.cmd --port 9000` or `set NODEPAD_PORT=9000`. If the preferred port is busy, it tries the next ones.
+
 **Leave the terminal open** while you use NodePad. Closing the browser tab does **not** stop the server — when you are done, press **Ctrl+C** in that terminal (then you can close the window).
 
 No build step. No `npm install` required for the app itself.
@@ -84,13 +86,13 @@ No build step. No `npm install` required for the app itself.
 
 ```bash
 # Python 3
-python -m http.server 8080
+python -m http.server 5513
 
 # or Node (if you already have it)
-npx --yes serve -l 8080
+npx --yes serve -l 5513
 ```
 
-Then visit `http://localhost:8080`.
+Then visit `http://localhost:5513`.
 
 ---
 

@@ -5,7 +5,8 @@ Serves the repo root as static files and opens the default browser.
 
 Usage:
   python scripts/launch.py
-  NODEPAD_PORT=8080 NODEPAD_NO_BROWSER=1 python scripts/launch.py
+  python scripts/launch.py --port 5513
+  NODEPAD_PORT=5513 NODEPAD_NO_BROWSER=1 python scripts/launch.py
 """
 
 from __future__ import annotations
@@ -20,9 +21,51 @@ from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PREFERRED_PORT = int(os.environ.get("NODEPAD_PORT", "8080"))
+# Default away from 8080 so a local Ollama (or other) server can keep that port.
+DEFAULT_PORT = 5513
 NO_BROWSER = bool(os.environ.get("NODEPAD_NO_BROWSER"))
 MAX_PORT_TRIES = 20
+
+
+def parse_preferred_port(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--port" and i + 1 < len(args):
+            try:
+                n = int(args[i + 1])
+            except ValueError:
+                n = 0
+            if 0 < n < 65536:
+                return n
+            i += 2
+            continue
+        if arg.startswith("--port="):
+            try:
+                n = int(arg.split("=", 1)[1])
+            except ValueError:
+                n = 0
+            if 0 < n < 65536:
+                return n
+        i += 1
+    for arg in args:
+        if arg.isdigit():
+            n = int(arg)
+            if 0 < n < 65536:
+                return n
+    raw = os.environ.get("NODEPAD_PORT")
+    if raw:
+        try:
+            n = int(raw)
+        except ValueError:
+            n = 0
+        if 0 < n < 65536:
+            return n
+    return DEFAULT_PORT
+
+
+PREFERRED_PORT = parse_preferred_port()
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):

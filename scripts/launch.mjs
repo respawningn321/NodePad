@@ -4,11 +4,13 @@
  *
  * Usage:
  *   node scripts/launch.mjs
- *   NODEPAD_PORT=8080 NODEPAD_NO_BROWSER=1 node scripts/launch.mjs
+ *   node scripts/launch.mjs --port 5513
+ *   NODEPAD_PORT=5513 NODEPAD_NO_BROWSER=1 node scripts/launch.mjs
  *
- * Env:
- *   NODEPAD_PORT       Preferred port (default 8080). Tries next ports if busy.
- *   NODEPAD_NO_BROWSER If set, do not open a browser (for automated checks).
+ * Env / flags:
+ *   NODEPAD_PORT / --port  Preferred port (default 5513, not 8080).
+ *                          Tries the next ports if busy.
+ *   NODEPAD_NO_BROWSER     If set, do not open a browser (for automated checks).
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -18,9 +20,36 @@ import { spawn } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const PREFERRED_PORT = Number(process.env.NODEPAD_PORT) || 8080;
+/** Default away from 8080 so a local Ollama (or other) server can keep that port. */
+const DEFAULT_PORT = 5513;
 const NO_BROWSER = Boolean(process.env.NODEPAD_NO_BROWSER);
 const MAX_PORT_TRIES = 20;
+
+function parsePreferredPort(argv = process.argv.slice(2), env = process.env) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--port' && argv[i + 1]) {
+      const n = Number(argv[i + 1]);
+      if (Number.isInteger(n) && n > 0 && n < 65536) return n;
+    }
+    if (arg.startsWith('--port=')) {
+      const n = Number(arg.slice('--port='.length));
+      if (Number.isInteger(n) && n > 0 && n < 65536) return n;
+    }
+  }
+  const positional = argv.find((a) => /^\d+$/.test(a));
+  if (positional) {
+    const n = Number(positional);
+    if (Number.isInteger(n) && n > 0 && n < 65536) return n;
+  }
+  if (env.NODEPAD_PORT) {
+    const n = Number(env.NODEPAD_PORT);
+    if (Number.isInteger(n) && n > 0 && n < 65536) return n;
+  }
+  return DEFAULT_PORT;
+}
+
+const PREFERRED_PORT = parsePreferredPort();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -49,8 +78,8 @@ export const MISSING_RUNTIME_MESSAGE = [
   '  - Python 3 (https://www.python.org) then re-run launch',
   '',
   'Or serve manually from the repo root:',
-  '  python -m http.server 8080',
-  '  then open http://localhost:8080 in your browser'
+  '  python -m http.server 5513',
+  '  then open http://localhost:5513 in your browser'
 ].join('\n');
 
 function contentType(filePath) {
