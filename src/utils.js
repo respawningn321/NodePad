@@ -15,8 +15,9 @@ export function getCollapsedHeight(isHead = false) {
 /** Visual height used for handle placement and edge routing */
 export function getNodeVisualHeight(node, isHead = false) {
   if (node.collapsed) {
-    // Prefer measured/stored collapsed height (HEAD is taller)
-    return node.height || getCollapsedHeight(isHead);
+    // Match applyNodeFrameStyles: collapsed chrome is a fixed height,
+    // not the expanded stored height.
+    return getCollapsedHeight(isHead);
   }
   return node.height || 160;
 }

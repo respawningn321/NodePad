@@ -3,7 +3,7 @@
  */
 
 import { getReachableNodes } from '../model/assembler.js';
-import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { isHeadNode, isEdgeDrawnOnCanvas } from '../model/node.js';
 import { getDescendantIds } from '../model/hierarchy.js';
 import { isDocumentPathEdge, edgeVisualKind } from '../model/layers.js';
 import {
@@ -61,14 +61,7 @@ export function renderEdges(project, reachable = null) {
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
     const kind = edgeVisualKind(project, edge);
-    if (kind === 'hidden') continue;
-    // Hide edges into/out of collapsed or hidden-layer nodes
-    if (
-      isHiddenOnCanvas(project, edge.source) ||
-      isHiddenOnCanvas(project, edge.target)
-    ) {
-      continue;
-    }
+    if (!isEdgeDrawnOnCanvas(project, edge)) continue;
 
     const isAttach = kind === 'attach';
     const isLink = kind === 'link';
@@ -335,12 +328,7 @@ export function findEdgeNearPoints(project, points, threshold = 20, opts = {}) {
     if (!sourceNode || !targetNode) continue;
     if (!isDocumentPathEdge(edge)) continue;
     if (exclude.has(edge.source) || exclude.has(edge.target)) continue;
-    if (
-      isHiddenOnCanvas(project, edge.source) ||
-      isHiddenOnCanvas(project, edge.target)
-    ) {
-      continue;
-    }
+    if (!isEdgeDrawnOnCanvas(project, edge)) continue;
     const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = getTopHandle(targetNode);
 

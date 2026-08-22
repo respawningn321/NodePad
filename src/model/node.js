@@ -18,7 +18,8 @@ import {
   isDocumentLayerNode,
   isContextLayerNode,
   isDocumentPathEdge,
-  isHiddenByContextLayer
+  isHiddenByContextLayer,
+  edgeVisualKind
 } from './layers.js';
 
 let _nextId = 1;
@@ -157,6 +158,24 @@ export function isHiddenOnCanvas(project, nodeOrId) {
   if (!project || !id) return false;
   if (isHiddenByCollapse(project, id)) return true;
   return isHiddenByContextLayer(project, nodeOrId);
+}
+
+/**
+ * Whether a canvas edge should paint.
+ * Attach/link hide with the Plans layer; any edge whose endpoint is
+ * hidden on the canvas (collapsed descendant, hidden Plan) is omitted.
+ * Attach to a collapsed node itself stays — that node is not hidden.
+ */
+export function isEdgeDrawnOnCanvas(project, edge) {
+  if (!project || !edge) return false;
+  if (edgeVisualKind(project, edge) === 'hidden') return false;
+  if (
+    isHiddenOnCanvas(project, edge.source) ||
+    isHiddenOnCanvas(project, edge.target)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /** Move a node */
