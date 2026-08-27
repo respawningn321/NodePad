@@ -332,5 +332,55 @@ export function buildStructureControlsRow(project, node, actions = {}) {
   return row.childNodes.length ? row : null;
 }
 
+/**
+ * Document View Structure / Head-assembly bar for the focused node.
+ * Same Dual-path descriptors as on-node chrome — no second structure model.
+ *
+ * @param {object} project
+ * @param {object|null} focusedNode
+ * @param {StructureChromeActions} [actions]
+ * @returns {HTMLElement}
+ */
+export function buildDocumentViewStructureBar(
+  project,
+  focusedNode,
+  actions = {}
+) {
+  const bar = document.createElement('div');
+  bar.className = 'dv-structure-bar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', 'Document View structure');
+  bar.addEventListener('mousedown', e => e.stopPropagation());
+  bar.addEventListener('pointerdown', e => e.stopPropagation());
+  bar.addEventListener('dblclick', e => e.stopPropagation());
+
+  const headId = project?.activeHeadId;
+  const head =
+    focusedNode && focusedNode.isHead
+      ? focusedNode
+      : headId && Array.isArray(project?.nodes)
+        ? project.nodes.find(n => n.id === headId)
+        : null;
+
+  if (head && head.isHead) {
+    const panel = buildHeadStructurePanel(project, head, actions);
+    panel.classList.add('dv-structure-head');
+    bar.appendChild(panel);
+  }
+
+  if (focusedNode && !focusedNode.isHead) {
+    const row = buildStructureControlsRow(project, focusedNode, actions);
+    if (row) {
+      row.classList.add('dv-structure-node');
+      bar.appendChild(row);
+    }
+  }
+
+  if (!bar.childNodes.length) {
+    bar.hidden = true;
+  }
+  return bar;
+}
+
 /** Document type options for Head type picker (shared constant). */
 export { DOC_TYPE_OPTIONS };

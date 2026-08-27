@@ -75,6 +75,75 @@ export function applySlotWrite(node, field, text) {
 }
 
 /**
+ * Highlight owner for each slot segment. Title + body of one node (and the
+ * chrome between them, plus glued heading/comment marks) share an id so
+ * Document View can ring the whole node, not each line.
+ *
+ * @param {DocumentSegment[]} slots
+ * @returns {(string|null)[]}
+ */
+export function slotHighlightOwners(slots) {
+  const list = Array.isArray(slots) ? slots : [];
+  const owners = list.map(s => (s && s.nodeId) || null);
+
+  for (let i = 0; i < list.length; i++) {
+    if (owners[i]) continue;
+    let prev = null;
+    let next = null;
+    for (let j = i - 1; j >= 0; j--) {
+      if (owners[j]) {
+        prev = owners[j];
+        break;
+      }
+    }
+    for (let j = i + 1; j < list.length; j++) {
+      if (owners[j]) {
+        next = owners[j];
+        break;
+      }
+    }
+    if (prev && prev === next) owners[i] = prev;
+  }
+
+  for (let i = 0; i < list.length; i++) {
+    if (owners[i] || !list[i] || list[i].kind !== 'chrome') continue;
+    const role = list[i].role;
+    const text = list[i].text || '';
+    let next = null;
+    let nextKind = null;
+    for (let j = i + 1; j < list.length; j++) {
+      if (list[j] && list[j].nodeId) {
+        next = list[j].nodeId;
+        nextKind = list[j].kind;
+        break;
+      }
+      if (owners[j]) break;
+    }
+    if (!next) continue;
+    const glueToTitle =
+      nextKind === 'title' &&
+      (text === '"' ||
+        text === '> ' ||
+        /^#{1,6} $/.test(text) ||
+        text === '// ' ||
+        text === '//');
+    if (role === 'comment-prefix' || glueToTitle) owners[i] = next;
+  }
+
+  for (let i = 0; i < list.length; i++) {
+    if (owners[i] || !list[i] || list[i].role !== 'comment-suffix') continue;
+    for (let j = i - 1; j >= 0; j--) {
+      if (owners[j]) {
+        owners[i] = owners[j];
+        break;
+      }
+    }
+  }
+
+  return owners;
+}
+
+/**
  * Slot segments for the Active Head's Active path, in assembly order.
  *
  * @param {object} project

@@ -199,6 +199,28 @@
       outline: 2px solid var(--blue);
       outline-offset: 3px;
     }
+    /* Document View focus — distinct from selection so the edited node is obvious */
+    .node.dv-focus {
+      box-shadow:
+        0 0 0 2px rgba(122, 162, 247, 0.55),
+        0 0 16px rgba(122, 162, 247, 0.4);
+    }
+    .node.active.dv-focus:not(.head) {
+      box-shadow:
+        0 0 0 1px rgba(125, 207, 255, 0.5),
+        0 0 10px rgba(125, 207, 255, 0.45),
+        0 0 20px rgba(125, 207, 255, 0.2),
+        0 0 0 3px rgba(122, 162, 247, 0.5),
+        0 0 18px rgba(122, 162, 247, 0.35);
+    }
+    .node.head.active-head.dv-focus {
+      box-shadow:
+        0 0 0 1px var(--cyan),
+        0 0 14px var(--cyan),
+        0 0 28px rgba(125, 207, 255, 0.55),
+        0 0 0 3px rgba(122, 162, 247, 0.55),
+        0 0 22px rgba(122, 162, 247, 0.35);
+    }
     /* Slight lift so selection stays readable on dimmed off-path nodes */
     .node.inactive.selected:not(.head) {
       opacity: 0.58;
@@ -1295,6 +1317,7 @@
     .code-view-panel--package .code-view-document-actions,
     .code-view-panel--package .code-view-tabs,
     .code-view-panel--package .code-view-validation,
+    .code-view-panel--package .dv-structure-bar,
     .code-view-panel:not(.code-view-panel--package) .code-view-package-actions {
       display: none !important;
     }
@@ -1469,6 +1492,42 @@
       color: var(--red);
     }
 
+    .dv-structure-bar {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px 8px;
+      background: var(--bg-night);
+      border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+    .dv-structure-bar[hidden] {
+      display: none !important;
+    }
+    .dv-structure-bar .head-structure-panel {
+      padding: 0;
+      border-bottom: none;
+      background: transparent;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+    }
+    .dv-structure-bar .head-structure-row {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    .dv-structure-bar .head-structure-select {
+      min-width: 88px;
+    }
+    .dv-structure-bar .head-structure-stub {
+      display: none;
+    }
+    .dv-structure-bar .node-md-type-row {
+      padding: 4px 0 0;
+      border-top: 1px dashed var(--border);
+    }
+
     .code-view-content {
       flex: 1;
       padding: 16px;
@@ -1501,6 +1560,21 @@
       border-radius: 2px;
       min-width: 0.6ch;
       white-space: pre-wrap;
+    }
+
+    .dv-node {
+      display: inline-block;
+      max-width: 100%;
+      vertical-align: top;
+      border-radius: 4px;
+      padding: 1px 4px;
+      margin: 0 -4px;
+    }
+    .dv-node.dv-focused {
+      outline: 1px solid var(--blue);
+      outline-offset: 1px;
+      background: rgba(122, 162, 247, 0.08);
+      box-shadow: 0 0 8px rgba(122, 162, 247, 0.28);
     }
 
     /* Prefix + title + suffix stay in one inline run: `<!-- title -->`.

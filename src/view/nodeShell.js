@@ -44,6 +44,7 @@ export function isIdSelected(selectedIds, id) {
  * @param {string|string[]|Set|null} selectedIds
  * @param {Set<string>} reachable from getReachableNodes
  * @param {string|null} [editingId]
+ * @param {string|null} [dvFocusId] Document View focused node
  * @returns {string[]}
  */
 export function getNodeVisualClasses(
@@ -51,7 +52,8 @@ export function getNodeVisualClasses(
   node,
   selectedIds,
   reachable,
-  editingId = null
+  editingId = null,
+  dvFocusId = null
 ) {
   ensureHierarchyFields(node);
   const classes = [];
@@ -82,6 +84,7 @@ export function getNodeVisualClasses(
 
   if (isIdSelected(selectedIds, node.id)) classes.push('selected');
   if (editingId === node.id) classes.push('editing');
+  if (dvFocusId && dvFocusId === node.id) classes.push('dv-focus');
 
   if (isCollapsed) {
     if (head) classes.push('head-collapsed');

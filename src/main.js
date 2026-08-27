@@ -142,9 +142,19 @@ import {
   getCanvasSize
 } from './view/canvas.js';
 import { computeFrame } from './view/viewportFrame.js';
-import { initNodeView, renderAllNodes, updateSelectionStyles } from './view/nodeView.js';
+import {
+  initNodeView,
+  renderAllNodes,
+  updateSelectionStyles,
+  updateDocumentViewFocus
+} from './view/nodeView.js';
 import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
-import { initCodeView, showSidePanel, updateCodeView } from './view/codeView.js';
+import {
+  initCodeView,
+  showSidePanel,
+  updateCodeView,
+  getDocumentViewFocusId
+} from './view/codeView.js';
 import { initUI } from './view/ui.js';
 import {
   initPointerInteractions,
@@ -250,7 +260,10 @@ function renderAll() {
     getEditing(),
     getEditingField(),
     reachable,
-    { showAssemblyIndex: prefs.showAssemblyIndex === true }
+    {
+      showAssemblyIndex: prefs.showAssemblyIndex === true,
+      dvFocusId: getDocumentViewFocusId()
+    }
   );
   // Cancel pending light edge frame; full render wins
   if (edgesRaf != null) {
@@ -605,6 +618,49 @@ async function init() {
       }
       // Slot editor is the source — do not rebuild Document View (caret).
       scheduleEdgesRender();
+    },
+    onSlotFocus(nodeId) {
+      updateDocumentViewFocus(nodeId);
+    },
+    structureActions: {
+      onDocumentType(nodeId, type) {
+        if (setDocumentType(type, nodeId) != null) renderAll();
+      },
+      onCodeSpacing(nodeId, mode) {
+        setCodeSpacing(mode, nodeId);
+        renderAll();
+      },
+      onPlainIndentHelp(nodeId, enabled) {
+        if (setPlainIndentHelp(enabled, nodeId) != null) renderAll();
+      },
+      onJsonLayout(nodeId, layout) {
+        if (setJsonLayout(layout, nodeId) != null) renderAll();
+      },
+      onIndentSize(nodeId, size) {
+        setIndentSize(size, nodeId);
+        renderAll();
+      },
+      onCodeLanguage(nodeId, language) {
+        if (setCodeLanguage(language, nodeId) != null) renderAll();
+      },
+      onTitleType(nodeId, titleType) {
+        if (setTitleType(nodeId, titleType) != null) renderAll();
+      },
+      onContentType(nodeId, contentType) {
+        if (setContentType(nodeId, contentType) != null) renderAll();
+      },
+      onContainerType(nodeId, containerType) {
+        if (setContainerType(nodeId, containerType) != null) renderAll();
+      },
+      onPlainEmitHeading(nodeId, emitHeading) {
+        if (setPlainEmitHeading(nodeId, emitHeading) != null) renderAll();
+      },
+      onJsonStructure(nodeId, isArray) {
+        if (setJsonIsArray(nodeId, isArray) != null) renderAll();
+      },
+      onYamlStructure(nodeId, isSequence) {
+        if (setYamlIsSequence(nodeId, isSequence) != null) renderAll();
+      }
     }
   });
   main.appendChild(codePanel);

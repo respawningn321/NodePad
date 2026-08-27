@@ -8,6 +8,7 @@
 
 import { assemble, normalizeDocumentType } from '../model/assembler.js';
 import { getNode } from '../model/hierarchy.js';
+import { readCodeLanguage } from '../model/documentStructure.js';
 import {
   validateAssembledOutput,
   explainValidationResult
@@ -15,7 +16,8 @@ import {
 import { previewPackage } from '../model/packageText.js';
 import {
   buildDocumentSlots,
-  isWritableSegment
+  isWritableSegment,
+  slotHighlightOwners
 } from '../model/documentSlots.js';
 import {
   getSidePanel,
@@ -29,6 +31,7 @@ import {
   getEditablePlainText,
   insertPlainNewline
 } from './fieldEditing.js';
+import { buildDocumentViewStructureBar } from './structureChrome.js';
 import {
   commentWrappers,
   commentGutter
@@ -53,10 +56,20 @@ let onExportDocument = null;
 let onCopyDocument = null;
 let onCopyPackage = null;
 let onSlotChange = null;
+let onSlotFocus = null;
+/** @type {import('./structureChrome.js').StructureChromeActions} */
+let structureActions = {};
 /** Debounce Document View slot writes while typing. */
 const SLOT_WRITE_DEBOUNCE_MS = 120;
 let slotWriteTimer = null;
 let slotWriteEl = null;
+/** Live project/opts for a rebuild once the caret leaves a slot. */
+let lastSlotsProject = null;
+let lastSlotsOpts = {};
+/** @type {HTMLElement|null} */
+let structureBarEl = null;
+/** Node whose Document View slots last received focus (survives dropdown clicks). */
+let focusedNodeId = null;
 
 const EMPTY_DOCUMENT_PLACEHOLDER =
   '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
@@ -69,6 +82,8 @@ export function initCodeView(options = {}) {
   onCopyDocument = options.onCopyDocument || null;
   onCopyPackage = options.onCopyPackage || null;
   onSlotChange = options.onSlotChange || null;
+  onSlotFocus = options.onSlotFocus || null;
+  structureActions = options.structureActions || {};
 
   panelEl = document.createElement('div');
   panelEl.className = 'code-view-panel';
@@ -169,8 +184,14 @@ export function initCodeView(options = {}) {
   tabStripEl.setAttribute('role', 'tablist');
   panelEl.appendChild(tabStripEl);
 
+  structureBarEl = document.createElement('div');
+  structureBarEl.className = 'dv-structure-bar';
+  structureBarEl.hidden = true;
+  panelEl.appendChild(structureBarEl);
+
   codeEl = document.createElement('pre');
   codeEl.className = 'code-view-content';
+  codeEl.addEventListener('focusin', onDocumentViewFocusIn);
   panelEl.appendChild(codeEl);
 
   // Left-edge resizer
@@ -334,6 +355,9 @@ export function showSidePanel(mode) {
   if (next !== SIDE_PANEL_HIDDEN) panelMode = next;
   panelEl.style.display = open ? 'flex' : 'none';
   applyModeChrome(open ? panelMode : SIDE_PANEL_HIDDEN);
+  if (!open || next !== SIDE_PANEL_DOCUMENT) {
+    clearDocumentViewFocus();
+  }
   if (open) {
     requestAnimationFrame(() => syncPanelWidthClass());
   }
@@ -356,6 +380,117 @@ function isDocumentSlotFocused() {
   if (!codeEl || typeof document === 'undefined') return false;
   const el = document.activeElement;
   return !!(el && codeEl.contains(el) && el.classList?.contains('dv-slot'));
+}
+
+/** @returns {string|null} */
+export function getDocumentViewFocusId() {
+  return focusedNodeId;
+}
+
+function onDocumentViewFocusIn(e) {
+  const slot = e.target?.closest?.('.dv-slot');
+  if (!slot || !codeEl?.contains(slot)) return;
+  setFocusedNode(slot.dataset.nodeId || null);
+}
+
+function setFocusedNode(nodeId) {
+  const next = nodeId || null;
+  if (focusedNodeId === next) {
+    applyDvFocusClasses();
+    return;
+  }
+  focusedNodeId = next;
+  applyDvFocusClasses();
+  refreshStructureBar();
+  if (typeof onSlotFocus === 'function') onSlotFocus(focusedNodeId);
+}
+
+function applyDvFocusClasses() {
+  if (!codeEl) return;
+  const nodes = codeEl.querySelectorAll('.dv-node');
+  for (const el of nodes) {
+    const id = el.dataset.nodeId;
+    el.classList.toggle('dv-focused', !!focusedNodeId && id === focusedNodeId);
+  }
+}
+
+function clearDocumentViewFocus() {
+  if (!focusedNodeId) {
+    applyDvFocusClasses();
+    refreshStructureBar();
+    return;
+  }
+  focusedNodeId = null;
+  applyDvFocusClasses();
+  refreshStructureBar();
+  if (typeof onSlotFocus === 'function') onSlotFocus(null);
+}
+
+function wrapNodeArea(children, nodeId) {
+  const wrap = document.createElement('span');
+  wrap.className = 'dv-node';
+  wrap.dataset.nodeId = nodeId;
+  for (const el of children) {
+    if (el) wrap.appendChild(el);
+  }
+  return wrap;
+}
+
+function consumeRenderedSegment(slots, i, owners, owner) {
+  const seg = slots[i];
+  const title = slots[i + 1];
+  if (
+    seg &&
+    seg.kind === 'chrome' &&
+    seg.role === 'comment-prefix' &&
+    title &&
+    title.kind === 'title' &&
+    title.commentLang
+  ) {
+    let suffix = null;
+    let used = 2;
+    if (slots[i + 2] && slots[i + 2].role === 'comment-suffix') {
+      suffix = slots[i + 2];
+      used = 3;
+    }
+    let sameRun = true;
+    if (owner) {
+      for (let k = 1; k < used; k++) {
+        if (owners[i + k] !== owner) {
+          sameRun = false;
+          break;
+        }
+      }
+    }
+    if (sameRun) {
+      return { el: renderCommentGroup(seg, title, suffix), used };
+    }
+  }
+  return { el: renderSlotSegment(seg), used: 1 };
+}
+
+function refreshStructureBar() {
+  if (!structureBarEl) return;
+  const project = lastSlotsProject;
+  if (
+    !project ||
+    getSidePanel(project) !== SIDE_PANEL_DOCUMENT ||
+    !open
+  ) {
+    structureBarEl.hidden = true;
+    structureBarEl.replaceChildren();
+    return;
+  }
+  let node = focusedNodeId ? getNode(project, focusedNodeId) : null;
+  if (focusedNodeId && !node) {
+    focusedNodeId = null;
+    applyDvFocusClasses();
+    if (typeof onSlotFocus === 'function') onSlotFocus(null);
+  }
+  node = focusedNodeId ? getNode(project, focusedNodeId) : null;
+  const next = buildDocumentViewStructureBar(project, node, structureActions);
+  structureBarEl.replaceWith(next);
+  structureBarEl = next;
 }
 
 function clearSlotWriteTimer() {
@@ -461,6 +596,40 @@ function setChromeText(el, text) {
   el.textContent = text;
 }
 
+/**
+ * Head language can change while a title slot is focused. Full replace
+ * would drop the caret; retarget existing comment chrome instead.
+ * @param {object} project
+ */
+function patchLiveCodeCommentChrome(project) {
+  if (!codeEl) return;
+  const head = project?.activeHeadId
+    ? getNode(project, project.activeHeadId)
+    : null;
+  if (normalizeDocumentType(head?.documentType) !== 'code') return;
+  const lang = readCodeLanguage(head);
+  const slots = codeEl.querySelectorAll('.dv-slot-title[data-comment-lang]');
+  for (const el of slots) {
+    el.dataset.commentLang = lang;
+    syncCommentChrome(el);
+  }
+}
+
+/** After leaving slots, rebuild so empty titles omit chrome. */
+function scheduleSlotsRebuildAfterBlur() {
+  const run = () => {
+    if (isDocumentSlotFocused() || !codeEl || !lastSlotsProject) return;
+    if (getSidePanel(lastSlotsProject) !== SIDE_PANEL_DOCUMENT) return;
+    const code = renderDocumentSlots(lastSlotsProject, lastSlotsOpts);
+    updateValidationBadge(lastSlotsProject, code);
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(run);
+    return;
+  }
+  run();
+}
+
 function syncCommentChrome(el) {
   const lang = el.dataset.commentLang;
   if (!lang) return;
@@ -528,7 +697,10 @@ function renderSlotSegment(seg) {
     syncCommentChrome(span);
     scheduleSlotWrite(span);
   });
-  span.addEventListener('blur', () => flushSlotWrite(span));
+  span.addEventListener('blur', () => {
+    flushSlotWrite(span);
+    scheduleSlotsRebuildAfterBlur();
+  });
   span.addEventListener('keydown', onSlotKeydown);
   span.addEventListener('paste', onSlotPaste);
   span.addEventListener('mousedown', ev => ev.stopPropagation());
@@ -572,34 +744,27 @@ function renderDocumentSlots(project, opts) {
   }
 
   codeEl.classList.add('code-view-slots');
+  const owners = slotHighlightOwners(slots);
   const frag = document.createDocumentFragment();
   let i = 0;
   while (i < slots.length) {
-    const seg = slots[i];
-    const title = slots[i + 1];
-    if (
-      seg &&
-      seg.kind === 'chrome' &&
-      seg.role === 'comment-prefix' &&
-      title &&
-      title.kind === 'title' &&
-      title.commentLang
-    ) {
-      let suffix = null;
-      let used = 2;
-      if (slots[i + 2] && slots[i + 2].role === 'comment-suffix') {
-        suffix = slots[i + 2];
-        used = 3;
-      }
-      frag.appendChild(renderCommentGroup(seg, title, suffix));
-      i += used;
+    const owner = owners[i];
+    if (!owner) {
+      const next = consumeRenderedSegment(slots, i, owners, null);
+      if (next.el) frag.appendChild(next.el);
+      i += next.used;
       continue;
     }
-    const el = renderSlotSegment(seg);
-    if (el) frag.appendChild(el);
-    i += 1;
+    const kids = [];
+    while (i < slots.length && owners[i] === owner) {
+      const next = consumeRenderedSegment(slots, i, owners, owner);
+      if (next.el) kids.push(next.el);
+      i += next.used;
+    }
+    frag.appendChild(wrapNodeArea(kids, owner));
   }
   codeEl.replaceChildren(frag);
+  applyDvFocusClasses();
   return assemble(project, assembleOpts);
 }
 
@@ -611,6 +776,8 @@ function renderDocumentSlots(project, opts) {
 export function updateCodeView(project, opts = {}) {
   if (!codeEl) return;
 
+  lastSlotsProject = project;
+  lastSlotsOpts = opts;
   const mode = getSidePanel(project);
   if (mode === SIDE_PANEL_HIDDEN && !open) return;
   showSidePanel(mode);
@@ -622,18 +789,25 @@ export function updateCodeView(project, opts = {}) {
     codeEl.classList.remove('code-view-slots');
     const preview = previewPackage(project, opts.selectedId);
     codeEl.textContent = preview.text;
+    clearDocumentViewFocus();
     return;
   }
 
   renderTabs(project);
-
   const assembleOpts = opts.reachable ? { reachable: opts.reachable } : {};
   if (isDocumentSlotFocused()) {
+    // Keep the caret; still retarget Code comment wrappers (language change).
+    patchLiveCodeCommentChrome(project);
+    applyDvFocusClasses();
+    refreshStructureBar();
+    if (typeof onSlotFocus === 'function') onSlotFocus(focusedNodeId);
     updateValidationBadge(project, assemble(project, assembleOpts));
     return;
   }
 
   const code = renderDocumentSlots(project, opts);
+  refreshStructureBar();
+  if (typeof onSlotFocus === 'function') onSlotFocus(focusedNodeId);
   updateValidationBadge(project, code);
 }
 

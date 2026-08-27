@@ -46,6 +46,7 @@ export { getNodeVisualClasses, getEditablePlainText };
 
 let wrapperEl = null;
 let callbacks = {};
+let lastDvFocusId = null;
 
 /** Bind the canvas wrapper and interaction callbacks once */
 export function initNodeView(wrapper, cbs = {}) {
@@ -125,7 +126,8 @@ export function createNodeElement(
     node,
     selectedIds,
     reachable,
-    editingId
+    editingId,
+    extraFlags.dvFocusId
   )) {
     nodeEl.classList.add(cls);
   }
@@ -323,7 +325,8 @@ export function renderAllNodes(
     // Hide children while any ancestor container is collapsed
     if (hiddenIds.has(node.id)) continue;
     const el = createNodeElement(project, node, selectedIds, reachable, editingId, {
-      assemblyIndex: showIndex ? assemblyIndexFor(assemblyOrder, node.id) : null
+      assemblyIndex: showIndex ? assemblyIndexFor(assemblyOrder, node.id) : null,
+      dvFocusId: opts.dvFocusId || lastDvFocusId
     });
     if (el) wrapperEl.appendChild(el);
   }
@@ -365,5 +368,15 @@ export function updateSelectionStyles(selectedIds) {
   wrapperEl.querySelectorAll('.node').forEach((nodeEl) => {
     const id = nodeEl.parentElement?.dataset?.nodeId;
     nodeEl.classList.toggle('selected', isIdSelected(selectedIds, id));
+  });
+}
+
+/** Highlight the canvas node that Document View is focused on. */
+export function updateDocumentViewFocus(nodeId) {
+  lastDvFocusId = nodeId || null;
+  if (!wrapperEl) return;
+  wrapperEl.querySelectorAll('.node').forEach(nodeEl => {
+    const id = nodeEl.parentElement?.dataset?.nodeId;
+    nodeEl.classList.toggle('dv-focus', !!lastDvFocusId && id === lastDvFocusId);
   });
 }
