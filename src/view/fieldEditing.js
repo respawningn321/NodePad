@@ -139,18 +139,24 @@ export function getEditablePlainText(el) {
 }
 
 /**
- * Insert a real newline character at the caret (not a `<br>`).
- * Keeps model text, `<pre>` display, and list-line splitting aligned.
+ * Insert a line break at the caret.
  *
- * Do not use execCommand('insertText', '\\n'): in inline contenteditable
- * Chromium often reports success but inserts nothing, so the next character
- * lands on the same line with no separator.
+ * Chromium: insertText('\\n') is a no-op in inline slots, and a raw '\\n'
+ * text node leaves the caret *before* a trailing break, so the next character
+ * glues onto the previous word (`hello` + Enter + `world` → `helloworld`).
+ * insertLineBreak places the caret on the new line.
  *
  * @param {HTMLElement} el
  */
 export function insertPlainNewline(el) {
   if (!el) return;
   el.focus();
+  if (
+    typeof document !== 'undefined' &&
+    typeof document.execCommand === 'function'
+  ) {
+    if (document.execCommand('insertLineBreak')) return;
+  }
   const sel = typeof window !== 'undefined' ? window.getSelection() : null;
   if (
     sel &&
@@ -160,15 +166,15 @@ export function insertPlainNewline(el) {
   ) {
     const range = sel.getRangeAt(0);
     range.deleteContents();
-    const textNode = document.createTextNode('\n');
-    range.insertNode(textNode);
-    range.setStartAfter(textNode);
+    const br = document.createElement('br');
+    range.insertNode(br);
+    range.setStartAfter(br);
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);
     return;
   }
-  el.appendChild(document.createTextNode('\n'));
+  el.appendChild(document.createElement('br'));
 }
 
 export function placeCaretAtEnd(el) {
