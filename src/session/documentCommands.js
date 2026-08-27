@@ -5,7 +5,7 @@
  * - Head activation, tabs, create Head
  * - Head assembly settings (spacing, indent, document type, JSON layout, …)
  * - Dual-path Structure controls via documentStructure.js (not a parallel flag forest)
- * - Side panel flags (Document View / Package View, show titles)
+ * - Side panel flags (Document View / Package View)
  * - Context layer / Show plans visibility
  */
 
@@ -35,11 +35,13 @@ import {
   applyTitleType,
   applyContentType,
   applyContainerType,
+  applyPlainEmitHeading,
   readJsonIsArray,
   readYamlIsSequence,
   readTitleType,
   readContentType,
   readContainerType,
+  readPlainEmitHeading,
   ensureNodeSettings as ensureNodeSettingsDomain
 } from '../model/documentStructure.js';
 import {
@@ -530,6 +532,34 @@ export function getContainerType(nodeId) {
   return readContainerType(node);
 }
 
+/**
+ * Per-container Plain heading emission (off by default).
+ * @param {string} nodeId
+ * @param {boolean} emitHeading
+ * @returns {boolean|null}
+ */
+export function setPlainEmitHeading(nodeId, emitHeading) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!node) return null;
+  const next = emitHeading === true;
+  if (readPlainEmitHeading(node) === next) return next;
+  pushUndo();
+  const result = applyPlainEmitHeading(node, next);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string} nodeId
+ * @returns {boolean}
+ */
+export function getPlainEmitHeading(nodeId) {
+  const project = getProject();
+  const node = project.nodes.find(n => n.id === nodeId);
+  return readPlainEmitHeading(node);
+}
+
 /** Get assembled Document View text */
 export function getCodeView() {
   return assemble(getProject());
@@ -579,14 +609,6 @@ export function togglePackageView() {
 /** Set Document View open (true → document, false → hidden). */
 export function setCodeViewOpen(open) {
   setSidePanel(open ? SIDE_PANEL_DOCUMENT : SIDE_PANEL_HIDDEN);
-}
-
-/** Toggle show titles in Document View */
-export function toggleShowTitles() {
-  const project = getProject();
-  project.showTitlesInCodeView = !project.showTitlesInCodeView;
-  scheduleAutosave();
-  return project.showTitlesInCodeView;
 }
 
 /**

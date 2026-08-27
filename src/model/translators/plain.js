@@ -5,9 +5,9 @@
  * Never re-parses or mutates free-form content beyond an optional first-line
  * prefix when Head settings enable indent help.
  *
- * Edge cases (ticket 4.1):
- * - Empty containers: body is empty string; with showTitles, title comment
- *   (`// title`) keeps the outline visible. Plain has no `{}`/`[]` structure.
+ * Edge cases (ticket 4.1 / 0.2.4):
+ * - Leaves never emit titles (body only).
+ * - Containers emit `// title` only when emitHeading is on.
  * - Pre-structured content: emitted verbatim; indent help only prefixes the
  *   first non-empty line of each paragraph — continuation lines stay alone.
  *
@@ -76,12 +76,13 @@ export function firstLineIndent(text, depth, unit = '  ') {
  * @property {string} id
  * @property {string} [title]
  * @property {string} [content]
+ * @property {boolean} [isContainer]
+ * @property {boolean} [emitHeading]
  * @property {number} indentDepth
  */
 
 /**
  * @typedef {object} PlainTranslateOptions
- * @property {boolean} [showTitles]
  * @property {'single'|'double'} [spacing]
  * @property {number} [indentSize] spaces per hierarchy level (default 2)
  * @property {boolean} [plainIndentHelp] Head-gated first-line indent (default false)
@@ -99,7 +100,6 @@ export function firstLineIndent(text, depth, unit = '  ') {
 export function translatePlain(items, options = {}) {
   if (!items || items.length === 0) return '';
 
-  const showTitles = !!options.showTitles;
   const spacing = options.spacing === 'single' ? 'single' : 'double';
   const indentSize =
     Number.isFinite(options.indentSize) && options.indentSize >= 0
@@ -119,17 +119,21 @@ export function translatePlain(items, options = {}) {
       ? Math.max(FREE_NODE_FIRST_LINE_UNITS, item.indentDepth || 0)
       : 0;
 
-    if (showTitles && item.title) {
-      parts.push(
-        indentHelp
-          ? firstLineIndent(`// ${item.title}`, depth, unit)
-          : `// ${item.title}`
-      );
-    }
-
-    // Content as-is — never re-parse; optional first-line help only
     const raw = item.content || '';
-    parts.push(indentHelp ? firstLineIndent(raw, depth, unit) : raw);
+    const heading =
+      item.isContainer && item.emitHeading && item.title
+        ? `// ${item.title}`
+        : '';
+    const body = indentHelp ? firstLineIndent(raw, depth, unit) : raw;
+    if (heading) {
+      const headingText = indentHelp
+        ? firstLineIndent(heading, depth, unit)
+        : heading;
+      parts.push(raw ? `${headingText}\n${body}` : headingText);
+    } else {
+      // Empty body still occupies a spacing slot (same as heading-off before).
+      parts.push(body);
+    }
   }
 
   const joiner = spacing === 'single' ? '\n' : '\n\n';

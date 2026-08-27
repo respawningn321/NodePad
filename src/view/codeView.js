@@ -24,7 +24,6 @@ import { showToast } from './toast.js';
 let panelEl = null;
 let codeEl = null;
 let headingEl = null;
-let titleCheckbox = null;
 let tabStripEl = null;
 let documentActionsEl = null;
 let packageActionsEl = null;
@@ -35,7 +34,6 @@ let lastValidationExplanation = '';
 let open = false;
 /** @type {'document'|'package'} */
 let panelMode = SIDE_PANEL_DOCUMENT;
-let onToggleTitles = null;
 let onSelectTab = null;
 let onCloseTab = null;
 let onExportDocument = null;
@@ -44,7 +42,6 @@ let onCopyPackage = null;
 
 /** Create panel and return it for mounting into the shell */
 export function initCodeView(options = {}) {
-  onToggleTitles = options.onToggleTitles || null;
   onSelectTab = options.onSelectTab || null;
   onCloseTab = options.onCloseTab || null;
   onExportDocument = options.onExportDocument || null;
@@ -86,23 +83,6 @@ export function initCodeView(options = {}) {
   documentActionsEl = document.createElement('div');
   documentActionsEl.className = 'code-view-header-actions code-view-document-actions';
   const settings = documentActionsEl;
-
-  const titleToggle = document.createElement('label');
-  titleToggle.className = 'code-view-title-toggle';
-  titleToggle.title = 'Include node titles in the assembled document';
-  titleCheckbox = document.createElement('input');
-  titleCheckbox.type = 'checkbox';
-  titleCheckbox.checked = true;
-  titleCheckbox.addEventListener('change', () => {
-    if (onToggleTitles) onToggleTitles();
-  });
-  titleCheckbox.addEventListener('click', (e) => e.stopPropagation());
-  const titleText = document.createElement('span');
-  titleText.className = 'code-view-title-toggle-label';
-  titleText.textContent = 'Show titles';
-  titleToggle.appendChild(titleCheckbox);
-  titleToggle.appendChild(titleText);
-  settings.appendChild(titleToggle);
 
   // Copy / export assembled document (leave-app) — distinct from Save project
   const copyBtn = document.createElement('button');
@@ -224,7 +204,7 @@ export function initCodeView(options = {}) {
 /** Toggle full vs short Copy/Export labels when the panel is narrow. */
 function syncPanelWidthClass() {
   if (!panelEl) return;
-  // Wide enough for full "Copy document" / "Export document" + titles toggle
+  // Wide enough for full "Copy document" / "Export document"
   const wide = panelEl.offsetWidth >= 420;
   panelEl.classList.toggle('code-view-panel--wide', wide);
 }
@@ -358,7 +338,6 @@ export function isSidePanelOpen() {
  */
 export function updateCodeView(project, opts = {}) {
   if (!codeEl) return;
-  if (titleCheckbox) titleCheckbox.checked = !!project.showTitlesInCodeView;
 
   const mode = getSidePanel(project);
   if (mode === SIDE_PANEL_HIDDEN && !open) return;

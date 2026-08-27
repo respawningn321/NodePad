@@ -87,7 +87,7 @@ const PROJECT_KNOWN_KEYS = new Set([
   'activeHeadId',
   'headId', // legacy only — stripped after migrate
   'openTabIds',
-  'showTitlesInCodeView',
+  'showTitlesInCodeView', // retired 0.2.4; kept so load strips instead of round-tripping
   'codeSpacing',
   'codeViewOpen',
   'sidePanel',
@@ -130,7 +130,6 @@ export function createProject() {
     activeHeadId: null,
     /** Ordered Head ids open as Document View tabs (1.3) */
     openTabIds: [],
-    showTitlesInCodeView: true,
     /** 'single' = one newline between nodes; 'double' = blank line between */
     codeSpacing: 'double',
     codeViewOpen: false,
@@ -189,7 +188,6 @@ export function migrateProject(data) {
     name: data.name || 'untitled',
     activeHeadId: legacyHeadId,
     openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
-    showTitlesInCodeView: data.showTitlesInCodeView !== false,
     codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: !!data.codeViewOpen,
     sidePanel: normalizeSidePanel(data.sidePanel, !!data.codeViewOpen),
@@ -236,7 +234,6 @@ export function normalizeProjectData(data) {
     name: data.name || 'untitled',
     activeHeadId: data.activeHeadId ?? null,
     openTabIds: Array.isArray(data.openTabIds) ? data.openTabIds.slice() : [],
-    showTitlesInCodeView: data.showTitlesInCodeView !== false,
     codeSpacing: data.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: !!data.codeViewOpen,
     sidePanel: normalizeSidePanel(data.sidePanel, !!data.codeViewOpen),
@@ -500,7 +497,6 @@ export function serializeProject(project) {
     name: project.name,
     activeHeadId: project.activeHeadId,
     openTabIds: Array.isArray(project.openTabIds) ? project.openTabIds : [],
-    showTitlesInCodeView: project.showTitlesInCodeView,
     codeSpacing: project.codeSpacing === 'single' ? 'single' : 'double',
     codeViewOpen: getSidePanel(project) === SIDE_PANEL_DOCUMENT,
     sidePanel: getSidePanel(project),

@@ -696,6 +696,19 @@
     .node-md-type-select:hover {
       border-color: var(--cyan);
     }
+    .node-struct-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      color: var(--comment);
+      cursor: pointer;
+      user-select: none;
+    }
+    .node-struct-check input {
+      margin: 0;
+      cursor: pointer;
+    }
 
     .node-body {
       padding: 8px 12px 12px;
@@ -1294,18 +1307,6 @@
       gap: 6px;
       min-width: 0;
       flex: 1 1 auto;
-    }
-
-    .code-view-title-toggle {
-      font-size: 11px;
-      color: var(--comment);
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-weight: 400;
-      white-space: nowrap;
-      flex-shrink: 0;
     }
 
     .code-view-export-btn {

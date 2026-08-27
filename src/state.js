@@ -113,13 +113,14 @@ export {
   getContentType,
   setContainerType,
   getContainerType,
+  setPlainEmitHeading,
+  getPlainEmitHeading,
   getCodeView,
   getReachable,
   toggleCodeView,
   togglePackageView,
   setSidePanel,
   setCodeViewOpen,
-  toggleShowTitles,
   setContextLayerVisible,
   toggleContextLayerVisible
 } from './session/documentCommands.js';

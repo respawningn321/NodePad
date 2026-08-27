@@ -85,7 +85,6 @@ import {
   closeTab,
   toggleCodeView,
   togglePackageView,
-  toggleShowTitles,
   toggleContextLayerVisible,
   setContextLayerVisible,
   updateNodeField,
@@ -102,6 +101,7 @@ import {
   setTitleType,
   setContentType,
   setContainerType,
+  setPlainEmitHeading,
   getDocumentType,
   getJsonIsArray,
   getYamlIsSequence,
@@ -556,6 +556,9 @@ async function init() {
     onContainerType(nodeId, containerType) {
       if (setContainerType(nodeId, containerType) != null) renderAll();
     },
+    onPlainEmitHeading(nodeId, emitHeading) {
+      if (setPlainEmitHeading(nodeId, emitHeading) != null) renderAll();
+    },
     // JSON / YAML always-visible structural selectors (3.11 / 3.12)
     onJsonStructure(nodeId, isArray) {
       if (setJsonIsArray(nodeId, isArray) != null) renderAll();
@@ -569,9 +572,6 @@ async function init() {
   });
 
   const codePanel = initCodeView({
-    onToggleTitles() {
-      appShell.toggleTitles();
-    },
     onSelectTab(headId) {
       if (doSetActiveHead(headId)) renderAll();
     },
@@ -1196,10 +1196,6 @@ async function init() {
   };
   appShell.onToggleCodeView = () => {
     syncSidePanel();
-  };
-  appShell.onToggleTitles = () => {
-    toggleShowTitles();
-    updateCodeView(getState(), codeViewOpts(getState()));
   };
   appShell.onEdgeClick = (edgeId) => {
     doDeleteEdge(edgeId);

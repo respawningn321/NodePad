@@ -11,6 +11,7 @@
  */
 
 import { getHierarchyDepth, getNode } from './hierarchy.js';
+import { isContextLayerNode } from './layers.js';
 
 // ── Document type ─────────────────────────────────────────────────
 
@@ -270,6 +271,12 @@ export function readYamlIsSequence(node) {
   return node.settings.yamlIsSequence === true;
 }
 
+/** Per-container Plain heading emission (off by default). */
+export function readPlainEmitHeading(node) {
+  if (!node || !node.isContainer || !node.settings) return false;
+  return node.settings.plainEmitHeading === true;
+}
+
 /** @param {object|null|undefined} node */
 export function readTitleType(node) {
   if (!node) return DEFAULT_TITLE_TYPE;
@@ -331,6 +338,19 @@ export function applyYamlIsSequence(node, isSequence) {
  */
 export function applyToggleYamlIsSequence(node) {
   return applyYamlIsSequence(node, !readYamlIsSequence(node));
+}
+
+/**
+ * @param {object} node
+ * @param {boolean} emitHeading
+ * @returns {{ changed: boolean, value: boolean }}
+ */
+export function applyPlainEmitHeading(node, emitHeading) {
+  const settings = ensureNodeSettings(node);
+  const next = emitHeading === true;
+  if (settings.plainEmitHeading === next) return { changed: false, value: next };
+  settings.plainEmitHeading = next;
+  return { changed: true, value: next };
 }
 
 /**
@@ -475,6 +495,7 @@ export function buildAssemblyItems(project, orderedIds) {
       indentDepth: getNodeIndentDepth(project, id),
       jsonIsArray: readJsonIsArray(node),
       yamlIsSequence: readYamlIsSequence(node),
+      emitHeading: readPlainEmitHeading(node),
       titleType: readTitleType(node),
       contentType: readContentType(node),
       containerType: readContainerType(node),
@@ -536,7 +557,7 @@ export function buildAssemblyTree(project, orderedIds) {
 
 /**
  * Structure controls for a non-Head node under the Active Head's document type.
- * Empty when plain (no on-node structure chrome) or when node is a Head.
+ * Empty for Plain leaves (containers get a heading toggle) and for Heads.
  *
  * @param {object} project
  * @param {object} node
@@ -638,6 +659,21 @@ export function structureControlsForNode(project, node, headNode = null) {
     }
 
     return controls;
+  }
+
+  if (docType === 'plain' && node.isContainer) {
+    return [
+      {
+        id: 'plainEmitHeading',
+        kind: 'checkbox',
+        label: 'Heading',
+        title:
+          'When on, emit this container’s title as a section heading in Document View',
+        value: readPlainEmitHeading(node),
+        scope: 'node',
+        action: 'plainEmitHeading'
+      }
+    ];
   }
 
   return [];
@@ -778,4 +814,44 @@ export function activeDocumentType(project) {
   if (!project?.activeHeadId) return 'plain';
   const head = getNode(project, project.activeHeadId);
   return normalizeDocumentType(head?.documentType);
+}
+
+/**
+ * Title-field placeholder for canvas (and Document View heading area).
+ * Follows Decisions §9: document type + Structure control. Head and Plan
+ * titles are not document-structure fields and keep their existing copy.
+ *
+ * @param {object} project
+ * @param {object} node
+ * @param {object|null} [headNode] defaults to active Head
+ * @returns {string}
+ */
+export function titlePlaceholder(project, node, headNode = null) {
+  if (!node) return 'label';
+  if (node.isHead) return 'title / note';
+  if (isContextLayerNode(node)) return 'title';
+
+  const head =
+    headNode ||
+    (project?.activeHeadId ? getNode(project, project.activeHeadId) : null);
+  const docType = normalizeDocumentType(head?.documentType);
+
+  if (docType === 'plain') {
+    if (node.isContainer && readPlainEmitHeading(node)) return 'heading';
+    return 'label';
+  }
+
+  if (docType === 'json' || docType === 'yaml') {
+    const parent =
+      node.parentId && project ? getNode(project, node.parentId) : null;
+    const parentIsList =
+      docType === 'json' ? readJsonIsArray(parent) : readYamlIsSequence(parent);
+    return parentIsList ? 'item' : 'key';
+  }
+
+  if (docType === 'markdown') {
+    return TITLE_TYPE_LABELS[readTitleType(node)] || 'H1';
+  }
+
+  return 'label';
 }

@@ -9,7 +9,6 @@
  * @property {() => void} [onRender]
  * @property {(x: number, y: number) => void} [onCreateNode]
  * @property {() => void} [onToggleCodeView]
- * @property {() => void} [onToggleTitles]
  * @property {(edgeId: string) => void} [onEdgeClick]
  *
  * @typedef {object} MenuApi
@@ -33,8 +32,6 @@ export function createAppShell(ports = {}) {
     onCreateNode: ports.onCreateNode ?? null,
     /** @type {(() => void)|null} */
     onToggleCodeView: ports.onToggleCodeView ?? null,
-    /** @type {(() => void)|null} */
-    onToggleTitles: ports.onToggleTitles ?? null,
     /** @type {((edgeId: string) => void)|null} */
     onEdgeClick: ports.onEdgeClick ?? null,
 
@@ -62,10 +59,6 @@ export function createAppShell(ports = {}) {
 
     toggleCodeView() {
       if (typeof shell.onToggleCodeView === 'function') shell.onToggleCodeView();
-    },
-
-    toggleTitles() {
-      if (typeof shell.onToggleTitles === 'function') shell.onToggleTitles();
     },
 
     edgeClick(edgeId) {

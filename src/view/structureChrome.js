@@ -41,6 +41,7 @@ const DOC_TYPE_OPTIONS = DOCUMENT_TYPES.map(value => ({
  * @property {(nodeId: string, value: string) => void} [onTitleType]
  * @property {(nodeId: string, value: string) => void} [onContentType]
  * @property {(nodeId: string, value: string) => void} [onContainerType]
+ * @property {(nodeId: string, emitHeading: boolean) => void} [onPlainEmitHeading]
  */
 
 /**
@@ -107,6 +108,11 @@ function dispatchNodeStructureControl(nodeId, control, value, actions) {
     case 'containerType':
       if (typeof actions.onContainerType === 'function') {
         actions.onContainerType(nodeId, value);
+      }
+      break;
+    case 'plainEmitHeading':
+      if (typeof actions.onPlainEmitHeading === 'function') {
+        actions.onPlainEmitHeading(nodeId, value === true || value === 'true');
       }
       break;
     default:
@@ -278,6 +284,25 @@ export function buildStructureControlsRow(project, node, actions = {}) {
   row.addEventListener('dblclick', e => e.stopPropagation());
 
   for (const control of controls) {
+    if (control.kind === 'checkbox') {
+      const wrap = document.createElement('label');
+      wrap.className = 'node-struct-check';
+      if (control.title) wrap.title = control.title;
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = control.value === true;
+      check.setAttribute('aria-label', control.label || control.id);
+      check.addEventListener('change', e => {
+        e.stopPropagation();
+        dispatchNodeStructureControl(node.id, control, check.checked, actions);
+      });
+      const text = document.createElement('span');
+      text.textContent = control.label;
+      wrap.appendChild(check);
+      wrap.appendChild(text);
+      row.appendChild(wrap);
+      continue;
+    }
     if (control.kind !== 'select') continue;
     const select = document.createElement('select');
     select.className = 'node-md-type-select';

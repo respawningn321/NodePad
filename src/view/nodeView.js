@@ -16,6 +16,7 @@ import { occupiedPathPorts, isFlowPort } from '../model/edge.js';
 import { orderNodesForAssembly, assemblyIndexFor } from '../model/assembler.js';
 import { ensureHierarchyFields } from '../model/hierarchy.js';
 import { isContextLayerNode } from '../model/layers.js';
+import { titlePlaceholder } from '../model/documentStructure.js';
 import {
   getNodeVisualClasses,
   isIdSelected,
@@ -68,7 +69,8 @@ function structureActions() {
     onYamlStructure: (id, v) => cb('onYamlStructure', id, v),
     onTitleType: (id, v) => cb('onTitleType', id, v),
     onContentType: (id, v) => cb('onContentType', id, v),
-    onContainerType: (id, v) => cb('onContainerType', id, v)
+    onContainerType: (id, v) => cb('onContainerType', id, v),
+    onPlainEmitHeading: (id, v) => cb('onPlainEmitHeading', id, v)
   };
 }
 
@@ -140,7 +142,7 @@ export function createNodeElement(
     titleEl.className = 'node-title';
     titleEl.spellcheck = false;
     titleEl.textContent = node.title || '';
-    titleEl.dataset.placeholder = 'title';
+    titleEl.dataset.placeholder = titlePlaceholder(project, node);
     applyFieldEditable(
       titleEl,
       isEditing,
@@ -177,7 +179,7 @@ export function createNodeElement(
     if (isCollapsed) titleBody.classList.add('head-title-collapsed');
     titleBody.spellcheck = false;
     titleBody.textContent = node.title || '';
-    titleBody.dataset.placeholder = 'title / note';
+    titleBody.dataset.placeholder = titlePlaceholder(project, node);
     applyFieldEditable(
       titleBody,
       isEditing && !isCollapsed,

@@ -385,7 +385,6 @@ export function assemble(project, opts = {}) {
   const headSettings = resolveHeadAssemblySettings(project, head);
 
   const plainOptions = {
-    showTitles: !!project.showTitlesInCodeView,
     spacing: headSettings.codeSpacing,
     indentSize: headSettings.indentSize,
     // 3.6: first-line indent only when Head opts in (Plain only)
