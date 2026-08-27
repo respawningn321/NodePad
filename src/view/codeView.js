@@ -431,7 +431,6 @@ function renderSlotSegment(seg) {
   span.dataset.nodeId = seg.nodeId;
   span.dataset.field = seg.field;
   span.spellcheck = false;
-  if (seg.placeholder) span.dataset.placeholder = seg.placeholder;
   span.textContent = seg.text;
   span.contentEditable = 'plaintext-only';
   if (span.contentEditable !== 'plaintext-only') {

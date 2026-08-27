@@ -19,7 +19,6 @@ import {
   buildAssemblyTree
 } from './assembler.js';
 import {
-  titlePlaceholder,
   normalizeTitleType,
   normalizeContentType,
   DEFAULT_INDENT_SIZE
@@ -116,13 +115,11 @@ function chrome(out, text) {
 
 function titleSeg(out, ctx, item) {
   if (!item || !item.id) return;
-  const node = ctx.project ? getNode(ctx.project, item.id) : null;
   out.push({
     kind: 'title',
     field: 'title',
     nodeId: item.id,
-    text: String(item.title ?? ''),
-    placeholder: titlePlaceholder(ctx.project, node, ctx.head)
+    text: String(item.title ?? '')
   });
 }
 
@@ -190,10 +187,8 @@ function codeSlots(items, ctx) {
       chrome(out, wrap.prefix);
       titleSeg(out, ctx, item);
       chrome(out, wrap.suffix);
-    } else {
-      titleSeg(out, ctx, item);
+      chrome(out, '\n');
     }
-    chrome(out, '\n');
     bodySeg(out, ctx, item);
   }
   return out;
