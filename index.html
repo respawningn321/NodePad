@@ -1494,15 +1494,19 @@
     }
 
     .dv-slot {
+      display: inline-block;
       color: var(--fg);
       outline: none;
       border-radius: 2px;
       min-width: 0.6ch;
       white-space: pre-wrap;
+      vertical-align: top;
     }
 
     .dv-block-comment {
-      display: inline;
+      display: inline-block;
+      white-space: pre-wrap;
+      vertical-align: top;
     }
 
     .dv-line-comments {

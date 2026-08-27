@@ -27,6 +27,8 @@ import { showToast } from './toast.js';
 import {
   classifyFieldKeydown,
   getEditablePlainText,
+  getCaretOffset,
+  setCaretOffset,
   insertPlainNewline
 } from './fieldEditing.js';
 import {
@@ -460,6 +462,7 @@ function syncCommentChrome(el) {
   const lang = el.dataset.commentLang;
   if (!lang) return;
   const text = getEditablePlainText(el);
+  const caret = getCaretOffset(el);
   const wrap = commentWrappers(lang, text);
   let block = el.parentElement;
 
@@ -475,6 +478,7 @@ function syncCommentChrome(el) {
     prefix.textContent = commentGutter(wrap.linePrefix, text);
     const suffix = block.querySelector('[data-comment-role="suffix"]');
     if (suffix) suffix.remove();
+    restoreSlotText(el, text, caret);
     return;
   }
 
@@ -499,6 +503,13 @@ function syncCommentChrome(el) {
   } else if (suffix) {
     suffix.remove();
   }
+  restoreSlotText(el, text, caret);
+}
+
+function restoreSlotText(el, text, caret) {
+  if (getEditablePlainText(el) === text) return;
+  el.textContent = text;
+  setCaretOffset(el, caret);
 }
 
 function renderSlotSegment(seg) {

@@ -141,28 +141,34 @@ export function getEditablePlainText(el) {
 /**
  * Insert a real newline character at the caret (not a `<br>`).
  * Keeps model text, `<pre>` display, and list-line splitting aligned.
+ *
+ * Do not use execCommand('insertText', '\\n'): in inline contenteditable
+ * Chromium often reports success but inserts nothing, so the next character
+ * lands on the same line with no separator.
+ *
  * @param {HTMLElement} el
  */
 export function insertPlainNewline(el) {
+  if (!el) return;
   el.focus();
-  // insertText updates undo stack + selection in Chromium
-  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
-    const ok = document.execCommand('insertText', false, '\n');
-    if (ok) return;
-  }
   const sel = typeof window !== 'undefined' ? window.getSelection() : null;
-  if (!sel || sel.rangeCount === 0) {
-    el.appendChild(document.createTextNode('\n'));
+  if (
+    sel &&
+    sel.rangeCount > 0 &&
+    sel.anchorNode &&
+    (el === sel.anchorNode || el.contains(sel.anchorNode))
+  ) {
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const textNode = document.createTextNode('\n');
+    range.insertNode(textNode);
+    range.setStartAfter(textNode);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
     return;
   }
-  const range = sel.getRangeAt(0);
-  range.deleteContents();
-  const textNode = document.createTextNode('\n');
-  range.insertNode(textNode);
-  range.setStartAfter(textNode);
-  range.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(range);
+  el.appendChild(document.createTextNode('\n'));
 }
 
 export function placeCaretAtEnd(el) {
