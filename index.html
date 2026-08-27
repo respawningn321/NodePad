@@ -1503,10 +1503,23 @@
       vertical-align: top;
     }
 
+    /* Grid so the title slot is a block formatting context, like Python's
+       gutter. An inline suffix (` */`) on the same line as the slot ate
+       trailing breaks, so Enter left the caret on the previous word. */
     .dv-block-comment {
-      display: inline-block;
-      white-space: pre-wrap;
+      display: inline-grid;
+      grid-template-columns: max-content minmax(0, 1fr) max-content;
+      align-items: start;
       vertical-align: top;
+    }
+
+    .dv-block-comment .dv-slot {
+      display: block;
+      min-width: 1ch;
+    }
+
+    .dv-block-comment [data-comment-role="suffix"] {
+      align-self: end;
     }
 
     .dv-line-comments {

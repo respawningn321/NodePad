@@ -27,8 +27,6 @@ import { showToast } from './toast.js';
 import {
   classifyFieldKeydown,
   getEditablePlainText,
-  getCaretOffset,
-  setCaretOffset,
   insertPlainNewline
 } from './fieldEditing.js';
 import {
@@ -458,11 +456,15 @@ function wrapCommentBlock(slotEl, className) {
   return block;
 }
 
+function setChromeText(el, text) {
+  if (!el || el.textContent === text) return;
+  el.textContent = text;
+}
+
 function syncCommentChrome(el) {
   const lang = el.dataset.commentLang;
   if (!lang) return;
   const text = getEditablePlainText(el);
-  const caret = getCaretOffset(el);
   const wrap = commentWrappers(lang, text);
   let block = el.parentElement;
 
@@ -475,10 +477,9 @@ function syncCommentChrome(el) {
       el.before(prefix);
     }
     prefix.classList.add('dv-comment-gutter');
-    prefix.textContent = commentGutter(wrap.linePrefix, text);
+    setChromeText(prefix, commentGutter(wrap.linePrefix, text));
     const suffix = block.querySelector('[data-comment-role="suffix"]');
     if (suffix) suffix.remove();
-    restoreSlotText(el, text, caret);
     return;
   }
 
@@ -490,7 +491,7 @@ function syncCommentChrome(el) {
   if (prefix && prefix.classList.contains('dv-chrome')) {
     prefix.dataset.commentRole = 'prefix';
     prefix.classList.remove('dv-comment-gutter');
-    prefix.textContent = wrap.prefix;
+    setChromeText(prefix, wrap.prefix);
   }
   let suffix = block.querySelector('[data-comment-role="suffix"]');
   if (wrap.suffix) {
@@ -498,18 +499,11 @@ function syncCommentChrome(el) {
       suffix = makeChromeSpan(wrap.suffix, 'suffix');
       el.after(suffix);
     } else {
-      suffix.textContent = wrap.suffix;
+      setChromeText(suffix, wrap.suffix);
     }
   } else if (suffix) {
     suffix.remove();
   }
-  restoreSlotText(el, text, caret);
-}
-
-function restoreSlotText(el, text, caret) {
-  if (getEditablePlainText(el) === text) return;
-  el.textContent = text;
-  setCaretOffset(el, caret);
 }
 
 function renderSlotSegment(seg) {
