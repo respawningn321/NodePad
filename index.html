@@ -1481,6 +1481,7 @@
       word-break: break-word;
       overflow: auto;
       user-select: text;
+      font-variant-ligatures: none;
     }
 
     .code-view-content.code-view-slots {
@@ -1494,32 +1495,20 @@
     }
 
     .dv-slot {
-      display: inline-block;
+      display: inline;
       color: var(--fg);
       outline: none;
       border-radius: 2px;
       min-width: 0.6ch;
       white-space: pre-wrap;
-      vertical-align: top;
     }
 
-    /* Grid so the title slot is a block formatting context, like Python's
-       gutter. An inline suffix (` */`) on the same line as the slot ate
-       trailing breaks, so Enter left the caret on the previous word. */
+    /* Prefix + title + suffix stay in one inline run: `<!-- title -->`.
+       A 3-column 1fr grid stretched the closer to the panel edge (or stacked
+       the wrappers) and Fira/Cascadia ligatures turned `<!--` / `-->` into arrows. */
     .dv-block-comment {
-      display: inline-grid;
-      grid-template-columns: max-content minmax(0, 1fr) max-content;
-      align-items: start;
-      vertical-align: top;
-    }
-
-    .dv-block-comment .dv-slot {
-      display: block;
-      min-width: 1ch;
-    }
-
-    .dv-block-comment [data-comment-role="suffix"] {
-      align-self: end;
+      display: inline;
+      white-space: pre-wrap;
     }
 
     .dv-line-comments {
