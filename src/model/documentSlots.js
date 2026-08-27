@@ -21,9 +21,13 @@ import {
 import {
   normalizeTitleType,
   normalizeContentType,
+  normalizeCodeLanguage,
   DEFAULT_INDENT_SIZE
 } from './documentStructure.js';
-import { commentWrappers } from './translators/code.js';
+import {
+  commentWrappers,
+  commentGutter
+} from './translators/code.js';
 import { formatYamlKey } from './translators/yaml.js';
 
 /** @typedef {'chrome'|'title'|'body'} SlotKind */
@@ -108,18 +112,19 @@ export function buildDocumentSlots(project, opts = {}) {
 
 // ── Segment helpers ───────────────────────────────────────────────
 
-function chrome(out, text) {
+function chrome(out, text, extra = {}) {
   if (text == null || text === '') return;
-  out.push({ kind: 'chrome', text: String(text) });
+  out.push({ kind: 'chrome', text: String(text), ...extra });
 }
 
-function titleSeg(out, ctx, item) {
+function titleSeg(out, ctx, item, extra = {}) {
   if (!item || !item.id) return;
   out.push({
     kind: 'title',
     field: 'title',
     nodeId: item.id,
-    text: String(item.title ?? '')
+    text: String(item.title ?? ''),
+    ...extra
   });
 }
 
@@ -176,17 +181,26 @@ function plainSlots(items, ctx) {
 function codeSlots(items, ctx) {
   const out = [];
   const joiner = spacingJoiner(ctx);
-  const wrap = commentWrappers(ctx.headSettings?.codeLanguage);
+  const language = ctx.headSettings?.codeLanguage;
+  const commentLang = normalizeCodeLanguage(language);
   let first = true;
   for (const item of items) {
     if (!item) continue;
     if (!first) chrome(out, joiner);
     first = false;
-    const titled = String(item.title ?? '').trim() !== '';
+    const title = String(item.title ?? '');
+    const titled = title.trim() !== '';
     if (titled) {
-      chrome(out, wrap.prefix);
-      titleSeg(out, ctx, item);
-      chrome(out, wrap.suffix);
+      const wrap = commentWrappers(language, title);
+      if (wrap.linePrefix) {
+        chrome(out, commentGutter(wrap.linePrefix, title), {
+          role: 'comment-prefix'
+        });
+      } else {
+        chrome(out, wrap.prefix, { role: 'comment-prefix' });
+      }
+      titleSeg(out, ctx, item, { commentLang });
+      chrome(out, wrap.suffix, { role: 'comment-suffix' });
       chrome(out, '\n');
     }
     bodySeg(out, ctx, item);

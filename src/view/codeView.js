@@ -29,6 +29,10 @@ import {
   getEditablePlainText,
   insertPlainNewline
 } from './fieldEditing.js';
+import {
+  commentWrappers,
+  commentGutter
+} from '../model/translators/code.js';
 
 let panelEl = null;
 let codeEl = null;
@@ -390,7 +394,10 @@ function onSlotKeydown(e) {
   // Keep canvas shortcuts (Delete, create-next, etc.) off the slot editor.
   e.stopPropagation();
   const field = e.currentTarget.dataset.field === 'title' ? 'title' : 'body';
-  const action = classifyFieldKeydown(e, { field });
+  const action = classifyFieldKeydown(e, {
+    field,
+    commentTitle: !!e.currentTarget.dataset.commentLang
+  });
   if (action.type === 'create-next') {
     e.preventDefault();
     return;
@@ -398,6 +405,7 @@ function onSlotKeydown(e) {
   if (action.type === 'insert-newline') {
     e.preventDefault();
     insertPlainNewline(e.currentTarget);
+    syncCommentChrome(e.currentTarget);
     scheduleSlotWrite(e.currentTarget);
     return;
   }
@@ -414,15 +422,89 @@ function onSlotPaste(e) {
   if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
     document.execCommand('insertText', false, text);
   }
+  syncCommentChrome(e.currentTarget);
   scheduleSlotWrite(e.currentTarget);
+}
+
+function makeChromeSpan(text, role) {
+  const span = document.createElement('span');
+  span.className = 'dv-chrome';
+  span.textContent = text;
+  span.contentEditable = 'false';
+  if (role) span.dataset.commentRole = role;
+  return span;
+}
+
+function wrapCommentBlock(slotEl, className) {
+  const parent = slotEl.parentElement;
+  if (
+    parent &&
+    (parent.classList.contains('dv-line-comments') ||
+      parent.classList.contains('dv-block-comment'))
+  ) {
+    parent.className = className;
+    return parent;
+  }
+  const block = document.createElement('span');
+  block.className = className;
+  const prefix = slotEl.previousElementSibling;
+  slotEl.before(block);
+  if (prefix && prefix.classList.contains('dv-chrome')) {
+    block.appendChild(prefix);
+  }
+  block.appendChild(slotEl);
+  return block;
+}
+
+function syncCommentChrome(el) {
+  const lang = el.dataset.commentLang;
+  if (!lang) return;
+  const text = getEditablePlainText(el);
+  const wrap = commentWrappers(lang, text);
+  let block = el.parentElement;
+
+  if (wrap.linePrefix) {
+    block = wrapCommentBlock(el, 'dv-line-comments');
+    let prefix = block.querySelector('[data-comment-role="prefix"]');
+    if (!prefix) {
+      prefix = makeChromeSpan('', 'prefix');
+      prefix.classList.add('dv-comment-gutter');
+      el.before(prefix);
+    }
+    prefix.classList.add('dv-comment-gutter');
+    prefix.textContent = commentGutter(wrap.linePrefix, text);
+    const suffix = block.querySelector('[data-comment-role="suffix"]');
+    if (suffix) suffix.remove();
+    return;
+  }
+
+  block = wrapCommentBlock(el, 'dv-block-comment');
+  let prefix = block.querySelector('[data-comment-role="prefix"]');
+  if (!prefix) {
+    prefix = el.previousElementSibling;
+  }
+  if (prefix && prefix.classList.contains('dv-chrome')) {
+    prefix.dataset.commentRole = 'prefix';
+    prefix.classList.remove('dv-comment-gutter');
+    prefix.textContent = wrap.prefix;
+  }
+  let suffix = block.querySelector('[data-comment-role="suffix"]');
+  if (wrap.suffix) {
+    if (!suffix) {
+      suffix = makeChromeSpan(wrap.suffix, 'suffix');
+      el.after(suffix);
+    } else {
+      suffix.textContent = wrap.suffix;
+    }
+  } else if (suffix) {
+    suffix.remove();
+  }
 }
 
 function renderSlotSegment(seg) {
   if (seg.kind === 'chrome') {
-    const span = document.createElement('span');
-    span.className = 'dv-chrome';
-    span.textContent = seg.text;
-    span.contentEditable = 'false';
+    const span = makeChromeSpan(seg.text, seg.role === 'comment-prefix' ? 'prefix' : seg.role === 'comment-suffix' ? 'suffix' : '');
+    if (seg.role === 'comment-prefix') span.classList.add('dv-comment-gutter');
     return span;
   }
   if (!isWritableSegment(seg)) return null;
@@ -430,18 +512,47 @@ function renderSlotSegment(seg) {
   span.className = 'dv-slot dv-slot-' + seg.kind;
   span.dataset.nodeId = seg.nodeId;
   span.dataset.field = seg.field;
+  if (seg.commentLang) span.dataset.commentLang = seg.commentLang;
   span.spellcheck = false;
   span.textContent = seg.text;
   span.contentEditable = 'plaintext-only';
   if (span.contentEditable !== 'plaintext-only') {
     span.contentEditable = 'true';
   }
-  span.addEventListener('input', () => scheduleSlotWrite(span));
+  span.addEventListener('input', () => {
+    syncCommentChrome(span);
+    scheduleSlotWrite(span);
+  });
   span.addEventListener('blur', () => flushSlotWrite(span));
   span.addEventListener('keydown', onSlotKeydown);
   span.addEventListener('paste', onSlotPaste);
   span.addEventListener('mousedown', ev => ev.stopPropagation());
   return span;
+}
+
+function renderCommentGroup(prefixSeg, titleSeg, suffixSeg) {
+  const wrap = commentWrappers(titleSeg.commentLang, titleSeg.text);
+  const titleEl = renderSlotSegment(titleSeg);
+  const prefixEl = renderSlotSegment(prefixSeg);
+  const block = document.createElement('span');
+  if (wrap.linePrefix) {
+    block.className = 'dv-line-comments';
+    if (prefixEl) prefixEl.classList.add('dv-comment-gutter');
+    if (prefixEl) block.appendChild(prefixEl);
+    if (titleEl) block.appendChild(titleEl);
+  } else {
+    block.className = 'dv-block-comment';
+    if (prefixEl) {
+      prefixEl.classList.remove('dv-comment-gutter');
+      block.appendChild(prefixEl);
+    }
+    if (titleEl) block.appendChild(titleEl);
+    if (suffixSeg) {
+      const suffixEl = renderSlotSegment(suffixSeg);
+      if (suffixEl) block.appendChild(suffixEl);
+    }
+  }
+  return block;
 }
 
 function renderDocumentSlots(project, opts) {
@@ -457,9 +568,31 @@ function renderDocumentSlots(project, opts) {
 
   codeEl.classList.add('code-view-slots');
   const frag = document.createDocumentFragment();
-  for (const seg of slots) {
+  let i = 0;
+  while (i < slots.length) {
+    const seg = slots[i];
+    const title = slots[i + 1];
+    if (
+      seg &&
+      seg.kind === 'chrome' &&
+      seg.role === 'comment-prefix' &&
+      title &&
+      title.kind === 'title' &&
+      title.commentLang
+    ) {
+      let suffix = null;
+      let used = 2;
+      if (slots[i + 2] && slots[i + 2].role === 'comment-suffix') {
+        suffix = slots[i + 2];
+        used = 3;
+      }
+      frag.appendChild(renderCommentGroup(seg, title, suffix));
+      i += used;
+      continue;
+    }
     const el = renderSlotSegment(seg);
     if (el) frag.appendChild(el);
+    i += 1;
   }
   codeEl.replaceChildren(frag);
   return assemble(project, assembleOpts);

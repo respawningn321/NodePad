@@ -27,10 +27,10 @@ export function isEnterKey(e) {
 /**
  * Classify a keydown while the caret is in a node title/body field.
  * Extends chord classification (Mod+Enter create-next, Escape stop-edit) with
- * body Enter→newline and Tab field switching.
+ * body Enter→newline, Code comment title Enter→newline, and Tab field switching.
  *
  * @param {{ metaKey?: boolean, ctrlKey?: boolean, altKey?: boolean, key?: string, code?: string, keyCode?: number, which?: number }} e
- * @param {{ field?: 'title' | 'body' }} [ctx]
+ * @param {{ field?: 'title' | 'body', commentTitle?: boolean }} [ctx]
  * @returns {{
  *   type: 'create-next' | 'stop-edit' | 'insert-newline' | 'focus-body' | 'focus-title' | 'block-tab' | 'none',
  *   preventDefault: boolean
@@ -44,8 +44,9 @@ export function classifyFieldKeydown(e, ctx = {}) {
 
   // Body Enter → real `\n` (not `<br>`). Required for list contentTypes:
   // Document View splits body by newline into bullet/numbered items.
+  // Code comment titles: Enter grows a block comment or a new comment line.
   if (
-    field === 'body' &&
+    (field === 'body' || (field === 'title' && ctx.commentTitle)) &&
     isEnterKey(e) &&
     !e.metaKey &&
     !e.ctrlKey &&

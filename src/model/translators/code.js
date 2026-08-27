@@ -9,23 +9,42 @@
 import { normalizeCodeLanguage } from '../documentStructure.js';
 
 /**
- * Comment wrappers a Code Head injects around a title. Empty titles omit
- * the whole comment at assemble time; the slot editor still shows the wraps
- * so the title can be typed.
+ * Comment wrappers a Code Head injects around a title.
+ *
+ * Languages with a block comment (JavaScript, HTML, CSS) use that wrap when
+ * the title has a newline. Python has no block comment — each line gets `# `.
+ *
  * @param {unknown} language
- * @returns {{ prefix: string, suffix: string }}
+ * @param {string} [text] title text; newline selects block wrap when available
+ * @returns {{ prefix: string, suffix: string, linePrefix: string|null }}
  */
-export function commentWrappers(language) {
+export function commentWrappers(language, text = '') {
+  const multiline = String(text ?? '').includes('\n');
   switch (normalizeCodeLanguage(language)) {
     case 'html':
-      return { prefix: '<!-- ', suffix: ' -->' };
+      return { prefix: '<!-- ', suffix: ' -->', linePrefix: null };
     case 'css':
-      return { prefix: '/* ', suffix: ' */' };
+      return { prefix: '/* ', suffix: ' */', linePrefix: null };
     case 'python':
-      return { prefix: '# ', suffix: '' };
+      return { prefix: '# ', suffix: '', linePrefix: '# ' };
     default:
-      return { prefix: '// ', suffix: '' };
+      if (multiline) {
+        return { prefix: '/* ', suffix: ' */', linePrefix: null };
+      }
+      return { prefix: '// ', suffix: '', linePrefix: null };
   }
+}
+
+/**
+ * `# ` (or other line prefix) once per line of `text`, for Document View gutters.
+ * @param {string} linePrefix
+ * @param {string} [text]
+ * @returns {string}
+ */
+export function commentGutter(linePrefix, text) {
+  const prefix = String(linePrefix ?? '');
+  const n = Math.max(1, String(text ?? '').split('\n').length);
+  return Array.from({ length: n }, () => prefix).join('\n');
 }
 
 /**
@@ -35,10 +54,14 @@ export function commentWrappers(language) {
  * @returns {string}
  */
 export function commentForTitle(title, language) {
-  const text = String(title ?? '').trim();
-  if (!text) return '';
-  const { prefix, suffix } = commentWrappers(language);
-  return `${prefix}${text}${suffix}`;
+  const raw = String(title ?? '');
+  if (!raw.trim()) return '';
+  const wrap = commentWrappers(language, raw);
+  const text = raw.includes('\n') ? raw : raw.trim();
+  if (wrap.linePrefix && text.includes('\n')) {
+    return text.split('\n').map(line => wrap.linePrefix + line).join('\n');
+  }
+  return `${wrap.prefix}${text}${wrap.suffix}`;
 }
 
 /**

@@ -1501,6 +1501,26 @@
       white-space: pre-wrap;
     }
 
+    .dv-block-comment {
+      display: inline;
+    }
+
+    .dv-line-comments {
+      display: inline-grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      vertical-align: top;
+      align-items: start;
+    }
+
+    .dv-comment-gutter {
+      white-space: pre;
+      pointer-events: none;
+    }
+
+    .dv-line-comments .dv-slot {
+      white-space: pre;
+    }
+
     .dv-slot[data-placeholder]:empty::before {
       content: attr(data-placeholder);
       color: var(--comment);
