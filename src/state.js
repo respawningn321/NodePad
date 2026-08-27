@@ -124,5 +124,9 @@ export {
   setSidePanel,
   setCodeViewOpen,
   setContextLayerVisible,
-  toggleContextLayerVisible
+  toggleContextLayerVisible,
+  setProjectTransport,
+  rememberLastPackage,
+  pastePackageReply,
+  sendSelectedPackage
 } from './session/documentCommands.js';

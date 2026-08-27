@@ -40,8 +40,63 @@ export function getSettingsCatalog(state = {}) {
 }
 
 /**
+ * Project transport fields (kind / URL / model). API keys stay in secret slots.
+ * @param {{
+ *   transportKind?: string,
+ *   transportModel?: string,
+ *   transportBaseUrl?: string
+ * }} [state]
+ * @returns {{
+ *   id: string,
+ *   label: string,
+ *   hint: string,
+ *   value: string,
+ *   placeholder?: string,
+ *   options?: { value: string, label: string }[]
+ * }[]}
+ */
+export function getSettingsTransportFields(state = {}) {
+  const kind =
+    state.transportKind === 'ollama' || state.transportKind === 'frontier'
+      ? state.transportKind
+      : 'none';
+  return [
+    {
+      id: 'transport-kind',
+      label: 'Send transport',
+      hint: 'Copy-paste always works. Live send needs a URL and model.',
+      value: kind,
+      options: [
+        { value: 'none', label: 'Copy-paste only' },
+        { value: 'ollama', label: 'Ollama-compatible' },
+        { value: 'frontier', label: 'Frontier API' }
+      ]
+    },
+    {
+      id: 'transport-base-url',
+      label: kind === 'frontier' ? 'Frontier endpoint' : 'Base URL',
+      hint:
+        kind === 'frontier'
+          ? 'Chat-completions URL. The API key is stored on this device, never in the project file.'
+          : 'Ollama-compatible host. Empty uses http://127.0.0.1:11434.',
+      value: typeof state.transportBaseUrl === 'string' ? state.transportBaseUrl : '',
+      placeholder:
+        kind === 'frontier'
+          ? 'https://api.example.com/v1/chat/completions'
+          : 'http://127.0.0.1:11434'
+    },
+    {
+      id: 'transport-model',
+      label: 'Model',
+      hint: 'Name the live model. Required for Ollama send.',
+      value: typeof state.transportModel === 'string' ? state.transportModel : '',
+      placeholder: kind === 'ollama' ? 'llama3' : 'Optional'
+    }
+  ];
+}
+
+/**
  * App-settings secret slots (never serialized into the project file).
- * Placeholder until Send (0.2.6) uses the stored key.
  * @param {{ frontierApiKey?: string }} [state]
  * @returns {{ id: string, label: string, hint: string, value: string, placeholder: string }[]}
  */
@@ -92,10 +147,16 @@ export function getRecentProjectRows(recents) {
  *     contextLayerVisible?: boolean,
  *     newProjectShowPlans?: boolean,
  *     recentProjects?: { name?: string, path?: string }[],
- *     frontierApiKey?: string
+ *     frontierApiKey?: string,
+ *     transportKind?: string,
+ *     transportModel?: string,
+ *     transportBaseUrl?: string,
+ *     liveConfigured?: boolean
  *   },
  *   onChange?: (id: string, checked: boolean) => void,
  *   onSecretChange?: (id: string, value: string) => void,
+ *   onTransportChange?: (id: string, value: string) => void,
+ *   onTestTransport?: () => void,
  *   onAction?: (id: string) => void,
  *   onOpenRecent?: (entry: { name: string, path: string }) => void
  * }} [handlers]
@@ -116,13 +177,17 @@ export function createSettingsPanel(handlers = {}) {
 
   const hint = document.createElement('div');
   hint.className = 'nc-settings-hint';
-  hint.textContent = 'Project file, recent projects, Plans, API key, and keyboard shortcuts.';
+  hint.textContent =
+    'Project file, recent projects, Plans, send transport, API key, and keyboard shortcuts.';
 
   const actionList = document.createElement('div');
   actionList.className = 'nc-settings-actions';
 
   const list = document.createElement('div');
   list.className = 'nc-settings-list';
+
+  const transportWrap = document.createElement('div');
+  transportWrap.className = 'nc-settings-transport';
 
   const secretsWrap = document.createElement('div');
   secretsWrap.className = 'nc-settings-secrets';
@@ -132,6 +197,8 @@ export function createSettingsPanel(handlers = {}) {
 
   /** @type {Map<string, HTMLInputElement>} */
   const checks = new Map();
+  /** @type {Map<string, HTMLInputElement | HTMLSelectElement>} */
+  const transportInputs = new Map();
   /** @type {Map<string, HTMLInputElement>} */
   const secretInputs = new Map();
 
@@ -197,6 +264,92 @@ export function createSettingsPanel(handlers = {}) {
   closeBtn.className = 'ui-btn nc-settings-close';
   closeBtn.textContent = 'Close';
 
+  function emitTransportChange(id, value) {
+    if (typeof handlers.onTransportChange === 'function') {
+      handlers.onTransportChange(id, value);
+    }
+  }
+
+  function renderTransport() {
+    const state = currentState();
+    const fields = getSettingsTransportFields(state);
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const focusedId =
+      active && transportWrap.contains(active)
+        ? active.getAttribute('data-setting')
+        : null;
+    const focusedValue =
+      focusedId && active && 'value' in active ? active.value : null;
+
+    transportWrap.textContent = '';
+    transportInputs.clear();
+    const heading = document.createElement('div');
+    heading.className = 'nc-settings-recents-title';
+    heading.textContent = 'Send transport';
+    transportWrap.appendChild(heading);
+    for (const field of fields) {
+      const item = document.createElement('label');
+      item.className = 'nc-settings-secret';
+      const text = document.createElement('span');
+      text.className = 'nc-settings-text';
+      const label = document.createElement('span');
+      label.className = 'nc-settings-label';
+      label.textContent = field.label;
+      const rowHint = document.createElement('span');
+      rowHint.className = 'nc-settings-row-hint';
+      rowHint.textContent = field.hint;
+      text.appendChild(label);
+      text.appendChild(rowHint);
+      item.appendChild(text);
+      /** @type {HTMLInputElement|HTMLSelectElement} */
+      let input;
+      if (field.options) {
+        input = document.createElement('select');
+        input.className = 'nc-settings-secret-input';
+        for (const opt of field.options) {
+          const option = document.createElement('option');
+          option.value = opt.value;
+          option.textContent = opt.label;
+          input.appendChild(option);
+        }
+      } else {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'nc-settings-secret-input';
+        input.setAttribute('autocomplete', 'off');
+        input.setAttribute('spellcheck', 'false');
+        input.placeholder = field.placeholder || '';
+      }
+      input.setAttribute('data-setting', field.id);
+      input.value = field.value;
+      input.addEventListener('change', () => {
+        emitTransportChange(field.id, input.value);
+      });
+      item.appendChild(input);
+      transportWrap.appendChild(item);
+      transportInputs.set(field.id, input);
+    }
+    if (state.transportKind === 'ollama' || state.transportKind === 'frontier') {
+      const testBtn = document.createElement('button');
+      testBtn.type = 'button';
+      testBtn.className = 'ui-btn nc-settings-action';
+      testBtn.setAttribute('data-setting-action', 'test-transport');
+      testBtn.textContent = 'Test connection';
+      testBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (typeof handlers.onTestTransport === 'function') handlers.onTestTransport();
+      });
+      transportWrap.appendChild(testBtn);
+    }
+    if (focusedId) {
+      const next = transportInputs.get(focusedId);
+      if (next) {
+        if (focusedValue != null) next.value = focusedValue;
+        next.focus();
+      }
+    }
+  }
+
   function renderSecrets() {
     const fields = getSettingsSecretFields(currentState());
     if (secretInputs.size > 0) {
@@ -245,6 +398,7 @@ export function createSettingsPanel(handlers = {}) {
   panel.appendChild(hint);
   panel.appendChild(actionList);
   panel.appendChild(list);
+  panel.appendChild(transportWrap);
   panel.appendChild(secretsWrap);
   panel.appendChild(recentsWrap);
   panel.appendChild(closeBtn);
@@ -298,6 +452,7 @@ export function createSettingsPanel(handlers = {}) {
         if (input) input.checked = row.checked;
       }
     }
+    renderTransport();
     renderSecrets();
     renderRecents();
   }
@@ -332,6 +487,7 @@ export function createSettingsPanel(handlers = {}) {
   panel.addEventListener('click', (e) => e.stopPropagation());
 
   renderRows();
+  renderTransport();
   renderSecrets();
   renderRecents();
 

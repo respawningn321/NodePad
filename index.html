@@ -1174,6 +1174,10 @@
       text-align: left;
     }
 
+    .nc-settings-action[hidden] {
+      display: none !important;
+    }
+
     .nc-settings-action-hint {
       color: var(--comment);
       font-size: 11px;
@@ -1209,6 +1213,7 @@
       line-height: 1.35;
     }
 
+    .nc-settings-transport,
     .nc-settings-secrets {
       display: flex;
       flex-direction: column;
@@ -1318,7 +1323,9 @@
     .code-view-panel--package .code-view-tabs,
     .code-view-panel--package .code-view-validation,
     .code-view-panel--package .dv-structure-bar,
-    .code-view-panel:not(.code-view-panel--package) .code-view-package-actions {
+    .code-view-panel:not(.code-view-panel--package) .code-view-package-actions,
+    .code-view-panel:not(.code-view-panel--package) .code-view-last-reply,
+    .code-view-panel:not(.code-view-panel--live) .code-view-send-btn {
       display: none !important;
     }
 
@@ -1535,6 +1542,45 @@
       font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
       font-size: 13px;
       line-height: 1.6;
+      color: var(--fg);
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: auto;
+      user-select: text;
+      font-variant-ligatures: none;
+    }
+
+    .code-view-last-reply {
+      flex: 0 1 42%;
+      min-height: 72px;
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border);
+      background: var(--bg-night);
+    }
+
+    .code-view-last-reply[hidden] {
+      display: none !important;
+    }
+
+    .code-view-last-reply-label {
+      flex-shrink: 0;
+      padding: 6px 12px 0;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--comment);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .code-view-last-reply-body {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 8px 12px 12px;
+      font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+      font-size: 12px;
+      line-height: 1.5;
       color: var(--fg);
       white-space: pre-wrap;
       word-break: break-word;

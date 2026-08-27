@@ -7,6 +7,7 @@
  * - Dual-path Structure controls via documentStructure.js (not a parallel flag forest)
  * - Side panel flags (Document View / Package View)
  * - Context layer / Show plans visibility
+ * - Package View paste / send (mail memory on the node)
  */
 
 import {
@@ -48,6 +49,14 @@ import {
   ensureNodeSettings as ensureNodeSettingsDomain
 } from '../model/documentStructure.js';
 import { applySlotWrite } from '../model/documentSlots.js';
+import {
+  receivePackageReply,
+  snapshotLastPackage
+} from '../model/packageReply.js';
+import {
+  writeProjectTransport,
+  sendNodePackage
+} from '../model/mailTransport.js';
 import {
   getProject,
   pushUndo,
@@ -668,4 +677,59 @@ export function setContextLayerVisible(visible) {
 /** Toggle Show plans. @returns {boolean} next visibility */
 export function toggleContextLayerVisible() {
   return setContextLayerVisible(!getProject().contextLayerVisible);
+}
+
+/**
+ * Write project transport kind / model / base URL (no API keys).
+ * @param {unknown} patch
+ */
+export function setProjectTransport(patch) {
+  const project = getProject();
+  const next = writeProjectTransport(project, patch);
+  scheduleAutosave();
+  return next;
+}
+
+/**
+ * Persist last package text for a node (Copy path). No undo.
+ * @param {string|null|undefined} nodeId
+ */
+export function rememberLastPackage(nodeId) {
+  const project = getProject();
+  const ok = snapshotLastPackage(project, nodeId);
+  if (ok) scheduleAutosave();
+  return ok;
+}
+
+/**
+ * Paste a reply onto a document node. Stores last package + last reply; does not apply.
+ * @param {string|null|undefined} nodeId
+ * @param {unknown} text
+ */
+export function pastePackageReply(nodeId, text) {
+  const project = getProject();
+  if (!nodeId || !project.nodes.some(n => n.id === nodeId)) {
+    return { ok: false, reason: 'no-selection', applied: false };
+  }
+  pushUndo();
+  const result = receivePackageReply(project, nodeId, text);
+  if (result.ok) snapshotLastPackage(project, nodeId);
+  scheduleAutosave();
+  return result;
+}
+
+/**
+ * Send the computed Package via the live transport. Stores last package + last reply.
+ * @param {string|null|undefined} nodeId
+ * @param {{ fetch?: Function, apiKey?: string }} [deps]
+ */
+export async function sendSelectedPackage(nodeId, deps = {}) {
+  const project = getProject();
+  if (!nodeId || !project.nodes.some(n => n.id === nodeId)) {
+    return { ok: false, reason: 'no-selection' };
+  }
+  pushUndo();
+  const result = await sendNodePackage(project, nodeId, deps);
+  scheduleAutosave();
+  return result;
 }

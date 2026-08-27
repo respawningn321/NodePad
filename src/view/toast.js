@@ -183,6 +183,55 @@ export function messageForExportDocument(ok, opts = {}) {
 }
 
 /**
+ * Paste a model reply onto the selected document node.
+ * @param {boolean} ok
+ * @param {{ reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForPasteReply(ok, opts = {}) {
+  if (opts.reason === 'no-selection') {
+    return 'Select a document node to paste a reply';
+  }
+  if (opts.reason === 'parse-failed') {
+    return 'Could not parse reply — showing raw';
+  }
+  if (opts.reason === 'node-mismatch') {
+    return 'Reply is for a different node — showing raw';
+  }
+  if (opts.reason === 'copy-unavailable' || opts.reason === 'copy-failed') {
+    return 'Could not read clipboard';
+  }
+  if (!ok) return 'Could not paste reply';
+  return 'Reply pasted';
+}
+
+/**
+ * Send the Package via a live transport.
+ * @param {boolean} ok
+ * @param {{ reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForSendPackage(ok, opts = {}) {
+  if (opts.reason === 'no-selection') {
+    return 'Select a document node to send';
+  }
+  if (opts.reason === 'not-configured') {
+    return 'Configure a live transport in Settings to send';
+  }
+  if (!ok) return 'Could not send';
+  return 'Sent to model';
+}
+
+/**
+ * Test Ollama / frontier connection from Settings.
+ * @param {boolean} ok
+ * @returns {string}
+ */
+export function messageForTestTransport(ok) {
+  return ok ? 'Connection ok' : 'Could not connect';
+}
+
+/**
  * Copy / download a selection-scoped package (not the whole Document View).
  * @param {boolean} ok
  * @param {{

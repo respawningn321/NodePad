@@ -3,7 +3,8 @@
  * (Module / CSS ids keep codeView* names for internal compatibility.)
  *
  * Ticket 4.4: live JSON/YAML validity badge in the header (informational only).
- * 0.2.2: Package View preview + Copy; no Send / Accept.
+ * 0.2.2: Package View preview + Copy.
+ * 0.2.6: Send (if live configured) + Paste reply; last reply shown raw.
  */
 
 import { assemble, normalizeDocumentType } from '../model/assembler.js';
@@ -13,7 +14,8 @@ import {
   validateAssembledOutput,
   explainValidationResult
 } from '../model/validateOutput.js';
-import { previewPackage } from '../model/packageText.js';
+import { packageViewBody } from '../model/packageReply.js';
+import { isLiveTransportConfigured, readProjectTransport } from '../model/mailTransport.js';
 import {
   buildDocumentSlots,
   isWritableSegment,
@@ -55,6 +57,8 @@ let onCloseTab = null;
 let onExportDocument = null;
 let onCopyDocument = null;
 let onCopyPackage = null;
+let onPasteReply = null;
+let onSendPackage = null;
 let onSlotChange = null;
 let onSlotFocus = null;
 /** @type {import('./structureChrome.js').StructureChromeActions} */
@@ -63,6 +67,10 @@ let structureActions = {};
 const SLOT_WRITE_DEBOUNCE_MS = 120;
 let slotWriteTimer = null;
 let slotWriteEl = null;
+/** @type {HTMLElement|null} */
+let lastReplyWrapEl = null;
+/** @type {HTMLElement|null} */
+let lastReplyBodyEl = null;
 /** Live project/opts for a rebuild once the caret leaves a slot. */
 let lastSlotsProject = null;
 let lastSlotsOpts = {};
@@ -74,6 +82,26 @@ let focusedNodeId = null;
 const EMPTY_DOCUMENT_PLACEHOLDER =
   '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
 
+/**
+ * Package View header actions. Send is only offered when a live transport is set.
+ * @param {{ liveConfigured?: boolean }} [state]
+ * @returns {{ id: string, label: string, short: string }[]}
+ */
+export function getPackageViewMailActions(state = {}) {
+  const actions = [
+    { id: 'copy-package', label: 'Copy package', short: 'Copy' },
+    { id: 'paste-reply', label: 'Paste reply', short: 'Paste' }
+  ];
+  if (state.liveConfigured) {
+    actions.splice(1, 0, {
+      id: 'send-package',
+      label: 'Send to model',
+      short: 'Send'
+    });
+  }
+  return actions;
+}
+
 /** Create panel and return it for mounting into the shell */
 export function initCodeView(options = {}) {
   onSelectTab = options.onSelectTab || null;
@@ -81,6 +109,8 @@ export function initCodeView(options = {}) {
   onExportDocument = options.onExportDocument || null;
   onCopyDocument = options.onCopyDocument || null;
   onCopyPackage = options.onCopyPackage || null;
+  onPasteReply = options.onPasteReply || null;
+  onSendPackage = options.onSendPackage || null;
   onSlotChange = options.onSlotChange || null;
   onSlotFocus = options.onSlotFocus || null;
   structureActions = options.structureActions || {};
@@ -174,6 +204,38 @@ export function initCodeView(options = {}) {
     if (onCopyPackage) onCopyPackage();
   });
   packageActionsEl.appendChild(copyPackageBtn);
+
+  const sendPackageBtn = document.createElement('button');
+  sendPackageBtn.type = 'button';
+  sendPackageBtn.className = 'ui-btn code-view-export-btn code-view-send-btn';
+  sendPackageBtn.id = 'btn-send-package';
+  sendPackageBtn.innerHTML =
+    '<span class="code-view-btn-full">Send to model</span>' +
+    '<span class="code-view-btn-short">Send</span>';
+  sendPackageBtn.title = 'Send the computed Package via the live transport in Settings';
+  sendPackageBtn.hidden = true;
+  sendPackageBtn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onSendPackage) onSendPackage();
+  });
+  packageActionsEl.appendChild(sendPackageBtn);
+
+  const pasteReplyBtn = document.createElement('button');
+  pasteReplyBtn.type = 'button';
+  pasteReplyBtn.className = 'ui-btn code-view-export-btn';
+  pasteReplyBtn.id = 'btn-paste-reply';
+  pasteReplyBtn.innerHTML =
+    '<span class="code-view-btn-full">Paste reply</span>' +
+    '<span class="code-view-btn-short">Paste</span>';
+  pasteReplyBtn.title =
+    'Paste a JSON reply for this node (version, nodeId, title, content, notes)';
+  pasteReplyBtn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onPasteReply) onPasteReply();
+  });
+  packageActionsEl.appendChild(pasteReplyBtn);
   header.appendChild(packageActionsEl);
 
   panelEl.appendChild(header);
@@ -193,6 +255,18 @@ export function initCodeView(options = {}) {
   codeEl.className = 'code-view-content';
   codeEl.addEventListener('focusin', onDocumentViewFocusIn);
   panelEl.appendChild(codeEl);
+
+  lastReplyWrapEl = document.createElement('section');
+  lastReplyWrapEl.className = 'code-view-last-reply';
+  lastReplyWrapEl.hidden = true;
+  const lastReplyLabel = document.createElement('div');
+  lastReplyLabel.className = 'code-view-last-reply-label';
+  lastReplyLabel.textContent = 'Last reply';
+  lastReplyBodyEl = document.createElement('pre');
+  lastReplyBodyEl.className = 'code-view-last-reply-body';
+  lastReplyWrapEl.appendChild(lastReplyLabel);
+  lastReplyWrapEl.appendChild(lastReplyBodyEl);
+  panelEl.appendChild(lastReplyWrapEl);
 
   // Left-edge resizer
   const resizer = document.createElement('div');
@@ -787,11 +861,25 @@ export function updateCodeView(project, opts = {}) {
     if (slotWriteEl) flushSlotWrite(slotWriteEl);
     else clearSlotWriteTimer();
     codeEl.classList.remove('code-view-slots');
-    const preview = previewPackage(project, opts.selectedId);
-    codeEl.textContent = preview.text;
+    const body = packageViewBody(project, opts.selectedId);
+    codeEl.textContent = body.preview;
+    const live =
+      opts.liveConfigured === true ||
+      isLiveTransportConfigured(readProjectTransport(project));
+    if (panelEl) panelEl.classList.toggle('code-view-panel--live', live);
+    const sendBtn = document.getElementById('btn-send-package');
+    if (sendBtn) sendBtn.hidden = !live;
+    if (lastReplyWrapEl && lastReplyBodyEl) {
+      const raw = body.lastReply || '';
+      lastReplyWrapEl.hidden = !raw;
+      lastReplyBodyEl.textContent = raw;
+    }
     clearDocumentViewFocus();
     return;
   }
+
+  if (lastReplyWrapEl) lastReplyWrapEl.hidden = true;
+  if (panelEl) panelEl.classList.remove('code-view-panel--live');
 
   renderTabs(project);
   const assembleOpts = opts.reachable ? { reachable: opts.reachable } : {};

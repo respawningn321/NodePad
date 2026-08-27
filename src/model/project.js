@@ -17,6 +17,7 @@ import {
   normalizeEdgeRole,
   isDocumentPathEdge
 } from './layers.js';
+import { normalizeTransport } from './mailTransport.js';
 
 const AUTOSAVE_KEY = 'nodecode_autosave_v1';
 
@@ -93,6 +94,7 @@ const PROJECT_KNOWN_KEYS = new Set([
   'sidePanel',
   'contextLayerVisible',
   'viewport',
+  'transport',
   'nodes',
   'edges'
 ]);
@@ -119,7 +121,10 @@ const NODE_KNOWN_KEYS = new Set([
   'contentBandHeight',
   'expandPushes',
   'settings',
-  'layer'
+  'layer',
+  'lastPackage',
+  'lastReply',
+  'pendingReview'
 ]);
 
 /** Create an empty version-3 project (multi-Head, Plans hidden, no auto-Head) */
@@ -136,6 +141,7 @@ export function createProject() {
     sidePanel: SIDE_PANEL_HIDDEN,
     contextLayerVisible: false,
     viewport: { x: 0, y: 0, zoom: 1 },
+    transport: normalizeTransport(null),
     nodes: [],
     edges: []
   };
@@ -197,6 +203,7 @@ export function migrateProject(data) {
       y: data.viewport?.y ?? 0,
       zoom: data.viewport?.zoom ?? 1
     },
+    transport: normalizeTransport(data.transport),
     nodes: (data.nodes || []).map(n =>
       normalizeNode({
         ...n,
@@ -243,6 +250,7 @@ export function normalizeProjectData(data) {
       y: data.viewport?.y ?? 0,
       zoom: data.viewport?.zoom ?? 1
     },
+    transport: normalizeTransport(data.transport),
     nodes: (data.nodes || []).map(normalizeNode),
     edges: (data.edges || []).map(normalizeEdge)
   };
@@ -377,7 +385,10 @@ function normalizeNode(n) {
     // Free object for Head / type-specific options (spacing, indentSize, …)
     settings:
       n.settings && typeof n.settings === 'object' ? { ...n.settings } : {},
-    layer: normalizeNodeLayer(n.layer)
+    layer: normalizeNodeLayer(n.layer),
+    lastPackage: typeof n.lastPackage === 'string' ? n.lastPackage : '',
+    lastReply: typeof n.lastReply === 'string' ? n.lastReply : '',
+    pendingReview: n.pendingReview === true
   };
   // Forward-compatible: keep unknown node fields (ticket 4.3)
   copyUnknownKeys(n, node, NODE_KNOWN_KEYS);
@@ -502,6 +513,7 @@ export function serializeProject(project) {
     sidePanel: getSidePanel(project),
     contextLayerVisible: project.contextLayerVisible === true,
     viewport: project.viewport,
+    transport: normalizeTransport(project.transport),
     nodes: project.nodes.map(n => {
       const out = {
         id: n.id,
@@ -527,6 +539,13 @@ export function serializeProject(project) {
           n.settings && typeof n.settings === 'object' ? { ...n.settings } : {},
         layer: normalizeNodeLayer(n.layer)
       };
+      if (typeof n.lastPackage === 'string' && n.lastPackage) {
+        out.lastPackage = n.lastPackage;
+      }
+      if (typeof n.lastReply === 'string' && n.lastReply) {
+        out.lastReply = n.lastReply;
+      }
+      if (n.pendingReview === true) out.pendingReview = true;
       // Round-trip unknown node fields
       copyUnknownKeys(n, out, NODE_KNOWN_KEYS);
       return out;

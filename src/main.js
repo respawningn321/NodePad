@@ -22,6 +22,11 @@ import {
   copyActiveDocument
 } from './model/documentExport.js';
 import { copyPackage, downloadPackage } from './model/packageText.js';
+import {
+  isLiveTransportConfigured,
+  readProjectTransport,
+  testTransportConnection
+} from './model/mailTransport.js';
 import { isHeadNode } from './model/node.js';
 import { isContextLayerNode } from './model/layers.js';
 import { getReachableNodes } from './model/assembler.js';
@@ -106,7 +111,11 @@ import {
   getDocumentType,
   getJsonIsArray,
   getYamlIsSequence,
-  getHeadAssemblySettings
+  getHeadAssemblySettings,
+  setProjectTransport,
+  rememberLastPackage,
+  pastePackageReply,
+  sendSelectedPackage
 } from './session/documentCommands.js';
 import { createAppShell } from './appShell.js';
 import {
@@ -121,6 +130,9 @@ import {
   messageForAttach,
   messageForLink,
   messageForPackage,
+  messageForPasteReply,
+  messageForSendPackage,
+  messageForTestTransport,
   messageForExportDocument,
   messageForCopyDocument,
   messageForFrame
@@ -173,7 +185,11 @@ let codeViewTimer = null;
 let edgesRaf = null;
 
 function codeViewOpts(project, extra = {}) {
-  return { selectedId: getSelected(), ...extra };
+  return {
+    selectedId: getSelected(),
+    liveConfigured: isLiveTransportConfigured(readProjectTransport(project)),
+    ...extra
+  };
 }
 
 function scheduleCodeViewUpdate() {
@@ -604,6 +620,12 @@ async function init() {
     onCopyPackage() {
       handleCopyPackage();
     },
+    onPasteReply() {
+      handlePasteReply();
+    },
+    onSendPackage() {
+      handleSendPackage();
+    },
     onSlotChange(nodeId, field, value) {
       updateNodeField(nodeId, field, value);
       const nodeRoot = wrapperEl.querySelector(`[data-node-id="${nodeId}"]`);
@@ -682,13 +704,19 @@ async function init() {
   settingsPanel = createSettingsPanel({
     getState() {
       const prefs = readAppSettings();
+      const project = getState();
+      const transport = readProjectTransport(project);
       return {
-        contextLayerVisible: getState().contextLayerVisible === true,
+        contextLayerVisible: project.contextLayerVisible === true,
         newProjectShowPlans: prefs.newProjectShowPlans === true,
         alwaysShowFlowPorts: prefs.alwaysShowFlowPorts === true,
         showAssemblyIndex: prefs.showAssemblyIndex === true,
         recentProjects: prefs.recentProjects,
-        frontierApiKey: prefs.frontierApiKey
+        frontierApiKey: prefs.frontierApiKey,
+        transportKind: transport.kind,
+        transportModel: transport.model,
+        transportBaseUrl: transport.baseUrl,
+        liveConfigured: isLiveTransportConfigured(transport)
       };
     },
     onChange(id, checked) {
@@ -729,6 +757,19 @@ async function init() {
         ...readAppSettings(),
         frontierApiKey: value
       });
+    },
+    onTransportChange(id, value) {
+      if (id === 'transport-kind') setProjectTransport({ kind: value });
+      else if (id === 'transport-base-url') setProjectTransport({ baseUrl: value });
+      else if (id === 'transport-model') setProjectTransport({ model: value });
+      if (settingsPanel) settingsPanel.sync();
+      syncSidePanel();
+    },
+    async onTestTransport() {
+      const result = await testTransportConnection(readProjectTransport(getState()), {
+        apiKey: readAppSettings().frontierApiKey
+      });
+      showToast(messageForTestTransport(result.ok));
     },
     onAction(id) {
       if (id === 'show-shortcuts') {
@@ -899,15 +940,62 @@ async function init() {
         showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
         return;
       }
+      rememberLastPackage(nodeId);
       showToast(
         messageForPackage(true, {
           action: 'copy',
           ambiguous: result.ambiguousOwner
         })
       );
+      refreshPackagePreview();
     } catch (err) {
       showToast(messageForPackage(false, { reason: 'copy-failed' }));
       console.warn('copy package failed', err);
+    }
+  }
+
+  async function handlePasteReply() {
+    const nodeId = getSelected();
+    if (!nodeId) {
+      showToast(messageForPasteReply(false, { reason: 'no-selection' }));
+      return;
+    }
+    let text = '';
+    try {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.clipboard ||
+        typeof navigator.clipboard.readText !== 'function'
+      ) {
+        showToast(messageForPasteReply(false, { reason: 'copy-unavailable' }));
+        return;
+      }
+      text = await navigator.clipboard.readText();
+    } catch (err) {
+      showToast(messageForPasteReply(false, { reason: 'copy-failed' }));
+      console.warn('paste reply clipboard failed', err);
+      return;
+    }
+    const result = pastePackageReply(nodeId, text);
+    showToast(messageForPasteReply(result.ok, { reason: result.reason }));
+    refreshPackagePreview();
+  }
+
+  async function handleSendPackage() {
+    const nodeId = getSelected();
+    if (!nodeId) {
+      showToast(messageForSendPackage(false, { reason: 'no-selection' }));
+      return;
+    }
+    try {
+      const result = await sendSelectedPackage(nodeId, {
+        apiKey: readAppSettings().frontierApiKey
+      });
+      showToast(messageForSendPackage(result.ok, { reason: result.reason }));
+      refreshPackagePreview();
+    } catch (err) {
+      showToast(messageForSendPackage(false));
+      console.warn('send package failed', err);
     }
   }
 
