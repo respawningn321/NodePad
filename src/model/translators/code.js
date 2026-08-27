@@ -9,6 +9,26 @@
 import { normalizeCodeLanguage } from '../documentStructure.js';
 
 /**
+ * Comment wrappers a Code Head injects around a title. Empty titles omit
+ * the whole comment at assemble time; the slot editor still shows the wraps
+ * so the title can be typed.
+ * @param {unknown} language
+ * @returns {{ prefix: string, suffix: string }}
+ */
+export function commentWrappers(language) {
+  switch (normalizeCodeLanguage(language)) {
+    case 'html':
+      return { prefix: '<!-- ', suffix: ' -->' };
+    case 'css':
+      return { prefix: '/* ', suffix: ' */' };
+    case 'python':
+      return { prefix: '# ', suffix: '' };
+    default:
+      return { prefix: '// ', suffix: '' };
+  }
+}
+
+/**
  * Wrap a title as a language comment. Empty / whitespace titles → ''.
  * @param {string} title
  * @param {unknown} language
@@ -17,16 +37,8 @@ import { normalizeCodeLanguage } from '../documentStructure.js';
 export function commentForTitle(title, language) {
   const text = String(title ?? '').trim();
   if (!text) return '';
-  switch (normalizeCodeLanguage(language)) {
-    case 'html':
-      return `<!-- ${text} -->`;
-    case 'css':
-      return `/* ${text} */`;
-    case 'python':
-      return `# ${text}`;
-    default:
-      return `// ${text}`;
-  }
+  const { prefix, suffix } = commentWrappers(language);
+  return `${prefix}${text}${suffix}`;
 }
 
 /**

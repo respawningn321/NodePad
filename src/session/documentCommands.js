@@ -47,6 +47,7 @@ import {
   readCodeLanguage,
   ensureNodeSettings as ensureNodeSettingsDomain
 } from '../model/documentStructure.js';
+import { applySlotWrite } from '../model/documentSlots.js';
 import {
   getProject,
   pushUndo,
@@ -169,12 +170,11 @@ export function addHead(x, y, title = '') {
   return doCreateHead(x, y, title, true);
 }
 
-/** Update node title/content from editors */
+/** Update node title/content from canvas or Document View slots */
 export function updateNodeField(nodeId, field, value) {
   const project = getProject();
   const node = project.nodes.find(n => n.id === nodeId);
-  if (!node || (field !== 'title' && field !== 'content')) return;
-  node[field] = value;
+  if (!applySlotWrite(node, field, value)) return;
   scheduleAutosave();
 }
 

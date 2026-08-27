@@ -590,6 +590,21 @@ async function init() {
     },
     onCopyPackage() {
       handleCopyPackage();
+    },
+    onSlotChange(nodeId, field, value) {
+      updateNodeField(nodeId, field, value);
+      const nodeRoot = wrapperEl.querySelector(`[data-node-id="${nodeId}"]`);
+      if (nodeRoot) {
+        const el =
+          field === 'title'
+            ? nodeRoot.querySelector('.node-title, .head-title-edit')
+            : nodeRoot.querySelector('.node-body');
+        if (el && el !== document.activeElement && (el.textContent || '') !== value) {
+          el.textContent = value;
+        }
+      }
+      // Slot editor is the source — do not rebuild Document View (caret).
+      scheduleEdgesRender();
     }
   });
   main.appendChild(codePanel);

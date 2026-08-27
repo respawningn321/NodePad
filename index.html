@@ -1483,6 +1483,30 @@
       user-select: text;
     }
 
+    .code-view-content.code-view-slots {
+      cursor: text;
+    }
+
+    .dv-chrome {
+      color: var(--blue);
+      text-shadow: 0 0 8px rgba(122, 162, 247, 0.55);
+      user-select: text;
+    }
+
+    .dv-slot {
+      color: var(--fg);
+      outline: none;
+      border-radius: 2px;
+      min-width: 0.6ch;
+      white-space: pre-wrap;
+    }
+
+    .dv-slot[data-placeholder]:empty::before {
+      content: attr(data-placeholder);
+      color: var(--comment);
+      pointer-events: none;
+    }
+
     /* ── Top Bar (wraps when narrow; height → --top-bar-height) ── */
     :root {
       --top-bar-height: 40px;

@@ -14,12 +14,21 @@ import {
 } from '../model/validateOutput.js';
 import { previewPackage } from '../model/packageText.js';
 import {
+  buildDocumentSlots,
+  isWritableSegment
+} from '../model/documentSlots.js';
+import {
   getSidePanel,
   SIDE_PANEL_HIDDEN,
   SIDE_PANEL_DOCUMENT,
   SIDE_PANEL_PACKAGE
 } from '../model/project.js';
 import { showToast } from './toast.js';
+import {
+  classifyFieldKeydown,
+  getEditablePlainText,
+  insertPlainNewline
+} from './fieldEditing.js';
 
 let panelEl = null;
 let codeEl = null;
@@ -39,6 +48,14 @@ let onCloseTab = null;
 let onExportDocument = null;
 let onCopyDocument = null;
 let onCopyPackage = null;
+let onSlotChange = null;
+/** Debounce Document View slot writes while typing. */
+const SLOT_WRITE_DEBOUNCE_MS = 120;
+let slotWriteTimer = null;
+let slotWriteEl = null;
+
+const EMPTY_DOCUMENT_PLACEHOLDER =
+  '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
 
 /** Create panel and return it for mounting into the shell */
 export function initCodeView(options = {}) {
@@ -47,6 +64,7 @@ export function initCodeView(options = {}) {
   onExportDocument = options.onExportDocument || null;
   onCopyDocument = options.onCopyDocument || null;
   onCopyPackage = options.onCopyPackage || null;
+  onSlotChange = options.onSlotChange || null;
 
   panelEl = document.createElement('div');
   panelEl.className = 'code-view-panel';
@@ -149,7 +167,6 @@ export function initCodeView(options = {}) {
 
   codeEl = document.createElement('pre');
   codeEl.className = 'code-view-content';
-  // Read-only: no contentEditable
   panelEl.appendChild(codeEl);
 
   // Left-edge resizer
@@ -331,6 +348,124 @@ export function isSidePanelOpen() {
   return open;
 }
 
+function isDocumentSlotFocused() {
+  if (!codeEl || typeof document === 'undefined') return false;
+  const el = document.activeElement;
+  return !!(el && codeEl.contains(el) && el.classList?.contains('dv-slot'));
+}
+
+function clearSlotWriteTimer() {
+  if (slotWriteTimer) {
+    clearTimeout(slotWriteTimer);
+    slotWriteTimer = null;
+  }
+  slotWriteEl = null;
+}
+
+function emitSlotWrite(el) {
+  if (!onSlotChange || !el) return;
+  const nodeId = el.dataset.nodeId;
+  const field = el.dataset.field;
+  if (!nodeId || (field !== 'title' && field !== 'content')) return;
+  onSlotChange(nodeId, field, getEditablePlainText(el));
+}
+
+function flushSlotWrite(el) {
+  clearSlotWriteTimer();
+  emitSlotWrite(el);
+}
+
+function scheduleSlotWrite(el) {
+  slotWriteEl = el;
+  if (slotWriteTimer) clearTimeout(slotWriteTimer);
+  slotWriteTimer = setTimeout(() => {
+    const target = slotWriteEl;
+    slotWriteTimer = null;
+    slotWriteEl = null;
+    emitSlotWrite(target);
+  }, SLOT_WRITE_DEBOUNCE_MS);
+}
+
+function onSlotKeydown(e) {
+  // Keep canvas shortcuts (Delete, create-next, etc.) off the slot editor.
+  e.stopPropagation();
+  const field = e.currentTarget.dataset.field === 'title' ? 'title' : 'body';
+  const action = classifyFieldKeydown(e, { field });
+  if (action.type === 'create-next') {
+    e.preventDefault();
+    return;
+  }
+  if (action.type === 'insert-newline') {
+    e.preventDefault();
+    insertPlainNewline(e.currentTarget);
+    scheduleSlotWrite(e.currentTarget);
+    return;
+  }
+  if (action.type === 'stop-edit') {
+    if (action.preventDefault) e.preventDefault();
+    e.currentTarget.blur();
+  }
+}
+
+function onSlotPaste(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+    document.execCommand('insertText', false, text);
+  }
+  scheduleSlotWrite(e.currentTarget);
+}
+
+function renderSlotSegment(seg) {
+  if (seg.kind === 'chrome') {
+    const span = document.createElement('span');
+    span.className = 'dv-chrome';
+    span.textContent = seg.text;
+    span.contentEditable = 'false';
+    return span;
+  }
+  if (!isWritableSegment(seg)) return null;
+  const span = document.createElement('span');
+  span.className = 'dv-slot dv-slot-' + seg.kind;
+  span.dataset.nodeId = seg.nodeId;
+  span.dataset.field = seg.field;
+  span.spellcheck = false;
+  if (seg.placeholder) span.dataset.placeholder = seg.placeholder;
+  span.textContent = seg.text;
+  span.contentEditable = 'plaintext-only';
+  if (span.contentEditable !== 'plaintext-only') {
+    span.contentEditable = 'true';
+  }
+  span.addEventListener('input', () => scheduleSlotWrite(span));
+  span.addEventListener('blur', () => flushSlotWrite(span));
+  span.addEventListener('keydown', onSlotKeydown);
+  span.addEventListener('paste', onSlotPaste);
+  span.addEventListener('mousedown', ev => ev.stopPropagation());
+  return span;
+}
+
+function renderDocumentSlots(project, opts) {
+  const assembleOpts = opts.reachable ? { reachable: opts.reachable } : {};
+  const slots = buildDocumentSlots(project, assembleOpts);
+  if (!slots.length) {
+    if (slotWriteEl) flushSlotWrite(slotWriteEl);
+    else clearSlotWriteTimer();
+    codeEl.classList.remove('code-view-slots');
+    codeEl.textContent = EMPTY_DOCUMENT_PLACEHOLDER;
+    return assemble(project, assembleOpts);
+  }
+
+  codeEl.classList.add('code-view-slots');
+  const frag = document.createDocumentFragment();
+  for (const seg of slots) {
+    const el = renderSlotSegment(seg);
+    if (el) frag.appendChild(el);
+  }
+  codeEl.replaceChildren(frag);
+  return assemble(project, assembleOpts);
+}
+
 /**
  * Update the side panel from project.
  * @param {object} project
@@ -345,6 +480,9 @@ export function updateCodeView(project, opts = {}) {
   if (mode === SIDE_PANEL_HIDDEN) return;
 
   if (mode === SIDE_PANEL_PACKAGE) {
+    if (slotWriteEl) flushSlotWrite(slotWriteEl);
+    else clearSlotWriteTimer();
+    codeEl.classList.remove('code-view-slots');
     const preview = previewPackage(project, opts.selectedId);
     codeEl.textContent = preview.text;
     return;
@@ -352,11 +490,13 @@ export function updateCodeView(project, opts = {}) {
 
   renderTabs(project);
 
-  const code = assemble(project, opts.reachable ? { reachable: opts.reachable } : {});
-  codeEl.textContent =
-    code ||
-    '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
+  const assembleOpts = opts.reachable ? { reachable: opts.reachable } : {};
+  if (isDocumentSlotFocused()) {
+    updateValidationBadge(project, assemble(project, assembleOpts));
+    return;
+  }
 
+  const code = renderDocumentSlots(project, opts);
   updateValidationBadge(project, code);
 }
 
