@@ -94,6 +94,7 @@ import {
   setDocumentType,
   setPlainIndentHelp,
   setJsonLayout,
+  setCodeLanguage,
   toggleJsonIsArray,
   toggleYamlIsSequence,
   setJsonIsArray,
@@ -545,6 +546,9 @@ async function init() {
     onIndentSize(nodeId, size) {
       setIndentSize(size, nodeId);
       renderAll();
+    },
+    onCodeLanguage(nodeId, language) {
+      if (setCodeLanguage(language, nodeId) != null) renderAll();
     },
     // Markdown per-node types (independent)
     onTitleType(nodeId, titleType) {

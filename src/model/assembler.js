@@ -19,6 +19,7 @@ import { translatePlain } from './translators/plain.js';
 import { translateJson } from './translators/json.js';
 import { translateYaml } from './translators/yaml.js';
 import { translateMarkdown } from './translators/markdown.js';
+import { translateCode } from './translators/code.js';
 import {
   DEFAULT_INDENT_SIZE,
   normalizeDocumentType,
@@ -368,6 +369,7 @@ export function assemblyIndexFor(order, nodeId) {
  * - json (3.2)
  * - yaml (3.3)
  * - markdown (3.4)
+ * - code (0.2.4)
  *
  * @param {object} project
  * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
@@ -424,6 +426,15 @@ export function assemble(project, opts = {}) {
       const tree = buildAssemblyTree(project, order);
       if (tree.length === 0) return '';
       return translateMarkdown(tree);
+    }
+
+    case 'code': {
+      const items = buildAssemblyItems(project, order);
+      if (items.length === 0) return '';
+      return translateCode(items, {
+        language: headSettings.codeLanguage,
+        spacing: headSettings.codeSpacing
+      });
     }
 
     default: {

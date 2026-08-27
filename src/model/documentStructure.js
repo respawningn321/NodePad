@@ -20,13 +20,15 @@ export const DOCUMENT_TYPES = Object.freeze([
   'plain',
   'json',
   'yaml',
-  'markdown'
+  'markdown',
+  'code'
 ]);
 
 /**
  * Normalize Head documentType for dispatch and control matrices.
+ * Unknown values fall back to plain (0.2.4 testing decision).
  * @param {unknown} documentType
- * @returns {'plain'|'json'|'yaml'|'markdown'}
+ * @returns {'plain'|'json'|'yaml'|'markdown'|'code'}
  */
 export function normalizeDocumentType(documentType) {
   const t = (documentType || 'plain').toString().toLowerCase().trim();
@@ -34,7 +36,64 @@ export function normalizeDocumentType(documentType) {
   if (t === 'json') return 'json';
   if (t === 'yaml' || t === 'yml') return 'yaml';
   if (t === 'markdown' || t === 'md') return 'markdown';
+  if (t === 'code') return 'code';
   return 'plain';
+}
+
+/** @type {readonly string[]} */
+export const CODE_LANGUAGES = Object.freeze([
+  'javascript',
+  'html',
+  'css',
+  'python'
+]);
+
+export const DEFAULT_CODE_LANGUAGE = 'javascript';
+
+const CODE_LANGUAGE_LABELS = {
+  javascript: 'JavaScript',
+  html: 'HTML',
+  css: 'CSS',
+  python: 'Python'
+};
+
+/**
+ * @param {unknown} value
+ * @returns {'javascript'|'html'|'css'|'python'}
+ */
+export function normalizeCodeLanguage(value) {
+  const t = String(value ?? '')
+    .toLowerCase()
+    .trim();
+  if (t === 'js' || t === 'javascript') return 'javascript';
+  if (t === 'html' || t === 'htm') return 'html';
+  if (t === 'css') return 'css';
+  if (t === 'python' || t === 'py') return 'python';
+  return DEFAULT_CODE_LANGUAGE;
+}
+
+/** @param {object|null|undefined} headNode */
+export function readCodeLanguage(headNode) {
+  const settings =
+    headNode && headNode.settings && typeof headNode.settings === 'object'
+      ? headNode.settings
+      : {};
+  return normalizeCodeLanguage(settings.codeLanguage);
+}
+
+/**
+ * @param {object} headNode
+ * @param {unknown} language
+ * @returns {{ changed: boolean, value: string }}
+ */
+export function applyCodeLanguage(headNode, language) {
+  const settings = ensureHeadSettings(headNode);
+  const next = normalizeCodeLanguage(language);
+  if (normalizeCodeLanguage(settings.codeLanguage) === next) {
+    return { changed: false, value: next };
+  }
+  settings.codeLanguage = next;
+  return { changed: true, value: next };
 }
 
 // ── Markdown Structure control values ─────────────────────────────
@@ -152,7 +211,8 @@ export const DEFAULT_INDENT_SIZE = 2;
  *   plainIndentHelp: boolean,
  *   indentSize: boolean,
  *   jsonLayout: boolean,
- *   structureOnNodesOnly: boolean
+ *   structureOnNodesOnly: boolean,
+ *   codeLanguage: boolean
  * }}
  */
 export function residualHeadControls(documentType) {
@@ -163,7 +223,8 @@ export function residualHeadControls(documentType) {
       plainIndentHelp: false,
       indentSize: true,
       jsonLayout: true,
-      structureOnNodesOnly: false
+      structureOnNodesOnly: false,
+      codeLanguage: false
     };
   }
   if (t === 'yaml') {
@@ -172,7 +233,8 @@ export function residualHeadControls(documentType) {
       plainIndentHelp: false,
       indentSize: true,
       jsonLayout: false,
-      structureOnNodesOnly: false
+      structureOnNodesOnly: false,
+      codeLanguage: false
     };
   }
   if (t === 'markdown') {
@@ -181,7 +243,18 @@ export function residualHeadControls(documentType) {
       plainIndentHelp: false,
       indentSize: false,
       jsonLayout: false,
-      structureOnNodesOnly: true
+      structureOnNodesOnly: true,
+      codeLanguage: false
+    };
+  }
+  if (t === 'code') {
+    return {
+      spacing: false,
+      plainIndentHelp: false,
+      indentSize: false,
+      jsonLayout: false,
+      structureOnNodesOnly: false,
+      codeLanguage: true
     };
   }
   return {
@@ -189,7 +262,8 @@ export function residualHeadControls(documentType) {
     plainIndentHelp: true,
     indentSize: true,
     jsonLayout: false,
-    structureOnNodesOnly: false
+    structureOnNodesOnly: false,
+    codeLanguage: false
   };
 }
 
@@ -201,7 +275,8 @@ export function residualHeadControls(documentType) {
  *   codeSpacing: 'single'|'double',
  *   indentSize: number,
  *   plainIndentHelp: boolean,
- *   jsonLayout: 'pretty'|'compact'
+ *   jsonLayout: 'pretty'|'compact',
+ *   codeLanguage: 'javascript'|'html'|'css'|'python'
  * }}
  */
 export function resolveHeadAssemblySettings(project, headNode = null) {
@@ -232,7 +307,9 @@ export function resolveHeadAssemblySettings(project, headNode = null) {
       ? 'compact'
       : 'pretty';
 
-  return { codeSpacing, indentSize, plainIndentHelp, jsonLayout };
+  const codeLanguage = normalizeCodeLanguage(settings.codeLanguage);
+
+  return { codeSpacing, indentSize, plainIndentHelp, jsonLayout, codeLanguage };
 }
 
 /**
@@ -724,6 +801,22 @@ export function headAssemblyControls(project, headNode) {
     return controls;
   }
 
+  if (residual.codeLanguage) {
+    controls.push({
+      id: 'codeLanguage',
+      kind: 'select',
+      label: 'Language',
+      title: 'Comment style and export extension for this Code Head',
+      value: settings.codeLanguage,
+      options: CODE_LANGUAGES.map(val => ({
+        value: val,
+        label: CODE_LANGUAGE_LABELS[val] || val
+      })),
+      scope: 'head',
+      action: 'codeLanguage'
+    });
+  }
+
   if (residual.spacing) {
     controls.push({
       id: 'codeSpacing',
@@ -808,7 +901,7 @@ export function headAssemblyControls(project, headNode) {
 /**
  * Active Head document type for a project (convenience for views).
  * @param {object} project
- * @returns {'plain'|'json'|'yaml'|'markdown'}
+ * @returns {'plain'|'json'|'yaml'|'markdown'|'code'}
  */
 export function activeDocumentType(project) {
   if (!project?.activeHeadId) return 'plain';
@@ -852,6 +945,8 @@ export function titlePlaceholder(project, node, headNode = null) {
   if (docType === 'markdown') {
     return TITLE_TYPE_LABELS[readTitleType(node)] || 'H1';
   }
+
+  if (docType === 'code') return 'comment';
 
   return 'label';
 }

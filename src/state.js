@@ -100,6 +100,8 @@ export {
   getPlainIndentHelp,
   setJsonLayout,
   getJsonLayout,
+  setCodeLanguage,
+  getCodeLanguage,
   ensureNodeSettings,
   toggleJsonIsArray,
   setJsonIsArray,

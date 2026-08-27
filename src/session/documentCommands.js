@@ -36,12 +36,15 @@ import {
   applyContentType,
   applyContainerType,
   applyPlainEmitHeading,
+  applyCodeLanguage,
+  normalizeCodeLanguage,
   readJsonIsArray,
   readYamlIsSequence,
   readTitleType,
   readContentType,
   readContainerType,
   readPlainEmitHeading,
+  readCodeLanguage,
   ensureNodeSettings as ensureNodeSettingsDomain
 } from '../model/documentStructure.js';
 import {
@@ -261,7 +264,7 @@ export function getHeadAssemblySettings(headId = null) {
 }
 
 /**
- * Set Head document type (plain | json | yaml | markdown).
+ * Set Head document type (plain | json | yaml | markdown | code).
  * @param {string} documentType
  * @param {string|null} [headId] defaults to active Head
  * @returns {string|null} normalized type, or null if no Head
@@ -349,6 +352,36 @@ export function getJsonLayout(headId = null) {
   return getHeadAssemblySettings(headId).jsonLayout === 'compact'
     ? 'compact'
     : 'pretty';
+}
+
+/**
+ * Code language for a Head (javascript | html | css | python).
+ * @param {unknown} language
+ * @param {string|null} [headId]
+ * @returns {string|null}
+ */
+export function setCodeLanguage(language, headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  if (!head || !head.isHead) return null;
+  const next = normalizeCodeLanguage(language);
+  if (readCodeLanguage(head) === next) return next;
+  pushUndo();
+  const result = applyCodeLanguage(head, next);
+  scheduleAutosave();
+  return result.value;
+}
+
+/**
+ * @param {string|null} [headId]
+ * @returns {string}
+ */
+export function getCodeLanguage(headId = null) {
+  const project = getProject();
+  const id = headId || project.activeHeadId;
+  const head = id ? project.nodes.find(n => n.id === id) : null;
+  return readCodeLanguage(head);
 }
 
 /**

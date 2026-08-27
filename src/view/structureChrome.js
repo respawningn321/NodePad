@@ -20,7 +20,8 @@ const DOC_TYPE_LABELS = {
   plain: 'Plain Text',
   json: 'JSON',
   yaml: 'YAML',
-  markdown: 'Markdown'
+  markdown: 'Markdown',
+  code: 'Code'
 };
 
 const DOC_TYPE_OPTIONS = DOCUMENT_TYPES.map(value => ({
@@ -36,6 +37,7 @@ const DOC_TYPE_OPTIONS = DOCUMENT_TYPES.map(value => ({
  * @property {(nodeId: string, value: boolean) => void} [onPlainIndentHelp]
  * @property {(nodeId: string, value: string) => void} [onJsonLayout]
  * @property {(nodeId: string, value: number) => void} [onIndentSize]
+ * @property {(nodeId: string, value: string) => void} [onCodeLanguage]
  * @property {(nodeId: string, isArray: boolean) => void} [onJsonStructure]
  * @property {(nodeId: string, isSequence: boolean) => void} [onYamlStructure]
  * @property {(nodeId: string, value: string) => void} [onTitleType]
@@ -70,6 +72,11 @@ function dispatchHeadControl(nodeId, control, value, actions) {
     case 'indentSize':
       if (typeof actions.onIndentSize === 'function') {
         actions.onIndentSize(nodeId, Number(value));
+      }
+      break;
+    case 'codeLanguage':
+      if (typeof actions.onCodeLanguage === 'function') {
+        actions.onCodeLanguage(nodeId, value);
       }
       break;
     default:

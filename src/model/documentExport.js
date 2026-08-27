@@ -8,15 +8,18 @@
 import { assemble, normalizeDocumentType } from './assembler.js';
 import { getNode } from './hierarchy.js';
 import { sanitizeFileBase } from './fileStore.js';
+import { normalizeCodeLanguage, readCodeLanguage } from './documentStructure.js';
 
-/** @typedef {'plain'|'json'|'yaml'|'markdown'} DocumentType */
+/** @typedef {'plain'|'json'|'yaml'|'markdown'|'code'} DocumentType */
 
 /**
  * File extension for a Head document type (including leading dot).
+ * Code follows `codeLanguage` (js / html / css / py).
  * @param {unknown} documentType
+ * @param {unknown} [codeLanguage]
  * @returns {string}
  */
-export function extensionForDocumentType(documentType) {
+export function extensionForDocumentType(documentType, codeLanguage) {
   const t = normalizeDocumentType(documentType);
   switch (t) {
     case 'json':
@@ -25,6 +28,17 @@ export function extensionForDocumentType(documentType) {
       return '.yaml';
     case 'markdown':
       return '.md';
+    case 'code':
+      switch (normalizeCodeLanguage(codeLanguage)) {
+        case 'html':
+          return '.html';
+        case 'css':
+          return '.css';
+        case 'python':
+          return '.py';
+        default:
+          return '.js';
+      }
     case 'plain':
     default:
       return '.txt';
@@ -34,9 +48,10 @@ export function extensionForDocumentType(documentType) {
 /**
  * MIME type for a Head document type.
  * @param {unknown} documentType
+ * @param {unknown} [codeLanguage]
  * @returns {string}
  */
-export function mimeTypeForDocumentType(documentType) {
+export function mimeTypeForDocumentType(documentType, codeLanguage) {
   const t = normalizeDocumentType(documentType);
   switch (t) {
     case 'json':
@@ -45,6 +60,17 @@ export function mimeTypeForDocumentType(documentType) {
       return 'text/yaml';
     case 'markdown':
       return 'text/markdown';
+    case 'code':
+      switch (normalizeCodeLanguage(codeLanguage)) {
+        case 'html':
+          return 'text/html';
+        case 'css':
+          return 'text/css';
+        case 'python':
+          return 'text/x-python';
+        default:
+          return 'text/javascript';
+      }
     case 'plain':
     default:
       return 'text/plain';
@@ -95,10 +121,11 @@ export function buildDocumentExport(project, opts = {}) {
     : null;
   const hasActiveHead = !!(head && head.isHead);
   const documentType = normalizeDocumentType(head?.documentType);
-  const ext = extensionForDocumentType(documentType);
+  const codeLanguage = readCodeLanguage(head);
+  const ext = extensionForDocumentType(documentType, codeLanguage);
   const base = suggestedDocumentBaseName(project, head);
   const fileName = base.endsWith(ext) ? base : base + ext;
-  const mimeType = mimeTypeForDocumentType(documentType);
+  const mimeType = mimeTypeForDocumentType(documentType, codeLanguage);
 
   if (!hasActiveHead) {
     return {

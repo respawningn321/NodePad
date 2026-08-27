@@ -65,6 +65,7 @@ function structureActions() {
     onPlainIndentHelp: (id, v) => cb('onPlainIndentHelp', id, v),
     onJsonLayout: (id, v) => cb('onJsonLayout', id, v),
     onIndentSize: (id, v) => cb('onIndentSize', id, v),
+    onCodeLanguage: (id, v) => cb('onCodeLanguage', id, v),
     onJsonStructure: (id, v) => cb('onJsonStructure', id, v),
     onYamlStructure: (id, v) => cb('onYamlStructure', id, v),
     onTitleType: (id, v) => cb('onTitleType', id, v),
