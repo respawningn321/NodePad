@@ -128,5 +128,10 @@ export {
   setProjectTransport,
   rememberLastPackage,
   pastePackageReply,
-  sendSelectedPackage
+  sendSelectedPackage,
+  resendSelectedPackage,
+  acceptPackageReply,
+  rejectSelectedReply,
+  getPackageTabs,
+  dismissPackageTab
 } from './session/documentCommands.js';

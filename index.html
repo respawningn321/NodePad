@@ -1320,12 +1320,16 @@
 
     /* display:flex on actions/tabs overrides the hidden attribute — mode classes hide. */
     .code-view-panel--package .code-view-document-actions,
-    .code-view-panel--package .code-view-tabs,
     .code-view-panel--package .code-view-validation,
     .code-view-panel--package .dv-structure-bar,
     .code-view-panel:not(.code-view-panel--package) .code-view-package-actions,
     .code-view-panel:not(.code-view-panel--package) .code-view-last-reply,
-    .code-view-panel:not(.code-view-panel--live) .code-view-send-btn {
+    .code-view-panel:not(.code-view-panel--package) .package-review,
+    .code-view-panel:not(.code-view-panel--package) .package-steering,
+    .code-view-panel--review .code-view-outgoing-btn,
+    .code-view-panel:not(.code-view-panel--review) .code-view-review-btn,
+    .code-view-panel:not(.code-view-panel--live) .code-view-send-btn,
+    .code-view-panel:not(.code-view-panel--live) .code-view-resend-btn {
       display: none !important;
     }
 
@@ -1474,6 +1478,13 @@
       box-shadow: 0 -1px 8px rgba(125, 207, 255, 0.15);
     }
 
+    .code-view-tab--pending .code-view-tab-label::before {
+      content: '●';
+      color: var(--cyan);
+      font-size: 9px;
+      margin-right: 4px;
+    }
+
     .code-view-tab-label {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1535,6 +1546,10 @@
       border-top: 1px dashed var(--border);
     }
 
+    .code-view-content[hidden] {
+      display: none !important;
+    }
+
     .code-view-content {
       flex: 1;
       padding: 16px;
@@ -1587,6 +1602,131 @@
       overflow: auto;
       user-select: text;
       font-variant-ligatures: none;
+    }
+
+    .package-review {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 10px 12px 12px;
+      overflow: auto;
+      background: var(--bg-night);
+    }
+
+    .package-review[hidden] {
+      display: none !important;
+    }
+
+    .package-review-heading {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--comment);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 4px;
+    }
+
+    .package-review-col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .package-review-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .package-review-label {
+      font-size: 11px;
+      color: var(--fg-dim);
+    }
+
+    .package-review-input,
+    .package-review-textarea {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--bg-storm);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--fg);
+      font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 6px 8px;
+    }
+
+    .package-review-textarea {
+      min-height: 72px;
+      resize: vertical;
+    }
+
+    .package-review-input[readonly],
+    .package-review-textarea[readonly] {
+      color: var(--fg-dim);
+      background: #1a1b26;
+    }
+
+    .package-review-notes-body {
+      margin: 0;
+      padding: 6px 8px;
+      background: var(--bg-storm);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--fg-dim);
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: inherit;
+      font-size: 12px;
+    }
+
+    .package-steering {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 12px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-storm);
+    }
+
+    .package-steering[hidden] {
+      display: none !important;
+    }
+
+    .package-steering-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--comment);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .package-steering-input {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--bg-night);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 6px 8px;
+      resize: vertical;
+    }
+
+    .pending-review-badge {
+      font-size: 10px;
+      line-height: 1;
+      color: var(--cyan);
+      text-shadow: 0 0 8px rgba(125, 207, 255, 0.85);
+      margin-left: 6px;
+      margin-right: 4px;
+      flex-shrink: 0;
+      cursor: pointer;
     }
 
     .code-view-content.code-view-slots {

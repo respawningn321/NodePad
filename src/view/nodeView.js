@@ -137,7 +137,8 @@ export function createNodeElement(
   // ── Header (shell chrome + title field for non-Head) ──
   const header = buildNodeHeaderShell(project, node, flags, {
     onHeadSettings: (id, e) => cb('onHeadSettings', id, e),
-    onToggleCollapse: (id) => cb('onToggleCollapse', id)
+    onToggleCollapse: (id) => cb('onToggleCollapse', id),
+    onPendingReview: (id, e) => cb('onPendingReview', id, e)
   });
 
   if (!head) {

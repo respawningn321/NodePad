@@ -85,6 +85,7 @@ export function getNodeVisualClasses(
   if (isIdSelected(selectedIds, node.id)) classes.push('selected');
   if (editingId === node.id) classes.push('editing');
   if (dvFocusId && dvFocusId === node.id) classes.push('dv-focus');
+  if (node.pendingReview === true && !isPlan) classes.push('pending-review');
 
   if (isCollapsed) {
     if (head) classes.push('head-collapsed');
@@ -288,7 +289,8 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
  * }} flags
  * @param {{
  *   onHeadSettings?: (nodeId: string, e: MouseEvent) => void,
- *   onToggleCollapse?: (nodeId: string) => void
+ *   onToggleCollapse?: (nodeId: string) => void,
+ *   onPendingReview?: (nodeId: string, e: MouseEvent) => void
  * }} [actions]
  * @returns {HTMLElement}
  */
@@ -324,7 +326,24 @@ export function buildNodeHeaderShell(project, node, flags, actions = {}) {
         : 'Head (not active — right-click Set as active)';
     }
     header.appendChild(badge);
+  }
 
+  if (node.pendingReview === true && !isPlan) {
+    const reviewBadge = document.createElement('span');
+    reviewBadge.className = 'pending-review-badge';
+    reviewBadge.textContent = '●';
+    reviewBadge.title = 'Pending review — open Package View';
+    reviewBadge.addEventListener('mousedown', e => e.stopPropagation());
+    reviewBadge.addEventListener('click', e => {
+      e.stopPropagation();
+      if (typeof actions.onPendingReview === 'function') {
+        actions.onPendingReview(node.id, e);
+      }
+    });
+    header.appendChild(reviewBadge);
+  }
+
+  if (head) {
     // Settings gear: Head assembly settings (type-filtered; 3.5). Primary
     // structure lives on-node / in Head chrome when expanded.
     const gear = document.createElement('button');

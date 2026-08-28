@@ -115,7 +115,13 @@ import {
   setProjectTransport,
   rememberLastPackage,
   pastePackageReply,
-  sendSelectedPackage
+  sendSelectedPackage,
+  resendSelectedPackage,
+  acceptPackageReply,
+  rejectSelectedReply,
+  getPackageTabs,
+  dismissPackageTab,
+  setSidePanel
 } from './session/documentCommands.js';
 import { createAppShell } from './appShell.js';
 import {
@@ -132,6 +138,9 @@ import {
   messageForPackage,
   messageForPasteReply,
   messageForSendPackage,
+  messageForAcceptReply,
+  messageForRejectReply,
+  messageForResendPackage,
   messageForTestTransport,
   messageForExportDocument,
   messageForCopyDocument,
@@ -188,6 +197,7 @@ function codeViewOpts(project, extra = {}) {
   return {
     selectedId: getSelected(),
     liveConfigured: isLiveTransportConfigured(readProjectTransport(project)),
+    packageTabs: getPackageTabs(getSelected()),
     ...extra
   };
 }
@@ -601,6 +611,11 @@ async function init() {
     },
     onResizeStart(nodeId, e) {
       startNodeResize(nodeId, e);
+    },
+    onPendingReview(nodeId) {
+      if (nodeId) selectNode(nodeId);
+      setSidePanel(SIDE_PANEL_PACKAGE);
+      renderAll();
     }
   });
 
@@ -623,8 +638,25 @@ async function init() {
     onPasteReply() {
       handlePasteReply();
     },
-    onSendPackage() {
-      handleSendPackage();
+    onSendPackage(opts) {
+      handleSendPackage(opts);
+    },
+    onAcceptReply(draft) {
+      handleAcceptReply(draft);
+    },
+    onRejectReply() {
+      handleRejectReply();
+    },
+    onResendPackage(opts) {
+      handleResendPackage(opts);
+    },
+    onSelectPackageTab(nodeId) {
+      if (nodeId) selectNode(nodeId);
+      renderAll();
+    },
+    onClosePackageTab(nodeId) {
+      dismissPackageTab(nodeId);
+      refreshPackagePreview();
     },
     onSlotChange(nodeId, field, value) {
       updateNodeField(nodeId, field, value);
@@ -978,10 +1010,10 @@ async function init() {
     }
     const result = pastePackageReply(nodeId, text);
     showToast(messageForPasteReply(result.ok, { reason: result.reason }));
-    refreshPackagePreview();
+    renderAll();
   }
 
-  async function handleSendPackage() {
+  async function handleSendPackage(opts = {}) {
     const nodeId = getSelected();
     if (!nodeId) {
       showToast(messageForSendPackage(false, { reason: 'no-selection' }));
@@ -989,13 +1021,61 @@ async function init() {
     }
     try {
       const result = await sendSelectedPackage(nodeId, {
-        apiKey: readAppSettings().frontierApiKey
+        apiKey: readAppSettings().frontierApiKey,
+        steeringNote: opts.steeringNote
       });
-      showToast(messageForSendPackage(result.ok, { reason: result.reason }));
-      refreshPackagePreview();
+      const received = result.received;
+      const reason = (received && received.reason) || result.reason;
+      const ok = !!(result.ok && (!received || received.ok));
+      showToast(messageForSendPackage(ok, { reason }));
+      renderAll();
     } catch (err) {
       showToast(messageForSendPackage(false));
       console.warn('send package failed', err);
+    }
+  }
+
+  function handleAcceptReply(draft = {}) {
+    const nodeId = getSelected();
+    if (!nodeId) {
+      showToast(messageForAcceptReply(false, { reason: 'no-selection' }));
+      return;
+    }
+    const result = acceptPackageReply(nodeId, draft);
+    showToast(messageForAcceptReply(result.ok, { reason: result.reason }));
+    renderAll();
+  }
+
+  function handleRejectReply() {
+    const nodeId = getSelected();
+    if (!nodeId) {
+      showToast(messageForRejectReply(false, { reason: 'no-selection' }));
+      return;
+    }
+    const result = rejectSelectedReply(nodeId);
+    showToast(messageForRejectReply(result.ok, { reason: result.reason }));
+    renderAll();
+  }
+
+  async function handleResendPackage(opts = {}) {
+    const nodeId = getSelected();
+    if (!nodeId) {
+      showToast(messageForResendPackage(false, { reason: 'no-selection' }));
+      return;
+    }
+    try {
+      const result = await resendSelectedPackage(nodeId, {
+        apiKey: readAppSettings().frontierApiKey,
+        steeringNote: opts.steeringNote
+      });
+      const received = result.received;
+      const reason = (received && received.reason) || result.reason;
+      const ok = !!(result.ok && (!received || received.ok));
+      showToast(messageForResendPackage(ok, { reason }));
+      renderAll();
+    } catch (err) {
+      showToast(messageForResendPackage(false));
+      console.warn('resend package failed', err);
     }
   }
 

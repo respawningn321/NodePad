@@ -6,7 +6,13 @@
  */
 
 import { buildPackage } from './packageText.js';
-import { receivePackageReply, recordLastPackage } from './packageReply.js';
+import {
+  receivePackageReply,
+  recordLastPackage,
+  appendSteeringNote,
+  buildResendPayload,
+  appendBleedReprompt
+} from './packageReply.js';
 
 export const TRANSPORT_NONE = 'none';
 export const TRANSPORT_OLLAMA = 'ollama';
@@ -169,10 +175,10 @@ export async function sendPackage(opts) {
 
 /**
  * Build the node's Package, send it, persist last package + last reply.
- * Does not write title/content.
+ * Does not write title/content. First parse failure re-prompts once, then raw.
  * @param {object} project
  * @param {string|null|undefined} nodeId
- * @param {{ fetch?: Function, apiKey?: string }} [deps]
+ * @param {{ fetch?: Function, apiKey?: string, steeringNote?: string, resend?: boolean }} [deps]
  */
 export async function sendNodePackage(project, nodeId, deps = {}) {
   const transport = readProjectTransport(project);
@@ -183,15 +189,38 @@ export async function sendNodePackage(project, nodeId, deps = {}) {
   if (!built.ok) {
     return { ok: false, reason: built.reason || 'no-selection' };
   }
-  recordLastPackage(project, nodeId, built.text);
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (!deps.resend || !(node && node.lastPackage)) {
+    recordLastPackage(project, nodeId, built.text);
+  }
+  const packageText = deps.resend
+    ? buildResendPayload(project, nodeId, deps.steeringNote, built.text)
+    : appendSteeringNote(built.text, deps.steeringNote);
   const sent = await sendPackage({
     transport,
-    packageText: built.text,
+    packageText,
     apiKey: deps.apiKey,
     fetch: deps.fetch
   });
   if (!sent.ok) return sent;
-  const received = receivePackageReply(project, nodeId, sent.text);
+  let received = receivePackageReply(project, nodeId, sent.text);
+  if (!received.ok && received.reason === 'parse-failed') {
+    const again = await sendPackage({
+      transport,
+      packageText: appendBleedReprompt(packageText),
+      apiKey: deps.apiKey,
+      fetch: deps.fetch
+    });
+    if (again.ok) {
+      received = receivePackageReply(project, nodeId, again.text);
+    }
+    return {
+      ok: true,
+      text: built.text,
+      received,
+      bled: true
+    };
+  }
   return {
     ok: true,
     text: built.text,

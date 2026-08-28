@@ -4,7 +4,7 @@
  *
  * Ticket 4.4: live JSON/YAML validity badge in the header (informational only).
  * 0.2.2: Package View preview + Copy.
- * 0.2.6: Send (if live configured) + Paste reply; last reply shown raw.
+ * 0.2.6: Send / Paste / review tabs / Accept Reject Resend.
  */
 
 import { assemble, normalizeDocumentType } from '../model/assembler.js';
@@ -14,7 +14,7 @@ import {
   validateAssembledOutput,
   explainValidationResult
 } from '../model/validateOutput.js';
-import { packageViewBody } from '../model/packageReply.js';
+import { packageViewBody, listPackageTabs } from '../model/packageReply.js';
 import { isLiveTransportConfigured, readProjectTransport } from '../model/mailTransport.js';
 import {
   buildDocumentSlots,
@@ -59,6 +59,11 @@ let onCopyDocument = null;
 let onCopyPackage = null;
 let onPasteReply = null;
 let onSendPackage = null;
+let onAcceptReply = null;
+let onRejectReply = null;
+let onResendPackage = null;
+let onSelectPackageTab = null;
+let onClosePackageTab = null;
 let onSlotChange = null;
 let onSlotFocus = null;
 /** @type {import('./structureChrome.js').StructureChromeActions} */
@@ -71,6 +76,22 @@ let slotWriteEl = null;
 let lastReplyWrapEl = null;
 /** @type {HTMLElement|null} */
 let lastReplyBodyEl = null;
+/** @type {HTMLElement|null} */
+let reviewWrapEl = null;
+/** @type {HTMLInputElement|null} */
+let reviewBeforeTitleEl = null;
+/** @type {HTMLTextAreaElement|null} */
+let reviewBeforeContentEl = null;
+/** @type {HTMLInputElement|null} */
+let reviewAfterTitleEl = null;
+/** @type {HTMLTextAreaElement|null} */
+let reviewAfterContentEl = null;
+/** @type {HTMLElement|null} */
+let reviewNotesEl = null;
+/** @type {HTMLElement|null} */
+let steeringWrapEl = null;
+/** @type {HTMLTextAreaElement|null} */
+let steeringEl = null;
 /** Live project/opts for a rebuild once the caret leaves a slot. */
 let lastSlotsProject = null;
 let lastSlotsOpts = {};
@@ -83,11 +104,26 @@ const EMPTY_DOCUMENT_PLACEHOLDER =
   '// No active path.\n// Right-click empty canvas → New Head / New File, then connect nodes below it.';
 
 /**
- * Package View header actions. Send is only offered when a live transport is set.
- * @param {{ liveConfigured?: boolean }} [state]
+ * Package View header actions. Send/Resend only when a live transport is set.
+ * Pending review swaps Send/Paste for Accept / Reject / Resend.
+ * @param {{ liveConfigured?: boolean, pendingReview?: boolean }} [state]
  * @returns {{ id: string, label: string, short: string }[]}
  */
 export function getPackageViewMailActions(state = {}) {
+  if (state.pendingReview) {
+    const actions = [
+      { id: 'accept-reply', label: 'Accept', short: 'Accept' },
+      { id: 'reject-reply', label: 'Reject', short: 'Reject' }
+    ];
+    if (state.liveConfigured) {
+      actions.push({
+        id: 'resend-package',
+        label: 'Resend',
+        short: 'Resend'
+      });
+    }
+    return actions;
+  }
   const actions = [
     { id: 'copy-package', label: 'Copy package', short: 'Copy' },
     { id: 'paste-reply', label: 'Paste reply', short: 'Paste' }
@@ -111,6 +147,11 @@ export function initCodeView(options = {}) {
   onCopyPackage = options.onCopyPackage || null;
   onPasteReply = options.onPasteReply || null;
   onSendPackage = options.onSendPackage || null;
+  onAcceptReply = options.onAcceptReply || null;
+  onRejectReply = options.onRejectReply || null;
+  onResendPackage = options.onResendPackage || null;
+  onSelectPackageTab = options.onSelectPackageTab || null;
+  onClosePackageTab = options.onClosePackageTab || null;
   onSlotChange = options.onSlotChange || null;
   onSlotFocus = options.onSlotFocus || null;
   structureActions = options.structureActions || {};
@@ -191,7 +232,7 @@ export function initCodeView(options = {}) {
 
   const copyPackageBtn = document.createElement('button');
   copyPackageBtn.type = 'button';
-  copyPackageBtn.className = 'ui-btn code-view-export-btn';
+  copyPackageBtn.className = 'ui-btn code-view-export-btn code-view-outgoing-btn';
   copyPackageBtn.id = 'btn-copy-package';
   copyPackageBtn.innerHTML =
     '<span class="code-view-btn-full">Copy package</span>' +
@@ -207,7 +248,8 @@ export function initCodeView(options = {}) {
 
   const sendPackageBtn = document.createElement('button');
   sendPackageBtn.type = 'button';
-  sendPackageBtn.className = 'ui-btn code-view-export-btn code-view-send-btn';
+  sendPackageBtn.className =
+    'ui-btn code-view-export-btn code-view-send-btn code-view-outgoing-btn';
   sendPackageBtn.id = 'btn-send-package';
   sendPackageBtn.innerHTML =
     '<span class="code-view-btn-full">Send to model</span>' +
@@ -217,13 +259,13 @@ export function initCodeView(options = {}) {
   sendPackageBtn.addEventListener('click', e => {
     e.preventDefault();
     e.stopPropagation();
-    if (onSendPackage) onSendPackage();
+    if (onSendPackage) onSendPackage({ steeringNote: readSteeringNote() });
   });
   packageActionsEl.appendChild(sendPackageBtn);
 
   const pasteReplyBtn = document.createElement('button');
   pasteReplyBtn.type = 'button';
-  pasteReplyBtn.className = 'ui-btn code-view-export-btn';
+  pasteReplyBtn.className = 'ui-btn code-view-export-btn code-view-outgoing-btn';
   pasteReplyBtn.id = 'btn-paste-reply';
   pasteReplyBtn.innerHTML =
     '<span class="code-view-btn-full">Paste reply</span>' +
@@ -236,6 +278,53 @@ export function initCodeView(options = {}) {
     if (onPasteReply) onPasteReply();
   });
   packageActionsEl.appendChild(pasteReplyBtn);
+
+  const acceptBtn = document.createElement('button');
+  acceptBtn.type = 'button';
+  acceptBtn.className = 'ui-btn code-view-export-btn code-view-review-btn';
+  acceptBtn.id = 'btn-accept-reply';
+  acceptBtn.innerHTML =
+    '<span class="code-view-btn-full">Accept</span>' +
+    '<span class="code-view-btn-short">Accept</span>';
+  acceptBtn.title = 'Write the proposed title and content onto this node';
+  acceptBtn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onAcceptReply) onAcceptReply(readReviewDraft());
+  });
+  packageActionsEl.appendChild(acceptBtn);
+
+  const rejectBtn = document.createElement('button');
+  rejectBtn.type = 'button';
+  rejectBtn.className = 'ui-btn code-view-export-btn code-view-review-btn';
+  rejectBtn.id = 'btn-reject-reply';
+  rejectBtn.innerHTML =
+    '<span class="code-view-btn-full">Reject</span>' +
+    '<span class="code-view-btn-short">Reject</span>';
+  rejectBtn.title = 'Dismiss this reply without changing the node';
+  rejectBtn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onRejectReply) onRejectReply();
+  });
+  packageActionsEl.appendChild(rejectBtn);
+
+  const resendBtn = document.createElement('button');
+  resendBtn.type = 'button';
+  resendBtn.className =
+    'ui-btn code-view-export-btn code-view-review-btn code-view-resend-btn';
+  resendBtn.id = 'btn-resend-package';
+  resendBtn.innerHTML =
+    '<span class="code-view-btn-full">Resend</span>' +
+    '<span class="code-view-btn-short">Resend</span>';
+  resendBtn.title = 'Send again with the previous attempt and a steering note';
+  resendBtn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onResendPackage) onResendPackage({ steeringNote: readSteeringNote() });
+  });
+  packageActionsEl.appendChild(resendBtn);
+
   header.appendChild(packageActionsEl);
 
   panelEl.appendChild(header);
@@ -267,6 +356,66 @@ export function initCodeView(options = {}) {
   lastReplyWrapEl.appendChild(lastReplyLabel);
   lastReplyWrapEl.appendChild(lastReplyBodyEl);
   panelEl.appendChild(lastReplyWrapEl);
+
+  reviewWrapEl = document.createElement('section');
+  reviewWrapEl.className = 'package-review';
+  reviewWrapEl.hidden = true;
+
+  const beforeBlock = document.createElement('div');
+  beforeBlock.className = 'package-review-col';
+  const beforeLabel = document.createElement('div');
+  beforeLabel.className = 'package-review-heading';
+  beforeLabel.textContent = 'Before';
+  beforeBlock.appendChild(beforeLabel);
+  const beforeTitle = makeReviewField('Title', 'input');
+  reviewBeforeTitleEl = beforeTitle.input;
+  reviewBeforeTitleEl.readOnly = true;
+  beforeBlock.appendChild(beforeTitle.wrap);
+  const beforeContent = makeReviewField('Content', 'textarea');
+  reviewBeforeContentEl = beforeContent.input;
+  reviewBeforeContentEl.readOnly = true;
+  beforeBlock.appendChild(beforeContent.wrap);
+  reviewWrapEl.appendChild(beforeBlock);
+
+  const afterBlock = document.createElement('div');
+  afterBlock.className = 'package-review-col';
+  const afterLabel = document.createElement('div');
+  afterLabel.className = 'package-review-heading';
+  afterLabel.textContent = 'After';
+  afterBlock.appendChild(afterLabel);
+  const afterTitle = makeReviewField('Title', 'input');
+  reviewAfterTitleEl = afterTitle.input;
+  afterBlock.appendChild(afterTitle.wrap);
+  const afterContent = makeReviewField('Content', 'textarea');
+  reviewAfterContentEl = afterContent.input;
+  afterBlock.appendChild(afterContent.wrap);
+  reviewWrapEl.appendChild(afterBlock);
+
+  const notesBlock = document.createElement('div');
+  notesBlock.className = 'package-review-notes';
+  const notesLabel = document.createElement('div');
+  notesLabel.className = 'package-review-heading';
+  notesLabel.textContent = 'Notes';
+  reviewNotesEl = document.createElement('pre');
+  reviewNotesEl.className = 'package-review-notes-body';
+  notesBlock.appendChild(notesLabel);
+  notesBlock.appendChild(reviewNotesEl);
+  reviewWrapEl.appendChild(notesBlock);
+  panelEl.appendChild(reviewWrapEl);
+
+  steeringWrapEl = document.createElement('label');
+  steeringWrapEl.className = 'package-steering';
+  steeringWrapEl.hidden = true;
+  const steeringLabel = document.createElement('span');
+  steeringLabel.className = 'package-steering-label';
+  steeringLabel.textContent = 'Steering note';
+  steeringEl = document.createElement('textarea');
+  steeringEl.className = 'package-steering-input';
+  steeringEl.rows = 2;
+  steeringEl.placeholder = 'Optional note for Send / Resend';
+  steeringWrapEl.appendChild(steeringLabel);
+  steeringWrapEl.appendChild(steeringEl);
+  panelEl.appendChild(steeringWrapEl);
 
   // Left-edge resizer
   const resizer = document.createElement('div');
@@ -325,14 +474,43 @@ function syncPanelWidthClass() {
   panelEl.classList.toggle('code-view-panel--wide', wide);
 }
 
+function makeReviewField(label, tag) {
+  const wrap = document.createElement('label');
+  wrap.className = 'package-review-field';
+  const name = document.createElement('span');
+  name.className = 'package-review-label';
+  name.textContent = label;
+  const input = document.createElement(tag);
+  input.className =
+    tag === 'textarea' ? 'package-review-textarea' : 'package-review-input';
+  wrap.appendChild(name);
+  wrap.appendChild(input);
+  return { wrap, input };
+}
+
+function readSteeringNote() {
+  return steeringEl ? steeringEl.value : '';
+}
+
+function readReviewDraft() {
+  return {
+    title: reviewAfterTitleEl ? reviewAfterTitleEl.value : '',
+    content: reviewAfterContentEl ? reviewAfterContentEl.value : ''
+  };
+}
+
 function tabLabelForHead(node) {
   if (!node) return 'Head';
   const t = (node.title || '').trim();
   return t || 'untitled';
 }
 
-function renderTabs(project) {
+function renderTabs(project, opts = {}) {
   if (!tabStripEl) return;
+  if (getSidePanel(project) === SIDE_PANEL_PACKAGE) {
+    renderPackageTabs(project, opts);
+    return;
+  }
   tabStripEl.innerHTML = '';
 
   const openIds = Array.isArray(project.openTabIds) ? project.openTabIds : [];
@@ -386,6 +564,62 @@ function renderTabs(project) {
       if (onSelectTab) onSelectTab(id);
     });
 
+    tabStripEl.appendChild(tab);
+  }
+}
+
+function renderPackageTabs(project, opts = {}) {
+  if (!tabStripEl) return;
+  tabStripEl.innerHTML = '';
+  const selectedId = opts.selectedId || null;
+  const tabs = Array.isArray(opts.packageTabs)
+    ? opts.packageTabs
+    : listPackageTabs(project, selectedId);
+  if (!tabs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'code-view-tabs-empty';
+    empty.textContent = 'Select a document node to package';
+    empty.title = empty.textContent;
+    tabStripEl.appendChild(empty);
+    return;
+  }
+  for (const item of tabs) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'code-view-tab';
+    tab.setAttribute('role', 'tab');
+    tab.dataset.nodeId = item.nodeId;
+    if (item.pending) tab.classList.add('code-view-tab--pending');
+    if (selectedId === item.nodeId) {
+      tab.classList.add('active');
+      tab.setAttribute('aria-selected', 'true');
+    } else {
+      tab.setAttribute('aria-selected', 'false');
+    }
+
+    const label = document.createElement('span');
+    label.className = 'code-view-tab-label';
+    label.textContent = item.title || 'untitled';
+    label.title = item.title || 'untitled';
+    tab.appendChild(label);
+
+    if (item.pending && item.nodeId !== selectedId) {
+      const closeBtn = document.createElement('span');
+      closeBtn.className = 'code-view-tab-close';
+      closeBtn.textContent = '×';
+      closeBtn.title = 'Hide tab (reply stays pending)';
+      closeBtn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (onClosePackageTab) onClosePackageTab(item.nodeId);
+      });
+      tab.appendChild(closeBtn);
+    }
+
+    tab.addEventListener('click', e => {
+      e.preventDefault();
+      if (onSelectPackageTab) onSelectPackageTab(item.nodeId);
+    });
     tabStripEl.appendChild(tab);
   }
 }
@@ -862,26 +1096,89 @@ export function updateCodeView(project, opts = {}) {
     else clearSlotWriteTimer();
     codeEl.classList.remove('code-view-slots');
     const body = packageViewBody(project, opts.selectedId);
-    codeEl.textContent = body.preview;
     const live =
       opts.liveConfigured === true ||
       isLiveTransportConfigured(readProjectTransport(project));
-    if (panelEl) panelEl.classList.toggle('code-view-panel--live', live);
-    const sendBtn = document.getElementById('btn-send-package');
-    if (sendBtn) sendBtn.hidden = !live;
-    if (lastReplyWrapEl && lastReplyBodyEl) {
-      const raw = body.lastReply || '';
-      lastReplyWrapEl.hidden = !raw;
-      lastReplyBodyEl.textContent = raw;
+    const pending = body.pendingReview === true;
+    if (panelEl) {
+      panelEl.classList.toggle('code-view-panel--live', live);
+      panelEl.classList.toggle('code-view-panel--review', pending);
     }
+    const actionIds = new Set(
+      getPackageViewMailActions({
+        liveConfigured: live,
+        pendingReview: pending
+      }).map(a => a.id)
+    );
+    const packageButtons = [
+      ['btn-copy-package', 'copy-package'],
+      ['btn-send-package', 'send-package'],
+      ['btn-paste-reply', 'paste-reply'],
+      ['btn-accept-reply', 'accept-reply'],
+      ['btn-reject-reply', 'reject-reply'],
+      ['btn-resend-package', 'resend-package']
+    ];
+    for (const [elId, actionId] of packageButtons) {
+      const el = document.getElementById(elId);
+      if (el) el.hidden = !actionIds.has(actionId);
+    }
+    renderTabs(project, opts);
+    if (pending) {
+      if (body.review) {
+        codeEl.hidden = true;
+        if (reviewWrapEl) reviewWrapEl.hidden = false;
+        if (reviewBeforeTitleEl) {
+          reviewBeforeTitleEl.value = body.review.currentTitle;
+        }
+        if (reviewBeforeContentEl) {
+          reviewBeforeContentEl.value = body.review.currentContent;
+        }
+        if (reviewAfterTitleEl && document.activeElement !== reviewAfterTitleEl) {
+          reviewAfterTitleEl.value = body.review.proposedTitle;
+        }
+        if (
+          reviewAfterContentEl &&
+          document.activeElement !== reviewAfterContentEl
+        ) {
+          reviewAfterContentEl.value = body.review.proposedContent;
+        }
+        if (reviewNotesEl) {
+          reviewNotesEl.textContent = body.review.notes || '—';
+        }
+        if (lastReplyWrapEl) lastReplyWrapEl.hidden = true;
+      } else {
+        codeEl.hidden = true;
+        if (reviewWrapEl) reviewWrapEl.hidden = true;
+        if (lastReplyWrapEl && lastReplyBodyEl) {
+          lastReplyWrapEl.hidden = false;
+          lastReplyBodyEl.textContent = body.lastReply || '';
+        }
+      }
+    } else {
+      codeEl.hidden = false;
+      codeEl.textContent = body.preview;
+      if (reviewWrapEl) reviewWrapEl.hidden = true;
+      if (lastReplyWrapEl && lastReplyBodyEl) {
+        const raw = body.lastReply || '';
+        lastReplyWrapEl.hidden = !raw;
+        lastReplyBodyEl.textContent = raw;
+      }
+    }
+    if (steeringWrapEl) steeringWrapEl.hidden = !live;
     clearDocumentViewFocus();
     return;
   }
 
   if (lastReplyWrapEl) lastReplyWrapEl.hidden = true;
-  if (panelEl) panelEl.classList.remove('code-view-panel--live');
+  if (reviewWrapEl) reviewWrapEl.hidden = true;
+  if (steeringWrapEl) steeringWrapEl.hidden = true;
+  if (codeEl) codeEl.hidden = false;
+  if (panelEl) {
+    panelEl.classList.remove('code-view-panel--live');
+    panelEl.classList.remove('code-view-panel--review');
+  }
 
-  renderTabs(project);
+  renderTabs(project, opts);
   const assembleOpts = opts.reachable ? { reachable: opts.reachable } : {};
   if (isDocumentSlotFocused()) {
     // Keep the caret; still retarget Code comment wrappers (language change).

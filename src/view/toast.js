@@ -218,8 +218,71 @@ export function messageForSendPackage(ok, opts = {}) {
   if (opts.reason === 'not-configured') {
     return 'Configure a live transport in Settings to send';
   }
+  if (opts.reason === 'parse-failed') {
+    return 'Could not parse reply — showing raw';
+  }
+  if (opts.reason === 'node-mismatch') {
+    return 'Reply is for a different node — showing raw';
+  }
   if (!ok) return 'Could not send';
   return 'Sent to model';
+}
+
+/**
+ * Accept a pending review onto the node.
+ * @param {boolean} ok
+ * @param {{ reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForAcceptReply(ok, opts = {}) {
+  if (opts.reason === 'no-selection') {
+    return 'Select a document node to accept a reply';
+  }
+  if (opts.reason === 'no-pending') {
+    return 'No pending review to accept';
+  }
+  if (!ok) return 'Could not accept reply';
+  return 'Reply accepted';
+}
+
+/**
+ * Reject a pending review.
+ * @param {boolean} ok
+ * @param {{ reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForRejectReply(ok, opts = {}) {
+  if (opts.reason === 'no-selection') {
+    return 'Select a document node to reject a reply';
+  }
+  if (opts.reason === 'no-pending') {
+    return 'No pending review to reject';
+  }
+  if (!ok) return 'Could not reject reply';
+  return 'Reply rejected';
+}
+
+/**
+ * Resend a pending review with a steering note.
+ * @param {boolean} ok
+ * @param {{ reason?: string }} [opts]
+ * @returns {string}
+ */
+export function messageForResendPackage(ok, opts = {}) {
+  if (opts.reason === 'no-selection') {
+    return 'Select a document node to resend';
+  }
+  if (opts.reason === 'not-configured') {
+    return 'Configure a live transport in Settings to resend';
+  }
+  if (opts.reason === 'parse-failed') {
+    return 'Could not parse reply — showing raw';
+  }
+  if (opts.reason === 'node-mismatch') {
+    return 'Reply is for a different node — showing raw';
+  }
+  if (!ok) return 'Could not resend';
+  return 'Resent to model';
 }
 
 /**
