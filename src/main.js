@@ -174,9 +174,9 @@ import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
 import {
   initCodeView,
   showSidePanel,
-  updateCodeView,
-  getDocumentViewFocusId
+  updateCodeView
 } from './view/codeView.js';
+import { getDocumentViewFocusId } from './view/documentView.js';
 import { initUI } from './view/ui.js';
 import {
   initPointerInteractions,
@@ -635,30 +635,6 @@ async function init() {
     onCloseTab(headId) {
       if (closeTab(headId)) renderAll();
     },
-    onExportDocument() {
-      handleExportDocument();
-    },
-    onCopyDocument() {
-      handleCopyDocument();
-    },
-    onCopyPackage() {
-      handleCopyPackage();
-    },
-    onPasteReply() {
-      handlePasteReply();
-    },
-    onSendPackage(opts) {
-      handleSendPackage(opts);
-    },
-    onAcceptReply(draft) {
-      handleAcceptReply(draft);
-    },
-    onRejectReply() {
-      handleRejectReply();
-    },
-    onResendPackage(opts) {
-      handleResendPackage(opts);
-    },
     onSelectPackageTab(nodeId) {
       if (nodeId) selectNode(nodeId);
       renderAll();
@@ -667,62 +643,90 @@ async function init() {
       dismissPackageTab(nodeId);
       refreshPackagePreview();
     },
-    onSlotChange(nodeId, field, value) {
-      updateNodeField(nodeId, field, value);
-      const nodeRoot = wrapperEl.querySelector(`[data-node-id="${nodeId}"]`);
-      if (nodeRoot) {
-        const el =
-          field === 'title'
-            ? nodeRoot.querySelector('.node-title, .head-title-edit')
-            : nodeRoot.querySelector('.node-body');
-        if (el && el !== document.activeElement && (el.textContent || '') !== value) {
-          el.textContent = value;
+    document: {
+      onExportDocument() {
+        handleExportDocument();
+      },
+      onCopyDocument() {
+        handleCopyDocument();
+      },
+      onSlotChange(nodeId, field, value) {
+        updateNodeField(nodeId, field, value);
+        const nodeRoot = wrapperEl.querySelector(`[data-node-id="${nodeId}"]`);
+        if (nodeRoot) {
+          const el =
+            field === 'title'
+              ? nodeRoot.querySelector('.node-title, .head-title-edit')
+              : nodeRoot.querySelector('.node-body');
+          if (el && el !== document.activeElement && (el.textContent || '') !== value) {
+            el.textContent = value;
+          }
+        }
+        // Slot editor is the source — do not rebuild Document View (caret).
+        scheduleEdgesRender();
+      },
+      onSlotFocus(nodeId) {
+        updateDocumentViewFocus(nodeId);
+      },
+      structureActions: {
+        onDocumentType(nodeId, type) {
+          if (setDocumentType(type, nodeId) != null) renderAll();
+        },
+        onCodeSpacing(nodeId, mode) {
+          setCodeSpacing(mode, nodeId);
+          renderAll();
+        },
+        onPlainIndentHelp(nodeId, enabled) {
+          if (setPlainIndentHelp(enabled, nodeId) != null) renderAll();
+        },
+        onJsonLayout(nodeId, layout) {
+          if (setJsonLayout(layout, nodeId) != null) renderAll();
+        },
+        onIndentSize(nodeId, size) {
+          setIndentSize(size, nodeId);
+          renderAll();
+        },
+        onCodeLanguage(nodeId, language) {
+          if (setCodeLanguage(language, nodeId) != null) renderAll();
+        },
+        onTitleType(nodeId, titleType) {
+          if (setTitleType(nodeId, titleType) != null) renderAll();
+        },
+        onContentType(nodeId, contentType) {
+          if (setContentType(nodeId, contentType) != null) renderAll();
+        },
+        onContainerType(nodeId, containerType) {
+          if (setContainerType(nodeId, containerType) != null) renderAll();
+        },
+        onPlainEmitHeading(nodeId, emitHeading) {
+          if (setPlainEmitHeading(nodeId, emitHeading) != null) renderAll();
+        },
+        onJsonStructure(nodeId, isArray) {
+          if (setJsonIsArray(nodeId, isArray) != null) renderAll();
+        },
+        onYamlStructure(nodeId, isSequence) {
+          if (setYamlIsSequence(nodeId, isSequence) != null) renderAll();
         }
       }
-      // Slot editor is the source — do not rebuild Document View (caret).
-      scheduleEdgesRender();
     },
-    onSlotFocus(nodeId) {
-      updateDocumentViewFocus(nodeId);
-    },
-    structureActions: {
-      onDocumentType(nodeId, type) {
-        if (setDocumentType(type, nodeId) != null) renderAll();
+    package: {
+      onCopyPackage() {
+        handleCopyPackage();
       },
-      onCodeSpacing(nodeId, mode) {
-        setCodeSpacing(mode, nodeId);
-        renderAll();
+      onPasteReply() {
+        handlePasteReply();
       },
-      onPlainIndentHelp(nodeId, enabled) {
-        if (setPlainIndentHelp(enabled, nodeId) != null) renderAll();
+      onSendPackage(opts) {
+        handleSendPackage(opts);
       },
-      onJsonLayout(nodeId, layout) {
-        if (setJsonLayout(layout, nodeId) != null) renderAll();
+      onAcceptReply(draft) {
+        handleAcceptReply(draft);
       },
-      onIndentSize(nodeId, size) {
-        setIndentSize(size, nodeId);
-        renderAll();
+      onRejectReply() {
+        handleRejectReply();
       },
-      onCodeLanguage(nodeId, language) {
-        if (setCodeLanguage(language, nodeId) != null) renderAll();
-      },
-      onTitleType(nodeId, titleType) {
-        if (setTitleType(nodeId, titleType) != null) renderAll();
-      },
-      onContentType(nodeId, contentType) {
-        if (setContentType(nodeId, contentType) != null) renderAll();
-      },
-      onContainerType(nodeId, containerType) {
-        if (setContainerType(nodeId, containerType) != null) renderAll();
-      },
-      onPlainEmitHeading(nodeId, emitHeading) {
-        if (setPlainEmitHeading(nodeId, emitHeading) != null) renderAll();
-      },
-      onJsonStructure(nodeId, isArray) {
-        if (setJsonIsArray(nodeId, isArray) != null) renderAll();
-      },
-      onYamlStructure(nodeId, isSequence) {
-        if (setYamlIsSequence(nodeId, isSequence) != null) renderAll();
+      onResendPackage(opts) {
+        handleResendPackage(opts);
       }
     }
   });

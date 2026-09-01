@@ -1318,11 +1318,22 @@
       white-space: nowrap;
     }
 
-    /* display:flex on actions/tabs overrides the hidden attribute — mode classes hide. */
+    .code-view-document-body,
+    .code-view-package-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* display:flex on actions/tabs/bodies overrides the hidden attribute — mode classes hide. */
     .code-view-panel--package .code-view-document-actions,
     .code-view-panel--package .code-view-validation,
     .code-view-panel--package .dv-structure-bar,
+    .code-view-panel--package .code-view-document-body,
     .code-view-panel:not(.code-view-panel--package) .code-view-package-actions,
+    .code-view-panel:not(.code-view-panel--package) .code-view-package-body,
     .code-view-panel:not(.code-view-panel--package) .code-view-last-reply,
     .code-view-panel:not(.code-view-panel--package) .package-review,
     .code-view-panel:not(.code-view-panel--package) .package-steering,
