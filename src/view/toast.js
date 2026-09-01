@@ -365,10 +365,10 @@ export function toastDuplicateResult(copies) {
 }
 
 /**
- * @param {boolean} ok
- * @param {number} [count]
- * @param {{ detachedPlans?: number }} [opts]
+ * @param {{ ok?: boolean, count?: number, detachedPlans?: number }} result
  */
-export function toastDeleteResult(ok, count, opts = {}) {
-  showToast(messageForDelete(ok, count, opts));
+export function toastDeleteResult(result) {
+  const ok = !!(result && result.ok);
+  const count = result && result.count ? result.count : 0;
+  showToast(messageForDelete(ok, count, result || {}));
 }

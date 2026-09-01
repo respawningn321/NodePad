@@ -66,15 +66,18 @@ export function addPlan(x, y, title = '', content = '') {
 /**
  * Delete all selected nodes (and their incident edges).
  * @param {string[]} [ids] optional override (menu-captured selection)
+ * @returns {{ ok: boolean, count: number, detachedPlans: number }}
  */
 export function doDeleteSelected(ids) {
   const project = getProject();
+  if (Array.isArray(ids) && ids.length === 0) {
+    return { ok: false, count: 0, detachedPlans: 0 };
+  }
   const list = resolveSelectionIds(ids);
   if (list.length === 0) {
-    doDeleteSelected._lastDetachedPlans = 0;
-    return false;
+    return { ok: false, count: 0, detachedPlans: 0 };
   }
-  doDeleteSelected._lastDetachedPlans = plansDetachedByDeleting(project, list);
+  const detachedPlans = plansDetachedByDeleting(project, list);
   pushUndo();
   for (const id of list) deleteNode(project, id);
   pruneOpenTabs();
@@ -82,12 +85,12 @@ export function doDeleteSelected(ids) {
   if (project.activeHeadId) openTab(project.activeHeadId);
   applySelectionAfterCommand([]);
   scheduleAutosave();
-  return true;
+  return { ok: true, count: list.length, detachedPlans };
 }
 
 /** Delete a specific node */
 export function doDeleteNode(nodeId) {
-  if (!nodeId) return false;
+  if (!nodeId) return { ok: false, count: 0, detachedPlans: 0 };
   return doDeleteSelected([nodeId]);
 }
 
@@ -129,24 +132,27 @@ export function doDuplicateNode(nodeId) {
  * Bridges the gap when possible so the outer chain rejoins (A→[sel]→C ⇒ A→C)
  * and nested container children are not left as permanent orphans.
  * @param {string[]} [ids] optional override (menu-captured selection)
- * @returns {boolean}
+ * @returns {{ ok: boolean, count: number, bridged: number, empty?: boolean }}
  */
 export function doDisconnectSelection(ids) {
   const project = getProject();
+  if (Array.isArray(ids) && ids.length === 0) {
+    return { ok: false, count: 0, bridged: 0, empty: true };
+  }
   const list = resolveSelectionIds(ids);
-  if (list.length === 0) return false;
+  if (list.length === 0) {
+    return { ok: false, count: 0, bridged: 0, empty: true };
+  }
   pushUndo();
   const { removed, bridged } = disconnectBoundaryEdges(project, list, {
     bridge: true
   });
   if (removed === 0) {
     popUndo();
-    return false;
+    return { ok: false, count: 0, bridged: 0 };
   }
   scheduleAutosave();
-  // Stash last bridge count for toast (optional consumers)
-  doDisconnectSelection._lastBridged = bridged;
-  return true;
+  return { ok: true, count: removed, bridged };
 }
 
 /**

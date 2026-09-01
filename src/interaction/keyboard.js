@@ -10,8 +10,7 @@ import {
   undo,
   redo,
   stopEditing,
-  getEditing,
-  getSelectedIds
+  getEditing
 } from '../session/store.js';
 import {
   doDeleteSelected,
@@ -95,12 +94,9 @@ export function initKeyboard(options = {}) {
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      const count = getSelectedIds().length;
-      const ok = doDeleteSelected();
-      toastDeleteResult(ok, count, {
-        detachedPlans: doDeleteSelected._lastDetachedPlans || 0
-      });
-      if (ok) onRender();
+      const result = doDeleteSelected();
+      toastDeleteResult(result);
+      if (result.ok) onRender();
       return;
     }
 

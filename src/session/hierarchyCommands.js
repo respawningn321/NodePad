@@ -253,14 +253,13 @@ export function doToggleApplyIndentation(nodeId) {
   return true;
 }
 
-/** @type {string|null} */
-let lastHierarchyError = null;
-
-export function getLastHierarchyError() {
-  return lastHierarchyError;
+function failHierarchy(reason) {
+  return { ok: false, reason };
 }
 
-export { planEdgesWerePromoted };
+function okHierarchy(node, extra = {}) {
+  return { ok: true, node, promoted: extra.promoted === true };
+}
 
 function documentAndHeads(project, ids) {
   const documentIds = [];
@@ -297,22 +296,19 @@ function planSelection(project, ids) {
  * All-Plan selection → wrap loose Plan Nodes in a Plan container.
  * One Head in the selection → To File (promote). Two or more Heads → refuse.
  * Plan containers in an all-Plan selection → refuse.
- * @returns {object|null} Group container, Plan container, or promoted File
+ * @returns {{ ok: boolean, reason?: string, node?: object, promoted?: boolean }}
  */
 export function doGroupSelection(ids) {
-  lastHierarchyError = null;
   const project = getProject();
   const list = resolveSelectionIds(ids);
   const { documentIds, heads } = documentAndHeads(project, list);
   if (documentIds.length === 0) {
     const { planIds, hasPlanContainer } = planSelection(project, list);
     if (hasPlanContainer) {
-      lastHierarchyError = 'nested-plan-container';
-      return null;
+      return failHierarchy('nested-plan-container');
     }
     if (planIds.length === 0) {
-      lastHierarchyError = 'empty';
-      return null;
+      return failHierarchy('empty');
     }
     pushUndo();
     const container = wrapNodesInContainer(project, planIds, {
@@ -322,16 +318,14 @@ export function doGroupSelection(ids) {
     });
     if (!container) {
       popUndo();
-      lastHierarchyError = 'empty';
-      return null;
+      return failHierarchy('empty');
     }
     applySelectionAfterCommand([container.id]);
     scheduleAutosave();
-    return container;
+    return okHierarchy(container, { promoted: planEdgesWerePromoted() });
   }
   if (heads.length >= 2) {
-    lastHierarchyError = 'multi-head';
-    return null;
+    return failHierarchy('multi-head');
   }
   if (heads.length === 1) {
     return doSelectionToFile(list);
@@ -343,48 +337,43 @@ export function doGroupSelection(ids) {
   });
   if (!container) {
     popUndo();
-    lastHierarchyError = 'empty';
-    return null;
+    return failHierarchy('empty');
   }
   applySelectionAfterCommand([container.id]);
   scheduleAutosave();
-  return container;
+  return okHierarchy(container, { promoted: planEdgesWerePromoted() });
 }
 
 /**
  * Multi-select → To File: promote the selected Head, or mint a sealed File.
  * Two or more Heads → refuse.
- * @returns {object|null} File container
+ * @returns {{ ok: boolean, reason?: string, node?: object, promoted?: boolean }}
  */
 export function doSelectionToFile(ids) {
-  lastHierarchyError = null;
   const project = getProject();
   const list = resolveSelectionIds(ids);
   const { documentIds, heads } = documentAndHeads(project, list);
   if (documentIds.length === 0) {
-    lastHierarchyError = 'empty';
-    return null;
+    return failHierarchy('empty');
   }
   if (heads.length >= 2) {
-    lastHierarchyError = 'multi-head';
-    return null;
+    return failHierarchy('multi-head');
   }
   pushUndo();
-  const file =
-    heads.length === 1
-      ? promoteHeadToFile(project, heads[0], documentIds)
-      : wrapNodesInContainer(project, documentIds, {
-          asHead: true,
-          title: ''
-        });
+  const promoted = heads.length === 1;
+  const file = promoted
+    ? promoteHeadToFile(project, heads[0], documentIds)
+    : wrapNodesInContainer(project, documentIds, {
+        asHead: true,
+        title: ''
+      });
   if (!file) {
     popUndo();
-    lastHierarchyError = 'empty';
-    return null;
+    return failHierarchy('empty');
   }
   applySelectionAfterCommand([file.id]);
   scheduleAutosave();
-  return file;
+  return okHierarchy(file, { promoted });
 }
 
 /** Whether a node should be interactive/visible on the canvas. */

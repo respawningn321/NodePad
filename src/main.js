@@ -79,14 +79,13 @@ import {
   doToggleApplyIndentation,
   doGroupSelection,
   doSelectionToFile,
-  getLastHierarchyError,
-  planEdgesWerePromoted,
   doRemoveFromContainer,
   doResetNodeSize
 } from './session/hierarchyCommands.js';
 import {
   doSetActiveHead,
   doCreateHead,
+  openTab,
   closeTab,
   toggleCodeView,
   togglePackageView,
@@ -1198,19 +1197,14 @@ async function init() {
     onDelete(nodeId) {
       // Prefer selection captured when the context menu opened
       const ids = appShell.contextSelectedIds || getSelectedIds();
-      let ok = false;
-      let count = 0;
+      let result = { ok: false, count: 0, detachedPlans: 0 };
       if (ids && ids.length > 0) {
-        count = ids.length;
-        ok = doDeleteSelected(ids);
+        result = doDeleteSelected(ids);
       } else if (nodeId) {
-        count = 1;
-        ok = doDeleteNode(nodeId);
+        result = doDeleteNode(nodeId);
       }
-      toastDeleteResult(ok, count, {
-        detachedPlans: doDeleteSelected._lastDetachedPlans || 0
-      });
-      if (ok) renderAll();
+      toastDeleteResult(result);
+      if (result.ok) renderAll();
     },
     onCodeSpacing(mode, headId = null) {
       setCodeSpacing(mode, headId);
@@ -1323,17 +1317,9 @@ async function init() {
     onDisconnectSelection() {
       // Use the selection captured when the menu opened (not live state)
       const ids = appShell.contextSelectedIds || getSelectedIds();
-      if (!ids || ids.length === 0) {
-        showToast(messageForDisconnect(false, { empty: true }));
-        return;
-      }
-      if (doDisconnectSelection(ids)) {
-        const bridged = doDisconnectSelection._lastBridged || 0;
-        showToast(messageForDisconnect(true, { bridged }));
-        renderAll();
-      } else {
-        showToast(messageForDisconnect(false));
-      }
+      const result = doDisconnectSelection(ids);
+      showToast(messageForDisconnect(result.ok, result));
+      if (result.ok) renderAll();
     },
     onSetAsContainer(nodeId, asContainer) {
       if (!nodeId) {
@@ -1361,38 +1347,34 @@ async function init() {
     },
     onGroupSelection() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
-      const empty = !ids || ids.length === 0;
-      const container = doGroupSelection(ids);
-      const err = getLastHierarchyError();
-      if (container && container.isHead) {
+      const result = doGroupSelection(ids);
+      if (result.ok && result.node && result.node.isHead) {
         showToast(messageForSelectionToFile(true, { promoted: true }));
       } else {
         showToast(
-          messageForGroup(!!container, {
-            empty,
-            multiHead: err === 'multi-head',
-            nestedPlanContainer: err === 'nested-plan-container',
-            promoted: !!container && planEdgesWerePromoted()
+          messageForGroup(result.ok, {
+            empty: result.reason === 'empty',
+            multiHead: result.reason === 'multi-head',
+            nestedPlanContainer: result.reason === 'nested-plan-container',
+            promoted: !!result.promoted
           })
         );
       }
-      if (container) renderAll();
+      if (result.ok) renderAll();
     },
     onSelectionToFile() {
       const ids = appShell.contextSelectedIds || getSelectedIds();
-      const empty = !ids || ids.length === 0;
-      const project = getState();
-      const promoted = (ids || []).some(id => isHeadNode(project, id));
-      const head = doSelectionToFile(ids);
-      const err = getLastHierarchyError();
+      const result = doSelectionToFile(ids);
+      // Minted File only — promoting an existing Head does not invent a tab
+      if (result.ok && result.node && !result.promoted) openTab(result.node.id);
       showToast(
-        messageForSelectionToFile(!!head, {
-          empty,
-          multiHead: err === 'multi-head',
-          promoted
+        messageForSelectionToFile(result.ok, {
+          empty: result.reason === 'empty',
+          multiHead: result.reason === 'multi-head',
+          promoted: !!result.promoted
         })
       );
-      if (head) renderAll();
+      if (result.ok) renderAll();
     },
     onRemoveFromContainer() {
       const ids = appShell.contextSelectedIds || getSelectedIds();

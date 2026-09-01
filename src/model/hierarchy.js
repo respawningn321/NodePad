@@ -713,10 +713,6 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
 
   if (asHead) {
     project.activeHeadId = container.id;
-    if (!Array.isArray(project.openTabIds)) project.openTabIds = [];
-    if (!project.openTabIds.includes(container.id)) {
-      project.openTabIds.push(container.id);
-    }
   }
 
   // New Plan containers stay on the canvas.
