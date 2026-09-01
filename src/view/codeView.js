@@ -845,7 +845,23 @@ function emitSlotWrite(el) {
   const nodeId = el.dataset.nodeId;
   const field = el.dataset.field;
   if (!nodeId || (field !== 'title' && field !== 'content')) return;
-  onSlotChange(nodeId, field, getEditablePlainText(el));
+  onSlotChange(nodeId, field, collectSlotFieldText(el, nodeId, field));
+}
+
+/**
+ * Dual-path list/array lines may be several writable segments of one field.
+ * Reconstruct the node field by joining those slots in document order.
+ * @param {HTMLElement} el
+ * @param {string} nodeId
+ * @param {string} field
+ */
+function collectSlotFieldText(el, nodeId, field) {
+  if (!codeEl) return getEditablePlainText(el);
+  const slots = codeEl.querySelectorAll(
+    `.dv-slot[data-node-id="${nodeId}"][data-field="${field}"]`
+  );
+  if (!slots || slots.length <= 1) return getEditablePlainText(el);
+  return Array.from(slots, s => getEditablePlainText(s)).join('\n');
 }
 
 function flushSlotWrite(el) {

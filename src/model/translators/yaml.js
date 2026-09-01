@@ -20,6 +20,12 @@
  */
 
 import { splitNonEmptyLines as splitNonEmptyLinesShared } from '../documentStructure.js';
+import {
+  joinDocumentSegments,
+  pushChrome,
+  pushTitle,
+  pushBody
+} from '../documentSegments.js';
 
 /**
  * Non-empty trimmed lines (Dual-path). Re-export from documentStructure.
@@ -46,14 +52,14 @@ export function splitNonEmptyLines(text) {
  */
 
 /**
- * Translate a forest of assembly tree roots to YAML-like text.
+ * Annotated emit for a forest of YAML assembly roots.
  *
  * @param {YamlAssemblyNode[]} roots
  * @param {YamlTranslateOptions} [options]
- * @returns {string}
+ * @returns {import('../documentSegments.js').DocumentSegment[]}
  */
-export function translateYaml(roots, options = {}) {
-  if (!roots || roots.length === 0) return '';
+export function emitYaml(roots, options = {}) {
+  if (!roots || roots.length === 0) return [];
 
   const indentSize =
     Number.isFinite(options.indentSize) && options.indentSize >= 0
@@ -61,45 +67,72 @@ export function translateYaml(roots, options = {}) {
       : 2;
   const unit = ' '.repeat(indentSize);
   const ctx = { unit };
-
-  const parts = [];
+  const out = [];
+  let first = true;
   for (const node of roots) {
     if (!node) continue;
     if (isJunkMappingEntry(node)) continue;
-    parts.push(emitMappingEntry(node, 0, ctx));
+    if (!first) pushChrome(out, '\n');
+    first = false;
+    emitMappingEntry(out, node, 0, ctx);
   }
-  return parts.filter(p => p != null && p !== '').join('\n');
+  return out;
+}
+
+/**
+ * Translate a forest of assembly tree roots to YAML-like text.
+ *
+ * @param {YamlAssemblyNode[]} roots
+ * @param {YamlTranslateOptions} [options]
+ * @returns {string}
+ */
+export function translateYaml(roots, options = {}) {
+  return joinDocumentSegments(emitYaml(roots, options));
 }
 
 /**
  * `key: value` or `key:` + nested block at `depth`.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {YamlAssemblyNode} node
+ * @param {number} depth
+ * @param {{ unit: string }} ctx
  */
-function emitMappingEntry(node, depth, ctx) {
-  const pad = ctx.unit.repeat(depth);
-  const key = formatKey(node.title);
-  const body = emitNodeBody(node, depth, ctx);
-
-  if (body.kind === 'inline') {
-    return `${pad}${key}: ${body.text}`;
-  }
-  if (body.kind === 'empty-map') {
-    return `${pad}${key}: {}`;
-  }
-  if (body.kind === 'empty-seq') {
-    return `${pad}${key}: []`;
-  }
-  // block: text is multi-line body without trailing newline requirement
-  if (!body.text) {
-    return `${pad}${key}:`;
-  }
-  return `${pad}${key}:\n${body.text}`;
+function emitMappingEntry(out, node, depth, ctx) {
+  pushChrome(out, ctx.unit.repeat(depth));
+  emitYamlKey(out, node);
+  emitNodeBody(out, node, depth, ctx);
 }
 
 /**
- * Body of a node as mapping value (not including the key line).
- * @returns {{ kind: 'inline'|'block'|'empty-map'|'empty-seq', text?: string }}
+ * YAML key as a title slot, with quoting chrome when formatKey quotes.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {YamlAssemblyNode} node
  */
-function emitNodeBody(node, depth, ctx) {
+function emitYamlKey(out, node) {
+  const raw = String(node.title ?? '');
+  const formatted = formatKey(raw);
+  if (!raw) {
+    pushChrome(out, '""');
+    pushTitle(out, node, { text: '' });
+    return;
+  }
+  if (formatted !== raw && formatted.startsWith('"') && formatted.endsWith('"')) {
+    pushChrome(out, '"');
+    pushTitle(out, node, { text: formatted.slice(1, -1) });
+    pushChrome(out, '"');
+    return;
+  }
+  pushTitle(out, node);
+}
+
+/**
+ * Body of a node as mapping value (not including the key).
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {YamlAssemblyNode} node
+ * @param {number} depth
+ * @param {{ unit: string }} ctx
+ */
+function emitNodeBody(out, node, depth, ctx) {
   const isSeq = !!node.yamlIsSequence;
   const kids = Array.isArray(node.children) ? node.children : [];
   const content = node.content ?? '';
@@ -107,93 +140,124 @@ function emitNodeBody(node, depth, ctx) {
 
   if (!isContainer) {
     if (isSeq) {
-      // Leaf sequence dual-path (3.9): each non-empty line → one item
-      return emitLeafSequenceBody(content, depth, ctx);
+      emitLeafSequenceBody(out, node, content, depth, ctx);
+      return;
     }
-    // Mapping leaf dual-path (3.10): title=key, content=value
-    return emitMappingLeafValue(content, depth, ctx);
+    emitMappingLeafValue(out, node, content, depth, ctx);
+    return;
   }
 
-  // Container
   if (isSeq) {
-    return emitSequenceBody(content, kids, depth, ctx);
+    emitSequenceBody(out, node, content, kids, depth, ctx);
+    return;
   }
-  return emitMappingBody(content, kids, depth, ctx);
+  emitMappingBody(out, node, content, kids, depth, ctx);
 }
 
 /**
  * Mapping leaf value (ticket 3.10).
- * Single-line → inline; multi-line → block with structural indent.
- * Free-form text is not type-coerced; blank-only → empty inline.
  */
-function emitMappingLeafValue(content, depth, ctx) {
+function emitMappingLeafValue(out, node, content, depth, ctx) {
   const raw = content ?? '';
   if (!raw.includes('\n')) {
-    return { kind: 'inline', text: raw };
+    pushChrome(out, ': ');
+    pushBody(out, node, { text: raw });
+    return;
   }
-  // Multi-line free-form: block under key (structural indent only)
   const nonEmpty = splitNonEmptyLines(raw);
   if (nonEmpty.length === 0) {
-    return { kind: 'inline', text: '' };
+    pushChrome(out, ': ');
+    pushBody(out, node, { text: '' });
+    return;
   }
-  return {
-    kind: 'block',
-    text: indentBlock(raw, depth + 1, ctx)
-  };
+  pushChrome(out, ':\n');
+  emitIndentedBlock(out, node, raw, depth + 1, ctx);
 }
 
 /**
  * Leaf sequence: non-empty content lines → `- ` items (≡ container children).
  */
-function emitLeafSequenceBody(content, depth, ctx) {
-  const lines = splitNonEmptyLines(content);
-  if (lines.length === 0) return { kind: 'empty-seq' };
-  const items = lines.map(line => contentAsSeqItem(line, depth + 1, ctx));
-  return { kind: 'block', text: items.join('\n') };
+function emitLeafSequenceBody(out, node, content, depth, ctx) {
+  const inner = [];
+  emitLeafSequenceItems(inner, node, content, depth, ctx);
+  if (inner.length === 0) {
+    pushChrome(out, ': [');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, ']');
+    return;
+  }
+  pushChrome(out, ':\n');
+  out.push(...inner);
 }
 
-function emitMappingBody(content, kids, depth, ctx) {
-  const hasContent = content.length > 0;
-  const hasKids = kids && kids.length > 0;
-  if (!hasContent && !hasKids) return { kind: 'empty-map' };
-
-  const lines = [];
-  if (hasContent) {
-    // Free-form content under mapping: structural indent (multi-line smart layout)
-    lines.push(indentBlock(content, depth + 1, ctx));
+function emitLeafSequenceItems(out, node, content, depth, ctx) {
+  const lines = splitNonEmptyLines(content);
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) pushChrome(out, '\n');
+    emitContentAsSeqItem(out, node, lines[i], depth + 1, ctx);
   }
-  if (hasKids) {
+}
+
+function emitMappingInner(out, node, content, kids, depth, ctx) {
+  const hasContent = content.length > 0;
+  if (hasContent) {
+    emitIndentedBlock(out, node, content, depth + 1, ctx);
+  }
+  if (kids && kids.length > 0) {
     for (const child of kids) {
       if (!child || isJunkMappingEntry(child)) continue;
-      lines.push(emitMappingEntry(child, depth + 1, ctx));
+      if (out.length) pushChrome(out, '\n');
+      emitMappingEntry(out, child, depth + 1, ctx);
     }
   }
-  const text = lines.filter(Boolean).join('\n');
-  if (!text) return { kind: 'empty-map' };
-  return { kind: 'block', text };
+}
+
+function emitMappingBody(out, node, content, kids, depth, ctx) {
+  const inner = [];
+  emitMappingInner(inner, node, content, kids, depth, ctx);
+  if (inner.length === 0) {
+    pushChrome(out, ': {');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, '}');
+    return;
+  }
+  pushChrome(out, ':\n');
+  out.push(...inner);
 }
 
 /**
  * Sequence container dual-path: content lines + children → item list.
  */
-function emitSequenceBody(content, kids, depth, ctx) {
-  const items = [];
-
-  // Free-form content lines become items (same as leaf)
+function emitSequenceItems(out, node, content, kids, depth, ctx) {
   for (const line of splitNonEmptyLines(content)) {
-    items.push(contentAsSeqItem(line, depth + 1, ctx));
+    if (out.length) pushChrome(out, '\n');
+    emitContentAsSeqItem(out, node, line, depth + 1, ctx);
   }
-
   if (kids && kids.length > 0) {
     for (const child of kids) {
       if (!child || isEmptySeqElement(child)) continue;
-      const item = emitSequenceItem(child, depth + 1, ctx);
-      if (item) items.push(item);
+      const start = out.length;
+      if (start) pushChrome(out, '\n');
+      const mark = out.length;
+      emitSequenceItem(out, child, depth + 1, ctx);
+      if (out.length === mark) {
+        if (start) out.pop();
+      }
     }
   }
+}
 
-  if (items.length === 0) return { kind: 'empty-seq' };
-  return { kind: 'block', text: items.join('\n') };
+function emitSequenceBody(out, node, content, kids, depth, ctx) {
+  const inner = [];
+  emitSequenceItems(inner, node, content, kids, depth, ctx);
+  if (inner.length === 0) {
+    pushChrome(out, ': [');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, ']');
+    return;
+  }
+  pushChrome(out, ':\n');
+  out.push(...inner);
 }
 
 /**
@@ -223,83 +287,123 @@ function isJunkMappingEntry(node) {
 
 /**
  * Free-form content as one sequence item at depth (the `- ` line depth).
- * Content is left alone beyond the structural `- ` prefix.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {YamlAssemblyNode} node
+ * @param {string} content
+ * @param {number} depth
+ * @param {{ unit: string }} ctx
  */
-function contentAsSeqItem(content, depth, ctx) {
+function emitContentAsSeqItem(out, node, content, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
   const lines = String(content).split('\n');
-  const out = [`${pad}- ${lines[0]}`];
+  pushChrome(out, `${pad}- `);
+  pushBody(out, node, { text: lines[0] });
   const cont = ctx.unit.repeat(depth + 1);
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
-    out.push(line.length > 0 ? cont + line : line);
+    pushChrome(out, '\n');
+    if (line.length > 0) {
+      pushChrome(out, cont);
+      pushBody(out, node, { text: line });
+    }
   }
-  return out.join('\n');
 }
 
 /**
  * Sequence item for a child node at `depth` (indent of the `-`).
- * Plain scalars use trimmed single-line text (≡ leaf splitNonEmptyLines).
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {YamlAssemblyNode} node
+ * @param {number} depth
+ * @param {{ unit: string }} ctx
  */
-function emitSequenceItem(node, depth, ctx) {
+function emitSequenceItem(out, node, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
   const isSeq = !!node.yamlIsSequence;
   const kids = Array.isArray(node.children) ? node.children : [];
   const content = node.content ?? '';
   const isContainer = !!node.isContainer;
 
-  // Scalar list element: free-form content (title is not a key in sequence context)
   if (!isContainer && !isSeq) {
     const lines = splitNonEmptyLines(content);
-    if (lines.length === 0) return '';
-    if (lines.length === 1) return contentAsSeqItem(lines[0], depth, ctx);
-    // Multi-line body as one free-form item (preserve newlines in body)
-    return contentAsSeqItem(content, depth, ctx);
+    if (lines.length === 0) return;
+    if (lines.length === 1) {
+      emitContentAsSeqItem(out, node, lines[0], depth, ctx);
+      return;
+    }
+    emitContentAsSeqItem(out, node, content, depth, ctx);
+    return;
   }
 
-  // Nested sequence as list element
   if (isSeq) {
-    const body = isContainer
-      ? emitSequenceBody(content, kids, depth, ctx)
-      : emitLeafSequenceBody(content, depth, ctx);
-    if (body.kind === 'empty-seq') return `${pad}- []`;
-    return prefixDashBlock(body.text, depth, ctx);
+    const inner = [];
+    if (isContainer) emitSequenceItems(inner, node, content, kids, depth, ctx);
+    else emitLeafSequenceItems(inner, node, content, depth, ctx);
+    if (inner.length === 0) {
+      pushChrome(out, `${pad}- [`);
+      pushBody(out, node, { text: '' });
+      pushChrome(out, ']');
+      return;
+    }
+    emitPrefixedDashBlock(out, inner, depth, ctx);
+    return;
   }
 
-  // Mapping container as list element
-  const body = emitMappingBody(content, kids, depth, ctx);
-  if (body.kind === 'empty-map') return `${pad}- {}`;
-  if (body.kind === 'inline') return `${pad}- ${body.text}`;
-  return prefixDashBlock(body.text, depth, ctx);
+  const inner = [];
+  emitMappingInner(inner, node, content, kids, depth, ctx);
+  if (inner.length === 0) {
+    pushChrome(out, `${pad}- {`);
+    pushBody(out, node, { text: '' });
+    pushChrome(out, '}');
+    return;
+  }
+  emitPrefixedDashBlock(out, inner, depth, ctx);
 }
 
 /**
- * Take a multi-line block indented as if under a key at `depth`,
- * and re-prefix so the first line is `depth + "- "` and continuations align.
+ * Re-prefix a block indented as if under a key at `depth` so the first line
+ * is `depth + "- "` and continuations align (ticket 3.9 nested items).
+ *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSegments.js').DocumentSegment[]} inner
+ * @param {number} depth
+ * @param {{ unit: string }} ctx
  */
-function prefixDashBlock(blockText, depth, ctx) {
+function emitPrefixedDashBlock(out, inner, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
-  if (!blockText) return `${pad}-`;
+  const blockText = joinDocumentSegments(inner);
+  if (!blockText) {
+    pushChrome(out, `${pad}-`);
+    return;
+  }
   const lines = blockText.split('\n');
   const strip = ctx.unit.repeat(depth + 1);
   const stripped = lines.map(line =>
     line.startsWith(strip) ? line.slice(strip.length) : line
   );
-  const out = [`${pad}- ${stripped[0]}`];
+  pushChrome(out, `${pad}- `);
+  pushChrome(out, stripped[0] || '');
   const cont = pad + '  ';
   for (let i = 1; i < stripped.length; i++) {
     const line = stripped[i];
-    out.push(line.length > 0 ? cont + line : line);
+    pushChrome(out, '\n');
+    if (line.length > 0) pushChrome(out, cont + line);
   }
-  return out.join('\n');
+  // Nested writable slots are flattened into chrome for this rare nested
+  // mapping/sequence-as-item path so join stays identical to the old emit.
 }
 
-function indentBlock(text, depth, ctx) {
+function emitIndentedBlock(out, node, text, depth, ctx) {
   const pad = ctx.unit.repeat(depth);
-  return String(text)
-    .split('\n')
-    .map(line => (line.length > 0 ? pad + line : line))
-    .join('\n');
+  const lines = String(text).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const isLast = i === lines.length - 1;
+    if (line.length > 0) {
+      pushChrome(out, pad);
+      pushBody(out, node, { text: line });
+    }
+    if (!isLast) pushChrome(out, '\n');
+  }
 }
 
 /** YAML plain key — quote when special characters present */

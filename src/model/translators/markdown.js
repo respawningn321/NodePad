@@ -29,6 +29,12 @@ import {
   isListContainer,
   splitNonEmptyLines
 } from '../documentStructure.js';
+import {
+  joinDocumentSegments,
+  pushChrome,
+  pushTitle,
+  pushBody
+} from '../documentSegments.js';
 
 // Re-export structure constants/normalizers for existing markdown.js importers
 export {
@@ -65,29 +71,9 @@ export const LIST_INDENT = '  ';
  * @returns {string}
  */
 export function emitTitleMarkdown(node) {
-  const titleType = normalizeTitleType(node?.titleType);
-  const trimmed = String(node?.title ?? '').trim();
-
-  if (titleType === 'hr') {
-    return '---';
-  }
-
-  if (!trimmed) return '';
-
-  if (titleType === 'blockquote') {
-    return `> ${trimmed}`;
-  }
-
-  if (titleType === 'plain') {
-    return trimmed;
-  }
-
-  const level = Number(titleType.slice(1));
-  if (level >= 1 && level <= 6) {
-    return `${'#'.repeat(level)} ${trimmed}`;
-  }
-
-  return trimmed;
+  const out = [];
+  emitTitleSeg(out, node);
+  return joinDocumentSegments(out);
 }
 
 /**
@@ -96,29 +82,9 @@ export function emitTitleMarkdown(node) {
  * @returns {string}
  */
 export function emitContentMarkdown(node) {
-  const contentType = normalizeContentType(node?.contentType);
-  const raw = String(node?.content ?? '');
-  if (!raw.trim()) return '';
-
-  if (contentType === 'paragraph' || contentType === 'plain') {
-    return raw.replace(/\s+$/u, '');
-  }
-
-  if (contentType === 'ul') {
-    return leafListFromLines(raw, 'ul');
-  }
-
-  if (contentType === 'ol') {
-    return leafListFromLines(raw, 'ol');
-  }
-
-  if (contentType === 'code') {
-    const body = raw.replace(/^\n+|\n+$/g, '');
-    if (!body) return '';
-    return '```\n' + body + '\n```';
-  }
-
-  return raw.replace(/\s+$/u, '');
+  const out = [];
+  emitContentSeg(out, node);
+  return joinDocumentSegments(out);
 }
 
 /**
@@ -132,15 +98,9 @@ export function emitContentMarkdown(node) {
  * @returns {string}
  */
 export function leafListFromLines(raw, listType, depth = 0) {
-  const pad = LIST_INDENT.repeat(depth);
-  const lines = [];
-  let n = 0;
-  for (const t of splitNonEmptyLines(raw)) {
-    n += 1;
-    const marker = listType === 'ol' ? `${n}. ` : '- ';
-    lines.push(`${pad}${marker}${t}`);
-  }
-  return lines.join('\n');
+  const out = [];
+  emitLeafListSeg(out, { id: 'leaf', content: raw }, listType, depth);
+  return joinDocumentSegments(out);
 }
 
 /**
@@ -150,14 +110,9 @@ export function leafListFromLines(raw, listType, depth = 0) {
  * @returns {string}
  */
 export function nodeToMarkdown(node) {
-  if (!node) return '';
-  if (isListContainer(node)) {
-    return emitListContainerBlock(node, 0);
-  }
-  const titlePart = emitTitleMarkdown(node);
-  const contentPart = emitContentMarkdown(node);
-  if (titlePart && contentPart) return `${titlePart}\n${contentPart}`;
-  return titlePart || contentPart || '';
+  const out = [];
+  emitNodeMarkdownSeg(out, node);
+  return joinDocumentSegments(out);
 }
 
 /**
@@ -167,10 +122,9 @@ export function nodeToMarkdown(node) {
  * @returns {string}
  */
 export function emitListContainerBlock(node, depth) {
-  const titlePart = depth === 0 ? emitTitleMarkdown(node) : '';
-  const listPart = emitListFromChildren(node, depth);
-  if (titlePart && listPart) return `${titlePart}\n${listPart}`;
-  return titlePart || listPart || '';
+  const out = [];
+  emitListContainerBlockSeg(out, node, depth);
+  return joinDocumentSegments(out);
 }
 
 /**
@@ -180,67 +134,9 @@ export function emitListContainerBlock(node, depth) {
  * @returns {string}
  */
 export function emitListFromChildren(container, depth) {
-  const listType = normalizeContainerType(container?.containerType);
-  if (listType !== 'ul' && listType !== 'ol') return '';
-
-  const kids = Array.isArray(container.children) ? container.children : [];
-  const parts = [];
-  let index = 0;
-
-  for (const child of kids) {
-    if (!child) continue;
-    index += 1;
-    const item = emitListItem(child, listType, index, depth);
-    if (item) parts.push(item);
-  }
-
-  return parts.join('\n');
-}
-
-/**
- * One list item at `depth` (0 = top-level list).
- * @param {MdNode} child
- * @param {'ul'|'ol'} parentListType
- * @param {number} index 1-based among siblings
- * @param {number} depth
- * @returns {string}
- */
-function emitListItem(child, parentListType, index, depth) {
-  const pad = LIST_INDENT.repeat(depth);
-  const marker = parentListType === 'ol' ? `${index}. ` : '- ';
-
-  // Nested list container → one item whose body is the nested list
-  if (isListContainer(child)) {
-    const label = listItemLabel(child);
-    const nested = emitListFromChildren(child, depth + 1);
-    if (!label && !nested) return '';
-    if (label && nested) {
-      return `${pad}${marker}${label}\n${nested}`;
-    }
-    if (label) {
-      return `${pad}${marker}${label}`;
-    }
-    // Nested list only — empty marker line, then indented nested items
-    return `${pad}${marker.trimEnd()}\n${nested}`;
-  }
-
-  // Leaf (or generic container): one item from body text
-  const body = listItemBody(child);
-  if (!body) {
-    // Generic container with only children: emit children as nested blocks? skip empty.
-    if (
-      child.isContainer &&
-      Array.isArray(child.children) &&
-      child.children.length > 0
-    ) {
-      // Not a list container — treat child nodes as continuations isn't defined;
-      // fall through empty (no junk).
-      return '';
-    }
-    return '';
-  }
-
-  return formatListItemLines(body, pad, marker);
+  const out = [];
+  emitListFromChildrenSeg(out, container, depth);
+  return joinDocumentSegments(out);
 }
 
 /**
@@ -272,32 +168,207 @@ function listItemBody(node) {
 }
 
 /**
- * `- first` + indented continuations for multi-line item bodies.
- * @param {string} body
- * @param {string} pad
- * @param {string} marker
+ * Title chrome + writable title for one node.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {MdNode} node
  */
-function formatListItemLines(body, pad, marker) {
+function emitTitleSeg(out, node) {
+  const titleType = normalizeTitleType(node?.titleType);
+  const raw = String(node?.title ?? '');
+  const trimmed = raw.trim();
+
+  if (titleType === 'hr') {
+    pushChrome(out, '---');
+    return;
+  }
+  if (!trimmed) {
+    pushTitle(out, node, { text: '' });
+    return;
+  }
+  if (titleType === 'blockquote') {
+    pushChrome(out, '> ');
+    pushTitle(out, node, { text: trimmed });
+    return;
+  }
+  if (titleType === 'plain') {
+    pushTitle(out, node, { text: trimmed });
+    return;
+  }
+  const level = Number(titleType.slice(1));
+  if (level >= 1 && level <= 6) {
+    pushChrome(out, `${'#'.repeat(level)} `);
+    pushTitle(out, node, { text: trimmed });
+    return;
+  }
+  pushTitle(out, node, { text: trimmed });
+}
+
+/**
+ * Body chrome + writable body for a non-list-container node.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {MdNode} node
+ */
+function emitContentSeg(out, node) {
+  const contentType = normalizeContentType(node?.contentType);
+  const raw = String(node?.content ?? '');
+  if (!raw.trim()) {
+    pushBody(out, node, { text: '' });
+    return;
+  }
+
+  if (contentType === 'paragraph' || contentType === 'plain') {
+    pushBody(out, node, { text: raw.replace(/\s+$/u, '') });
+    return;
+  }
+
+  if (contentType === 'ul' || contentType === 'ol') {
+    emitLeafListSeg(out, node, raw, contentType, 0);
+    return;
+  }
+
+  if (contentType === 'code') {
+    const body = raw.replace(/^\n+|\n+$/g, '');
+    if (!body) {
+      pushBody(out, node, { text: '' });
+      return;
+    }
+    pushChrome(out, '```\n');
+    pushBody(out, node, { text: body });
+    pushChrome(out, '\n```');
+    return;
+  }
+
+  pushBody(out, node, { text: raw.replace(/\s+$/u, '') });
+}
+
+function emitLeafListSeg(out, node, raw, listType, depth) {
+  const pad = LIST_INDENT.repeat(depth);
+  let n = 0;
+  let first = true;
+  for (const t of splitNonEmptyLines(raw)) {
+    n += 1;
+    if (!first) pushChrome(out, '\n');
+    first = false;
+    const marker = listType === 'ol' ? `${n}. ` : '- ';
+    pushChrome(out, `${pad}${marker}`);
+    pushBody(out, node, { text: t });
+  }
+}
+
+function emitNodeMarkdownSeg(out, node) {
+  if (!node) return;
+  if (isListContainer(node)) {
+    emitListContainerBlockSeg(out, node, 0);
+    return;
+  }
+  const before = out.length;
+  emitTitleSeg(out, node);
+  const hadTitle = joinDocumentSegments(out.slice(before)) !== '';
+  const contentOut = [];
+  emitContentSeg(contentOut, node);
+  const contentText = joinDocumentSegments(contentOut);
+  if (hadTitle && contentText) {
+    pushChrome(out, '\n');
+    out.push(...contentOut);
+    return;
+  }
+  if (hadTitle) {
+    // Empty body still a writable slot; do not add a newline that assemble omits.
+    if (contentOut.some(s => s.kind === 'body')) out.push(...contentOut);
+    return;
+  }
+  out.push(...contentOut);
+}
+
+function emitListContainerBlockSeg(out, node, depth) {
+  const titleOut = [];
+  if (depth === 0) emitTitleSeg(titleOut, node);
+  const titleText = joinDocumentSegments(titleOut);
+  const listOut = [];
+  emitListFromChildrenSeg(listOut, node, depth);
+  const listText = joinDocumentSegments(listOut);
+  if (titleText && listText) {
+    out.push(...titleOut);
+    pushChrome(out, '\n');
+    out.push(...listOut);
+    return;
+  }
+  if (titleText) {
+    out.push(...titleOut);
+    return;
+  }
+  out.push(...listOut);
+}
+
+function emitListFromChildrenSeg(out, container, depth) {
+  const listType = normalizeContainerType(container?.containerType);
+  if (listType !== 'ul' && listType !== 'ol') return;
+  const kids = Array.isArray(container.children) ? container.children : [];
+  let index = 0;
+  let first = true;
+  for (const child of kids) {
+    if (!child) continue;
+    index += 1;
+    const itemOut = [];
+    emitListItemSeg(itemOut, child, listType, index, depth);
+    if (!itemOut.length) continue;
+    if (!first) pushChrome(out, '\n');
+    first = false;
+    out.push(...itemOut);
+  }
+}
+
+function emitListItemSeg(out, child, parentListType, index, depth) {
+  const pad = LIST_INDENT.repeat(depth);
+  const marker = parentListType === 'ol' ? `${index}. ` : '- ';
+
+  if (isListContainer(child)) {
+    const label = listItemLabel(child);
+    const nested = [];
+    emitListFromChildrenSeg(nested, child, depth + 1);
+    const nestedText = joinDocumentSegments(nested);
+    if (!label && !nestedText) return;
+    if (label && nestedText) {
+      pushChrome(out, `${pad}${marker}`);
+      if (String(child.title ?? '').trim()) pushTitle(out, child, { text: label });
+      else pushBody(out, child, { text: label });
+      pushChrome(out, '\n');
+      out.push(...nested);
+      return;
+    }
+    if (label) {
+      pushChrome(out, `${pad}${marker}`);
+      if (String(child.title ?? '').trim()) pushTitle(out, child, { text: label });
+      else pushBody(out, child, { text: label });
+      return;
+    }
+    pushChrome(out, `${pad}${marker.trimEnd()}\n`);
+    out.push(...nested);
+    return;
+  }
+
+  const body = listItemBody(child);
+  if (!body) return;
+  emitFormatListItemLines(out, child, body, pad, marker);
+}
+
+function emitFormatListItemLines(out, node, body, pad, marker) {
   const lines = String(body).split('\n');
-  // Drop leading/trailing empty lines only; keep internal blanks as empty continuations
   while (lines.length && !lines[0].trim()) lines.shift();
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  if (lines.length === 0) return '';
+  if (lines.length === 0) return;
 
-  // First line: trim start so marker aligns; keep interior of later lines
   const firstLine = lines[0].trimStart().replace(/\s+$/u, '');
-  const out = [`${pad}${marker}${firstLine}`];
+  pushChrome(out, `${pad}${marker}`);
+  pushBody(out, node, { text: firstLine });
   const contPad = pad + LIST_INDENT;
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
-    if (!line.trim()) {
-      out.push('');
-      continue;
-    }
-    // Preserve interior text; only strip one trailing CR-style junk
-    out.push(contPad + line.replace(/\s+$/u, ''));
+    pushChrome(out, '\n');
+    if (!line.trim()) continue;
+    pushChrome(out, contPad);
+    pushBody(out, node, { text: line.replace(/\s+$/u, '') });
   }
-  return out.join('\n');
 }
 
 /**
@@ -308,36 +379,58 @@ function formatListItemLines(body, pad, marker) {
  * @returns {string}
  */
 export function assembleMarkdown(roots) {
-  if (!roots || roots.length === 0) return '';
-  const blocks = collectBlocks(roots);
-  if (blocks.length === 0) return '';
-  let out = blocks.join('\n\n');
-  out = out.replace(/\n{3,}/g, '\n\n');
-  out = out.replace(/^\n+|\n+$/g, '');
+  return joinDocumentSegments(emitMarkdown(roots));
+}
+
+/**
+ * Annotated emit for a Markdown forest.
+ * @param {MdNode[]} roots
+ * @returns {import('../documentSegments.js').DocumentSegment[]}
+ */
+export function emitMarkdown(roots) {
+  if (!roots || roots.length === 0) return [];
+  const out = [];
+  emitMarkdownBlocks(out, roots);
   return out;
 }
 
 /**
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
  * @param {MdNode[]} nodes
- * @returns {string[]}
  */
-function collectBlocks(nodes) {
-  const blocks = [];
+function emitMarkdownBlocks(out, nodes) {
+  if (!nodes || nodes.length === 0) return;
+  let first = true;
+  const flushGap = () => {
+    if (!first) pushChrome(out, '\n\n');
+    first = false;
+  };
   for (const node of nodes) {
     if (!node) continue;
     if (isListContainer(node)) {
-      const block = emitListContainerBlock(node, 0);
-      if (block) blocks.push(block);
-      // Children fully consumed by the list
+      const inner = [];
+      emitListContainerBlockSeg(inner, node, 0);
+      if (joinDocumentSegments(inner)) {
+        flushGap();
+        out.push(...inner);
+      }
       continue;
     }
-    const block = nodeToMarkdown(node);
-    if (block) blocks.push(block);
+    const inner = [];
+    emitNodeMarkdownSeg(inner, node);
+    if (joinDocumentSegments(inner)) {
+      flushGap();
+      out.push(...inner);
+    }
     if (Array.isArray(node.children) && node.children.length > 0) {
-      blocks.push(...collectBlocks(node.children));
+      const childOut = [];
+      emitMarkdownBlocks(childOut, node.children);
+      if (childOut.length) {
+        flushGap();
+        out.push(...childOut);
+      }
     }
   }
-  return blocks;
 }
 
 /**

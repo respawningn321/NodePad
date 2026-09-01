@@ -29,6 +29,12 @@
  */
 
 import { splitNonEmptyLines as splitNonEmptyLinesShared } from '../documentStructure.js';
+import {
+  joinDocumentSegments,
+  pushChrome,
+  pushTitle,
+  pushBody
+} from '../documentSegments.js';
 
 /**
  * Escape a string for use as a JSON object key (always double-quoted).
@@ -164,15 +170,15 @@ export function applySmartCommasToLines(content) {
  */
 
 /**
- * Translate a forest of assembly tree roots to JSON-like text.
+ * Annotated emit for a forest of JSON assembly roots.
  * Roots are wrapped in a top-level object — always multi-line, one entry per node.
  *
  * @param {JsonAssemblyNode[]} roots
  * @param {JsonTranslateOptions} [options]
- * @returns {string}
+ * @returns {import('../documentSegments.js').DocumentSegment[]}
  */
-export function translateJson(roots, options = {}) {
-  if (!roots || roots.length === 0) return '';
+export function emitJson(roots, options = {}) {
+  if (!roots || roots.length === 0) return [];
 
   const indentSize =
     Number.isFinite(options.indentSize) && options.indentSize >= 0
@@ -181,36 +187,69 @@ export function translateJson(roots, options = {}) {
   const unit = ' '.repeat(indentSize);
   const compact = normalizeJsonLayout(options.layout) === 'compact';
   const ctx = { unit, compact };
+  const out = [];
 
-  // Root document: always one node per line (never collapse whole doc to one line)
-  const body = emitObjectEntries(roots, 1, ctx, /* inline */ false);
-  if (!body) return '{\n}';
-  return `{\n${body}\n}`;
+  pushChrome(out, '{\n');
+  const start = out.length;
+  emitObjectEntries(out, roots, 1, ctx, /* inline */ false);
+  if (out.length === start) {
+    pushChrome(out, '}');
+  } else {
+    pushChrome(out, '\n}');
+  }
+  return out;
+}
+
+/**
+ * Translate a forest of assembly tree roots to JSON-like text.
+ * Roots are wrapped in a top-level object — always multi-line, one entry per node.
+ *
+ * @param {JsonAssemblyNode[]} roots
+ * @param {JsonTranslateOptions} [options]
+ * @returns {string}
+ */
+export function translateJson(roots, options = {}) {
+  return joinDocumentSegments(emitJson(roots, options));
 }
 
 /**
  * Emit object entries (key: value).
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode[]} nodes
  * @param {number} depth indent depth when multi-line
  * @param {{ unit: string, compact: boolean }} ctx
  * @param {boolean} inline true → single-line join (inside compact {} / [])
  */
-function emitObjectEntries(nodes, depth, ctx, inline) {
-  if (!nodes || nodes.length === 0) return '';
-  const parts = [];
+function emitObjectEntries(out, nodes, depth, ctx, inline) {
+  if (!nodes || nodes.length === 0) return;
+  let first = true;
   for (const node of nodes) {
     if (!node) continue;
     if (isJunkObjectEntry(node)) continue;
-    const key = jsonKey(node.title);
-    const value = emitValue(node, depth, ctx);
-    if (inline) {
-      parts.push(`${key}: ${value}`);
-    } else {
-      const pad = ctx.unit.repeat(depth);
-      parts.push(`${pad}${key}: ${value}`);
-    }
+    if (!first) pushChrome(out, inline ? ', ' : ',\n');
+    first = false;
+    if (!inline) pushChrome(out, ctx.unit.repeat(depth));
+    emitJsonKey(out, node);
+    pushChrome(out, ': ');
+    emitValue(out, node, depth, ctx);
   }
-  return parts.join(inline ? ', ' : ',\n');
+}
+
+/**
+ * `"key"` with quotes as chrome and the JSON-string interior as the title slot.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
+ */
+function emitJsonKey(out, node) {
+  const raw = String(node.title ?? '');
+  const key = jsonKey(raw);
+  if (key.length >= 2 && key.startsWith('"') && key.endsWith('"')) {
+    pushChrome(out, '"');
+    pushTitle(out, node);
+    pushChrome(out, '"');
+    return;
+  }
+  pushTitle(out, node);
 }
 
 /**
@@ -249,54 +288,29 @@ function isEmptyArrayElement(node) {
  * so container children ≡ leaf lines for the same element texts.
  * Nested arrays/containers still go through full emitValue.
  *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
- * @returns {string|null} null → skip
+ * @returns {boolean} false → skip
  */
-function emitArrayElementFromNode(node, depth, ctx) {
-  if (!node || isEmptyArrayElement(node)) return null;
+function emitArrayElementFromNode(out, node, depth, ctx) {
+  if (!node || isEmptyArrayElement(node)) return false;
 
   // Plain scalar: match leaf splitNonEmptyLines text (dual-path isomorphism)
   if (!node.isContainer && !node.jsonIsArray) {
     const lines = splitNonEmptyLines(node.content ?? '');
-    if (lines.length === 0) return null;
-    if (lines.length === 1) return lines[0];
-    // Multi-line body on one child → one free-form element with smart commas
-    return emitScalarValue(node.content ?? '', depth, ctx);
-  }
-
-  return emitValue(node, depth, ctx);
-}
-
-/**
- * Format already-emitted element strings as a comma-separated list
- * (with pretty pad or compact inline spacing).
- * @param {string[]} pieces
- * @param {number} depth
- * @param {{ unit: string, compact: boolean }} ctx
- * @param {boolean} inline
- */
-function formatElementList(pieces, depth, ctx, inline) {
-  if (!pieces || pieces.length === 0) return '';
-  if (inline || ctx.compact) {
-    return joinSmartCommaParts(pieces, ', ');
-  }
-  const pad = ctx.unit.repeat(depth);
-  const lines = [];
-  for (let i = 0; i < pieces.length; i++) {
-    const piece = pieces[i];
-    const isLast = i === pieces.length - 1;
-    if (isLast) {
-      lines.push(`${pad}${piece}`);
-    } else if (endsWithComma(piece)) {
-      // Keep user comma; normalize trailing space before pad join
-      lines.push(`${pad}${String(piece).replace(/\s*$/, '')}`);
-    } else {
-      lines.push(`${pad}${piece},`);
+    if (lines.length === 0) return false;
+    if (lines.length === 1) {
+      pushBody(out, node, { text: lines[0] });
+      return true;
     }
+    emitScalarValue(out, node, node.content ?? '', depth, ctx);
+    return true;
   }
-  return lines.join('\n');
+
+  emitValue(out, node, depth, ctx);
+  return true;
 }
 
 /**
@@ -304,28 +318,27 @@ function formatElementList(pieces, depth, ctx, inline) {
  * Free-form content is left alone for typing; only structural wrappers / smart
  * commas between pieces are added.
  *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {number} depth depth of the key line / element line
  * @param {{ unit: string, compact: boolean }} ctx
  */
-function emitValue(node, depth, ctx) {
+function emitValue(out, node, depth, ctx) {
   const isArray = !!node.jsonIsArray;
   const kids = Array.isArray(node.children) ? node.children : [];
   const content = node.content ?? '';
   const isContainer = !!node.isContainer;
 
-  // Regular (non-container) node
   if (!isContainer) {
     if (isArray) {
-      return emitLeafArray(content, depth, ctx);
+      emitLeafArray(out, node, content, depth, ctx);
+      return;
     }
-    // Object leaf dual-path (3.8): title=key already applied; content = value
-    // with smart commas between multi-line pieces + pretty continuation indent.
-    return emitScalarValue(content, depth, ctx);
+    emitScalarValue(out, node, content, depth, ctx);
+    return;
   }
 
-  // Container: object or array wrap around content + children
-  return emitBracketBlock(content, kids, depth, ctx, isArray);
+  emitBracketBlock(out, node, content, kids, depth, ctx, isArray);
 }
 
 /**
@@ -337,59 +350,88 @@ function emitValue(node, depth, ctx) {
  *   blanks kept; continuation lines indented to the key’s depth.
  * - Multi-line compact (dual-path pieces): non-empty lines joined with smart commas.
  *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {number} depth indent depth of the key line / element line
  * @param {{ unit: string, compact: boolean }} ctx
  */
-function emitScalarValue(content, depth, ctx) {
+function emitScalarValue(out, node, content, depth, ctx) {
   const raw = content ?? '';
-  if (!raw.includes('\n')) return raw;
+  if (!raw.includes('\n')) {
+    pushBody(out, node, { text: raw });
+    return;
+  }
 
-  // Pre-structured: graph only wraps with key; body text stays as typed.
-  // Structural pad is applied to continuation lines without stripping interior.
   if (isPrestructuredJson(raw)) {
-    return indentPrettyValueLines(raw, depth, ctx, /* preserveInterior */ true);
+    emitPrettyValueLines(out, node, raw, depth, ctx, /* preserveInterior */ true);
+    return;
   }
 
   if (ctx.compact) {
     const parts = splitNonEmptyLines(raw);
-    if (parts.length === 0) return '';
-    return joinSmartCommaParts(parts, ', ');
+    if (parts.length === 0) {
+      pushBody(out, node, { text: '' });
+      return;
+    }
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        pushChrome(out, endsWithComma(parts[i - 1]) ? ' ' : ', ');
+      }
+      pushBody(out, node, { text: parts[i] });
+    }
+    return;
   }
 
-  return indentPrettyValueLines(applySmartCommasToLines(raw), depth, ctx, false);
+  emitPrettyValueLines(out, node, raw, depth, ctx, false);
 }
 
 /**
  * Pretty multi-line free-form value: first line stays on the key line;
  * later non-empty lines get the same depth pad as array elements at `depth`.
- * Blank lines preserved without pad.
  *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string} text already smart-comma’d (or raw multi-line)
  * @param {number} depth
  * @param {{ unit: string }} ctx
- * @param {boolean} [preserveInterior=false] when true (pre-structured), do not
- *   strip leading whitespace on continuation lines — only add structural pad.
+ * @param {boolean} [preserveInterior=false]
  */
-function indentPrettyValueLines(text, depth, ctx, preserveInterior = false) {
+function emitPrettyValueLines(out, node, text, depth, ctx, preserveInterior = false) {
   const lines = String(text ?? '').split('\n');
-  if (lines.length <= 1) return text;
+  if (lines.length <= 1) {
+    pushBody(out, node, { text });
+    return;
+  }
 
   const pad = ctx.unit.repeat(Math.max(0, depth));
-  const out = [lines[0]];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim()) {
-      out.push('');
-    } else if (preserveInterior) {
-      // Pre-structured: keep user's relative indent; only add graph pad
-      out.push(pad + line);
-    } else {
-      // Dual-path pieces: structural pad owns leading whitespace
-      out.push(pad + line.replace(/^\s*/, ''));
-    }
+  const nonEmptyIdx = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim()) nonEmptyIdx.push(i);
   }
-  return out.join('\n');
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const isLast = i === lines.length - 1;
+    if (!line.trim()) {
+      if (!isLast) pushChrome(out, '\n');
+      continue;
+    }
+    if (i > 0) pushChrome(out, pad);
+    if (preserveInterior) {
+      pushBody(out, node, { text: line });
+    } else {
+      const piece = i === 0 ? line : line.replace(/^\s*/, '');
+      const isLastNonEmpty = nonEmptyIdx[nonEmptyIdx.length - 1] === i;
+      if (!isLastNonEmpty && !endsWithComma(piece)) {
+        pushBody(out, node, { text: piece.replace(/\s*$/, '') });
+        pushChrome(out, ',');
+      } else {
+        pushBody(out, node, { text: piece });
+      }
+    }
+    if (!isLast) pushChrome(out, '\n');
+  }
 }
 
 /**
@@ -399,37 +441,70 @@ function indentPrettyValueLines(text, depth, ctx, preserveInterior = false) {
  * pretty  → multi-line [ … ]
  * compact → single line [ … ]
  *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
  */
-function emitLeafArray(content, depth, ctx) {
-  // Pre-structured full array/object as free-form value (4.1): emit the body
-  // as the complete value — no line-split, no extra [] wrap. Dual-path easy
-  // mode (lines without outer brackets) stays line-based below.
+function emitLeafArray(out, node, content, depth, ctx) {
   if (isPrestructuredJson(content)) {
-    return emitScalarValue(content, depth, ctx);
+    emitScalarValue(out, node, content, depth, ctx);
+    return;
   }
 
   const elements = splitNonEmptyLines(content);
-  if (elements.length === 0) return '[]';
-  return formatArrayFromPieces(elements, depth, ctx);
+  if (elements.length === 0) {
+    pushChrome(out, '[');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, ']');
+    return;
+  }
+  emitArrayFromLinePieces(out, node, elements, depth, ctx);
 }
 
 /**
- * Format element strings as [ … ] pretty or compact.
+ * Format this node's Dual-path content lines as [ … ] pretty or compact.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string[]} pieces
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
  */
-function formatArrayFromPieces(pieces, depth, ctx) {
-  if (!pieces || pieces.length === 0) return '[]';
-  if (ctx.compact) {
-    return `[ ${joinSmartCommaParts(pieces, ', ')} ]`;
+function emitArrayFromLinePieces(out, node, pieces, depth, ctx) {
+  if (!pieces || pieces.length === 0) {
+    pushChrome(out, '[');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, ']');
+    return;
   }
+  if (ctx.compact) {
+    pushChrome(out, '[ ');
+    for (let i = 0; i < pieces.length; i++) {
+      if (i > 0) pushChrome(out, endsWithComma(pieces[i - 1]) ? ' ' : ', ');
+      pushBody(out, node, { text: pieces[i] });
+    }
+    pushChrome(out, ' ]');
+    return;
+  }
+  const pad = ctx.unit.repeat(depth + 1);
   const padClose = ctx.unit.repeat(depth);
-  const body = formatElementList(pieces, depth + 1, ctx, /* inline */ false);
-  return `[\n${body}\n${padClose}]`;
+  pushChrome(out, '[\n');
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
+    const isLast = i === pieces.length - 1;
+    pushChrome(out, pad);
+    if (isLast) {
+      pushBody(out, node, { text: piece });
+    } else if (endsWithComma(piece)) {
+      pushBody(out, node, { text: String(piece).replace(/\s*$/, '') });
+    } else {
+      pushBody(out, node, { text: piece });
+      pushChrome(out, ',');
+    }
+    if (!isLast) pushChrome(out, '\n');
+  }
+  pushChrome(out, `\n${padClose}]`);
 }
 
 /**
@@ -438,139 +513,241 @@ function formatArrayFromPieces(pieces, depth, ctx) {
  * compact → entire node on one line (children folded inline)
  * pretty  → multi-line with indented children (one child node per line)
  *
- * Free-form content is left as-is (not re-parsed).
- *
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
  * @param {boolean} asArray
  */
-function emitBracketBlock(content, kids, depth, ctx, asArray) {
+function emitBracketBlock(out, node, content, kids, depth, ctx, asArray) {
   const open = asArray ? '[' : '{';
   const close = asArray ? ']' : '}';
   const hasContent = content.length > 0;
   const hasKids = kids && kids.length > 0;
 
   if (!hasContent && !hasKids) {
-    return `${open}${close}`;
+    pushChrome(out, open);
+    pushBody(out, node, { text: '' });
+    pushChrome(out, close);
+    return;
   }
 
-  // Pre-structured body alone (no children): content is the complete value (4.1).
-  // Graph only adds the key around it — no extra {} / [] wrap that would
-  // double-nest a hand-typed object/array.
   if (hasContent && isPrestructuredJson(content) && !hasKids) {
-    return emitScalarValue(content, depth, ctx);
+    emitScalarValue(out, node, content, depth, ctx);
+    return;
   }
 
-  // Array container dual-path: children are elements; free-form content lines
-  // (if any) also contribute elements so mixed pre-structured + kids works.
   if (asArray) {
-    return emitArrayContainer(content, kids, depth, ctx);
+    emitArrayContainer(out, node, content, kids, depth, ctx);
+    return;
   }
 
-  // Object container — free-form content: smart commas for dual-path pieces;
-  // pre-structured mixed with children stays opaque inside braces (4.1).
   if (ctx.compact) {
-    const parts = [];
-    if (hasContent) {
-      if (isPrestructuredJson(content)) {
-        // Compact must not fold/rewrite pre-structured multi-line bodies.
-        return emitObjectContainerPretty(content, kids, depth, ctx, true);
-      }
-      const folded = emitScalarValue(content, depth, ctx);
-      if (folded) parts.push(folded);
+    if (hasContent && isPrestructuredJson(content)) {
+      emitObjectContainerPretty(out, node, content, kids, depth, ctx, true);
+      return;
     }
-    if (hasKids) {
-      const childBlock = emitObjectEntries(
-        kids,
-        depth + 1,
-        ctx,
-        /* inline */ true
-      );
-      if (childBlock) parts.push(childBlock);
-    }
-    if (parts.length === 0) return `${open}${close}`;
-    return `${open} ${parts.join(', ')} ${close}`;
+    emitCompactObjectContainer(out, node, content, kids, depth, ctx);
+    return;
   }
 
-  return emitObjectContainerPretty(content, kids, depth, ctx, false);
+  emitObjectContainerPretty(out, node, content, kids, depth, ctx, false);
+}
+
+/**
+ * Compact object container: `{ k: v, k: v }` on one line.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
+ * @param {string} content
+ * @param {JsonAssemblyNode[]} kids
+ * @param {number} depth
+ * @param {{ unit: string, compact: boolean }} ctx
+ */
+function emitCompactObjectContainer(out, node, content, kids, depth, ctx) {
+  const hasContent = content.length > 0;
+  const hasKids = kids && kids.length > 0;
+  const inner = [];
+  if (hasContent) emitScalarValue(inner, node, content, depth, ctx);
+  const contentLen = inner.length;
+  if (hasKids) emitObjectEntries(inner, kids, depth + 1, ctx, /* inline */ true);
+  if (inner.length === 0) {
+    pushChrome(out, '{');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, '}');
+    return;
+  }
+  if (contentLen > 0 && inner.length > contentLen) {
+    inner.splice(contentLen, 0, { kind: 'chrome', text: ', ' });
+  }
+  pushChrome(out, '{ ');
+  out.push(...inner);
+  pushChrome(out, ' }');
 }
 
 /**
  * Pretty (multi-line) object container body.
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
  * @param {boolean} forcePreserve when true, treat content as pre-structured
  */
-function emitObjectContainerPretty(content, kids, depth, ctx, forcePreserve) {
-  const open = '{';
-  const close = '}';
+function emitObjectContainerPretty(out, node, content, kids, depth, ctx, forcePreserve) {
   const hasContent = content.length > 0;
   const hasKids = kids && kids.length > 0;
   const innerDepth = depth + 1;
   const padClose = ctx.unit.repeat(depth);
-  const lines = [open];
   const preserve =
     forcePreserve || (hasContent && isPrestructuredJson(content));
 
+  pushChrome(out, '{');
   if (hasContent) {
-    // Free-form body lines sit inside braces — pad every non-empty line
-    // (unlike leaf values where line 0 rides on the key line).
-    const bodyText = preserve ? content : applySmartCommasToLines(content);
     const pad = ctx.unit.repeat(innerDepth);
-    for (const line of bodyText.split('\n')) {
-      if (!line.trim()) lines.push('');
-      else if (preserve) lines.push(pad + line);
-      else lines.push(pad + line.replace(/^\s*/, ''));
+    const lines = String(content).split('\n');
+    const nonEmptyIdx = [];
+    if (!preserve) {
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].trim()) nonEmptyIdx.push(i);
+      }
+    }
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      pushChrome(out, '\n');
+      if (!line.trim()) continue;
+      pushChrome(out, pad);
+      if (preserve) {
+        pushBody(out, node, { text: line });
+        continue;
+      }
+      const piece = line.replace(/^\s*/, '');
+      const isLastNonEmpty = nonEmptyIdx[nonEmptyIdx.length - 1] === i;
+      if (!isLastNonEmpty && !endsWithComma(piece)) {
+        pushBody(out, node, { text: piece.replace(/\s*$/, '') });
+        pushChrome(out, ',');
+      } else {
+        pushBody(out, node, { text: piece });
+      }
     }
   }
 
   if (hasKids) {
-    const childBlock = emitObjectEntries(
-      kids,
-      innerDepth,
-      ctx,
-      /* inline */ false
-    );
-    if (childBlock) lines.push(childBlock);
+    const before = out.length;
+    // Children are one block after a newline
+    const childOut = [];
+    emitObjectEntries(childOut, kids, innerDepth, ctx, /* inline */ false);
+    if (childOut.length) {
+      pushChrome(out, '\n');
+      out.push(...childOut);
+    } else if (before) {
+      /* no children emitted */
+    }
   }
 
-  lines.push(padClose + close);
-  return lines.join('\n');
+  pushChrome(out, `\n${padClose}}`);
 }
 
 /**
  * Array container: content lines + child nodes → element list (≡ leaf path).
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
  */
-function emitArrayContainer(content, kids, depth, ctx) {
-  const pieces = [];
-
-  // Free-form content: pre-structured → one opaque element (4.1); else dual-path lines.
-  // (Prestruct alone with no kids is handled in emitBracketBlock before this runs.)
+function emitArrayContainer(out, node, content, kids, depth, ctx) {
+  const linePieces = [];
+  let prestruct = false;
   if (content && content.length > 0) {
     if (isPrestructuredJson(content)) {
-      pieces.push(emitScalarValue(content, depth + 1, ctx));
+      prestruct = true;
     } else {
-      for (const line of splitNonEmptyLines(content)) {
-        pieces.push(line);
-      }
+      for (const line of splitNonEmptyLines(content)) linePieces.push(line);
     }
   }
 
-  // Structured children (same element text rules as leaf lines)
+  const childNodes = [];
   if (kids && kids.length > 0) {
-    for (const node of kids) {
-      const el = emitArrayElementFromNode(node, depth + 1, ctx);
-      if (el !== null) pieces.push(el);
+    for (const child of kids) {
+      if (!child || isEmptyArrayElement(child)) continue;
+      childNodes.push(child);
     }
   }
 
-  return formatArrayFromPieces(pieces, depth, ctx);
+  const total =
+    (prestruct ? 1 : 0) + linePieces.length + childNodes.length;
+  if (total === 0) {
+    pushChrome(out, '[');
+    pushBody(out, node, { text: '' });
+    pushChrome(out, ']');
+    return;
+  }
+
+  if (ctx.compact) {
+    pushChrome(out, '[ ');
+    let n = 0;
+    const comma = () => {
+      if (n > 0) pushChrome(out, ', ');
+      n += 1;
+    };
+    if (prestruct) {
+      comma();
+      emitScalarValue(out, node, content, depth + 1, ctx);
+    }
+    for (const line of linePieces) {
+      comma();
+      pushBody(out, node, { text: line });
+    }
+    for (const child of childNodes) {
+      comma();
+      emitArrayElementFromNode(out, child, depth + 1, ctx);
+    }
+    pushChrome(out, ' ]');
+    return;
+  }
+
+  const pad = ctx.unit.repeat(depth + 1);
+  const padClose = ctx.unit.repeat(depth);
+  pushChrome(out, '[\n');
+  let index = 0;
+  const emitCommaNl = (lastText) => {
+    if (index === total - 1) return;
+    if (!endsWithComma(lastText)) pushChrome(out, ',');
+    pushChrome(out, '\n');
+  };
+
+  if (prestruct) {
+    pushChrome(out, pad);
+    const before = out.length;
+    emitScalarValue(out, node, content, depth + 1, ctx);
+    const last = out.length > before ? out[out.length - 1].text : '';
+    emitCommaNl(last);
+    index += 1;
+  }
+  for (const line of linePieces) {
+    pushChrome(out, pad);
+    if (index === total - 1) {
+      pushBody(out, node, { text: line });
+    } else if (endsWithComma(line)) {
+      pushBody(out, node, { text: String(line).replace(/\s*$/, '') });
+      pushChrome(out, '\n');
+    } else {
+      pushBody(out, node, { text: line });
+      pushChrome(out, ',\n');
+    }
+    index += 1;
+  }
+  for (const child of childNodes) {
+    pushChrome(out, pad);
+    const before = out.length;
+    emitArrayElementFromNode(out, child, depth + 1, ctx);
+    const last = out.length > before ? out[out.length - 1].text : '';
+    emitCommaNl(last);
+    index += 1;
+  }
+  pushChrome(out, `\n${padClose}]`);
 }

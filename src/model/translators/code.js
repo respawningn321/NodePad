@@ -7,6 +7,12 @@
  */
 
 import { normalizeCodeLanguage } from '../documentStructure.js';
+import {
+  joinDocumentSegments,
+  pushChrome,
+  pushTitle,
+  pushBody
+} from '../documentSegments.js';
 
 /**
  * Comment wrappers a Code Head injects around a title.
@@ -78,6 +84,68 @@ export function commentForTitle(title, language) {
  */
 
 /**
+ * Annotated emit for ordered Code items. Items must already exclude Heads.
+ *
+ * @param {CodeAssemblyItem[]} items
+ * @param {CodeTranslateOptions} [options]
+ * @returns {import('../documentSegments.js').DocumentSegment[]}
+ */
+export function emitCode(items, options = {}) {
+  if (!items || items.length === 0) return [];
+
+  const spacing = options.spacing === 'single' ? 'single' : 'double';
+  const language = options.language;
+  const commentLang = normalizeCodeLanguage(language);
+  const joiner = spacing === 'single' ? '\n' : '\n\n';
+  const out = [];
+  let first = true;
+
+  for (const item of items) {
+    if (!item) continue;
+    if (!first) pushChrome(out, joiner);
+    first = false;
+
+    const rawTitle = String(item.title ?? '');
+    const comment = commentForTitle(rawTitle, language);
+    const raw = item.content || '';
+
+    if (comment) {
+      emitCommentTitle(out, item, language, commentLang, rawTitle);
+      if (raw) pushChrome(out, '\n');
+      pushBody(out, item);
+    } else {
+      pushBody(out, item);
+    }
+  }
+
+  return out;
+}
+
+/**
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {CodeAssemblyItem} item
+ * @param {unknown} language
+ * @param {string} commentLang
+ * @param {string} rawTitle
+ */
+function emitCommentTitle(out, item, language, commentLang, rawTitle) {
+  const wrap = commentWrappers(language, rawTitle);
+  const text = rawTitle.includes('\n') ? rawTitle : rawTitle.trim();
+  if (wrap.linePrefix && text.includes('\n')) {
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) pushChrome(out, '\n');
+      pushChrome(out, wrap.linePrefix, { role: 'comment-prefix' });
+      pushTitle(out, item, { text: lines[i], commentLang });
+    }
+    return;
+  }
+  pushChrome(out, wrap.prefix, { role: 'comment-prefix' });
+  pushTitle(out, item, { text, commentLang });
+  pushChrome(out, wrap.suffix, { role: 'comment-suffix' });
+}
+
+/**
  * Translate ordered assembly items to source text.
  * Items must already exclude Heads.
  *
@@ -86,21 +154,5 @@ export function commentForTitle(title, language) {
  * @returns {string}
  */
 export function translateCode(items, options = {}) {
-  if (!items || items.length === 0) return '';
-
-  const spacing = options.spacing === 'single' ? 'single' : 'double';
-  const language = options.language;
-  const parts = [];
-
-  for (const item of items) {
-    if (!item) continue;
-    const comment = commentForTitle(item.title, language);
-    const raw = item.content || '';
-    if (comment && raw) parts.push(`${comment}\n${raw}`);
-    else if (comment) parts.push(comment);
-    else parts.push(raw);
-  }
-
-  const joiner = spacing === 'single' ? '\n' : '\n\n';
-  return parts.join(joiner);
+  return joinDocumentSegments(emitCode(items, options));
 }

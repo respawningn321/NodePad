@@ -8,6 +8,8 @@
  * Document structure (flags, Dual-path helpers, assembly DTO, controls) lives in
  * documentStructure.js. This module owns Active path walk and emission orchestration.
  *
+ * Translators yield annotated segments (chrome / title / body). assemble() is
+ * the join of those segments — the same emit Document View slots consume.
  * Translators never re-parse or mutate free-form node content.
  * Head content is never included in output (pure config root).
  */
@@ -15,11 +17,12 @@
 import { getChildIds, getNode } from './hierarchy.js';
 import { isDocumentLayerNode, isDocumentPathEdge } from './layers.js';
 import { isFlowPathEdge } from './edge.js';
-import { translatePlain } from './translators/plain.js';
-import { translateJson } from './translators/json.js';
-import { translateYaml } from './translators/yaml.js';
-import { translateMarkdown } from './translators/markdown.js';
-import { translateCode } from './translators/code.js';
+import { emitPlain } from './translators/plain.js';
+import { emitJson } from './translators/json.js';
+import { emitYaml } from './translators/yaml.js';
+import { emitMarkdown } from './translators/markdown.js';
+import { emitCode } from './translators/code.js';
+import { joinDocumentSegments } from './documentSegments.js';
 import {
   normalizeDocumentType,
   resolveHeadAssemblySettings,
@@ -344,23 +347,19 @@ export function assemblyIndexFor(order, nodeId) {
 }
 
 /**
- * Assemble Document View output for the active Head.
- * Dispatches by documentType:
- * - plain (3.1 + 3.6)
- * - json (3.2)
- * - yaml (3.3)
- * - markdown (3.4)
- * - code (0.2.4)
+ * Annotated Dual-path emit for the Active Head: chrome + title + body
+ * segments. Document View slots, Export document, and validation join this array.
  *
  * @param {object} project
- * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
+ * @param {{ reachable?: Set<string>, headId?: string }} [opts]
+ * @returns {import('./documentSegments.js').DocumentSegment[]}
  */
-export function assemble(project, opts = {}) {
+export function emitDocument(project, opts = {}) {
   const reachable = opts.reachable || getReachableNodes(project);
-  if (reachable.size === 0) return '';
+  if (!reachable || reachable.size === 0) return [];
 
   const order = orderNodesForAssembly(project, reachable);
-  if (order.length === 0) return '';
+  if (order.length === 0) return [];
 
   const headId = opts.headId || project.activeHeadId;
   const head = headId ? getNode(project, headId) : null;
@@ -370,7 +369,6 @@ export function assemble(project, opts = {}) {
   const plainOptions = {
     spacing: headSettings.codeSpacing,
     indentSize: headSettings.indentSize,
-    // 3.6: first-line indent only when Head opts in (Plain only)
     plainIndentHelp: headSettings.plainIndentHelp
   };
 
@@ -386,42 +384,41 @@ export function assemble(project, opts = {}) {
   switch (docType) {
     case 'plain': {
       const items = buildAssemblyItems(project, order);
-      if (items.length === 0) return '';
-      return translatePlain(items, plainOptions);
+      return emitPlain(items, plainOptions);
     }
-
     case 'json': {
       const tree = buildAssemblyTree(project, order);
-      if (tree.length === 0) return '';
-      return translateJson(tree, jsonOptions);
+      return emitJson(tree, jsonOptions);
     }
-
     case 'yaml': {
       const tree = buildAssemblyTree(project, order);
-      if (tree.length === 0) return '';
-      return translateYaml(tree, yamlOptions);
+      return emitYaml(tree, yamlOptions);
     }
-
     case 'markdown': {
-      // Forest: list containers consume children; leaf ul/ol stay simple mode
       const tree = buildAssemblyTree(project, order);
-      if (tree.length === 0) return '';
-      return translateMarkdown(tree);
+      return emitMarkdown(tree);
     }
-
     case 'code': {
       const items = buildAssemblyItems(project, order);
-      if (items.length === 0) return '';
-      return translateCode(items, {
+      return emitCode(items, {
         language: headSettings.codeLanguage,
         spacing: headSettings.codeSpacing
       });
     }
-
     default: {
       const items = buildAssemblyItems(project, order);
-      if (items.length === 0) return '';
-      return translatePlain(items, plainOptions);
+      return emitPlain(items, plainOptions);
     }
   }
+}
+
+/**
+ * Assemble Document View output for the active Head.
+ * Join of emitDocument() segments — the same Dual-path emit as slots.
+ *
+ * @param {object} project
+ * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
+ */
+export function assemble(project, opts = {}) {
+  return joinDocumentSegments(emitDocument(project, opts));
 }

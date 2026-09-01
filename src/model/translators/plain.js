@@ -18,6 +18,13 @@
  *   (gated solely by Head settings — not by container depth alone)
  */
 
+import {
+  joinDocumentSegments,
+  pushChrome,
+  pushTitle,
+  pushBody
+} from '../documentSegments.js';
+
 /**
  * Prefix each non-empty line with `depth` indent units.
  * Empty lines stay empty so double-spacing still reads cleanly.
@@ -89,6 +96,119 @@ export function firstLineIndent(text, depth, unit = '  ') {
  */
 
 /**
+ * Annotated emit for ordered Plain items. Items must already exclude Heads.
+ *
+ * @param {PlainAssemblyItem[]} items
+ * @param {PlainTranslateOptions} [options]
+ * @returns {import('../documentSegments.js').DocumentSegment[]}
+ */
+export function emitPlain(items, options = {}) {
+  if (!items || items.length === 0) return [];
+
+  const spacing = options.spacing === 'single' ? 'single' : 'double';
+  const indentSize =
+    Number.isFinite(options.indentSize) && options.indentSize >= 0
+      ? Math.floor(options.indentSize)
+      : 2;
+  const unit = ' '.repeat(indentSize);
+  const indentHelp = !!options.plainIndentHelp;
+  const joiner = spacing === 'single' ? '\n' : '\n\n';
+  const FREE_NODE_FIRST_LINE_UNITS = 1;
+
+  const out = [];
+  let first = true;
+
+  for (const item of items) {
+    if (!item) continue;
+    if (!first) pushChrome(out, joiner);
+    first = false;
+
+    const depth = indentHelp
+      ? Math.max(FREE_NODE_FIRST_LINE_UNITS, item.indentDepth || 0)
+      : 0;
+    const raw = item.content || '';
+    const hasHeading = !!(item.isContainer && item.emitHeading && item.title);
+
+    if (hasHeading) {
+      emitFirstLinePrefixed(out, item, `// ${item.title}`, depth, unit, {
+        heading: true
+      });
+      if (raw) {
+        pushChrome(out, '\n');
+        emitFirstLinePrefixed(out, item, raw, depth, unit, { heading: false });
+      } else {
+        pushBody(out, item, { text: '' });
+      }
+    } else {
+      emitFirstLinePrefixed(out, item, raw, depth, unit, { heading: false });
+    }
+  }
+
+  return out;
+}
+
+/**
+ * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {PlainAssemblyItem} item
+ * @param {string} raw
+ * @param {number} depth
+ * @param {string} unit
+ * @param {{ heading: boolean }} opts
+ */
+function emitFirstLinePrefixed(out, item, raw, depth, unit, opts) {
+  const src = raw ?? '';
+  if (!depth || depth < 1) {
+    if (opts.heading) {
+      pushChrome(out, '// ');
+      pushTitle(out, item);
+    } else {
+      pushBody(out, item, { text: src });
+    }
+    return;
+  }
+
+  const prefix = String(unit || '  ').repeat(depth);
+  if (!src) {
+    if (opts.heading) {
+      pushChrome(out, prefix);
+      pushChrome(out, '// ');
+      pushTitle(out, item);
+    } else {
+      pushBody(out, item, { text: '' });
+    }
+    return;
+  }
+
+  const lines = src.split('\n');
+  let atParagraphStart = true;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const isLast = i === lines.length - 1;
+    if (line.length === 0) {
+      if (!isLast) pushChrome(out, '\n');
+      atParagraphStart = true;
+      continue;
+    }
+    if (atParagraphStart) {
+      pushChrome(out, prefix);
+      atParagraphStart = false;
+    }
+    if (opts.heading) {
+      // Heading string is `// ${title}` — first line starts with `// `.
+      if (line.startsWith('// ')) {
+        pushChrome(out, '// ');
+        pushTitle(out, item, { text: line.slice(3) });
+      } else {
+        pushChrome(out, line);
+      }
+    } else {
+      pushBody(out, item, { text: line });
+    }
+    if (!isLast) pushChrome(out, '\n');
+  }
+}
+
+/**
  * Translate ordered assembly items to plain text.
  * Items must already exclude Heads; content is used verbatim aside from
  * optional first-line indent when plainIndentHelp is enabled.
@@ -98,44 +218,5 @@ export function firstLineIndent(text, depth, unit = '  ') {
  * @returns {string}
  */
 export function translatePlain(items, options = {}) {
-  if (!items || items.length === 0) return '';
-
-  const spacing = options.spacing === 'single' ? 'single' : 'double';
-  const indentSize =
-    Number.isFinite(options.indentSize) && options.indentSize >= 0
-      ? Math.floor(options.indentSize)
-      : 2;
-  const unit = ' '.repeat(indentSize);
-  const indentHelp = !!options.plainIndentHelp;
-
-  const parts = [];
-
-  for (const item of items) {
-    if (!item) continue;
-    // Head-gated first-line help applies even at hierarchy depth 0 (free nodes).
-    // Free nodes get one indent unit; nested nodes keep hierarchy depth.
-    const FREE_NODE_FIRST_LINE_UNITS = 1;
-    const depth = indentHelp
-      ? Math.max(FREE_NODE_FIRST_LINE_UNITS, item.indentDepth || 0)
-      : 0;
-
-    const raw = item.content || '';
-    const heading =
-      item.isContainer && item.emitHeading && item.title
-        ? `// ${item.title}`
-        : '';
-    const body = indentHelp ? firstLineIndent(raw, depth, unit) : raw;
-    if (heading) {
-      const headingText = indentHelp
-        ? firstLineIndent(heading, depth, unit)
-        : heading;
-      parts.push(raw ? `${headingText}\n${body}` : headingText);
-    } else {
-      // Empty body still occupies a spacing slot (same as heading-off before).
-      parts.push(body);
-    }
-  }
-
-  const joiner = spacing === 'single' ? '\n' : '\n\n';
-  return parts.join(joiner);
+  return joinDocumentSegments(emitPlain(items, options));
 }
