@@ -20,14 +20,7 @@ import {
 } from '../model/project.js';
 import { createHeadNode } from '../model/node.js';
 import { isContextLayerNode } from '../model/layers.js';
-import {
-  assemble,
-  getReachableNodes,
-  resolveHeadAssemblySettings,
-  ensureHeadSettings,
-  normalizeDocumentType,
-  DEFAULT_INDENT_SIZE
-} from '../model/assembler.js';
+import { assemble, getReachableNodes } from '../model/assembler.js';
 import {
   applyJsonIsArray,
   applyToggleJsonIsArray,
@@ -46,7 +39,11 @@ import {
   readContainerType,
   readPlainEmitHeading,
   readCodeLanguage,
-  ensureNodeSettings as ensureNodeSettingsDomain
+  ensureNodeSettings as ensureNodeSettingsDomain,
+  resolveHeadAssemblySettings,
+  ensureHeadSettings,
+  normalizeDocumentType,
+  DEFAULT_INDENT_SIZE
 } from '../model/documentStructure.js';
 import { applySlotWrite } from '../model/documentSlots.js';
 import {

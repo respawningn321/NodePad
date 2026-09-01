@@ -31,12 +31,6 @@ import {
   refitContainers,
   getExpandedDragIds
 } from '../session/hierarchyCommands.js';
-import {
-  getHeadAssemblySettings,
-  getDocumentType,
-  getJsonIsArray,
-  getYamlIsSequence
-} from '../session/documentCommands.js';
 import { isHeadNode, isFileContainer, isHiddenOnCanvas } from '../model/node.js';
 import { isContextLayerNode } from '../model/layers.js';
 import { getDescendantIds } from '../model/hierarchy.js';
@@ -1015,58 +1009,8 @@ function onDblClick(e) {
 }
 
 function onContextClick(e) {
-  const nodeWrapper = e.target.closest('[data-node-id]');
-  if (nodeWrapper) {
-    e.preventDefault();
-    const nodeId = nodeWrapper.dataset.nodeId;
-    const current = getSelectedIds();
-    // Right-click on unselected node → single select; on selected → keep multi
-    if (!current.includes(nodeId)) {
-      selectNode(nodeId);
-    } else {
-      setSelection([...current.filter(id => id !== nodeId), nodeId]);
-    }
-    updateSelectionStyles(getSelectedIds());
-    noteSelectionChange();
-    if (appShell?.showContextMenu) {
-      const project = getState();
-      const ids = getSelectedIds();
-      const ctxNode = project.nodes.find(n => n.id === nodeId);
-      appShell.showContextMenu(e.clientX, e.clientY, nodeId, {
-        isHead: isHeadNode(project, nodeId),
-        isActiveHead: project.activeHeadId === nodeId,
-        isPlan: isContextLayerNode(ctxNode),
-        hasPlan: ids.some(id =>
-          isContextLayerNode(project.nodes.find(n => n.id === id))
-        ),
-        planCount: ids.filter(id =>
-          isContextLayerNode(project.nodes.find(n => n.id === id))
-        ).length,
-        loosePlanCount: ids.filter(id => {
-          const n = project.nodes.find(node => node.id === id);
-          return n && isContextLayerNode(n) && !n.parentId;
-        }).length,
-        hasDocument: ids.some(id => {
-          const n = project.nodes.find(node => node.id === id);
-          return n && !isContextLayerNode(n);
-        }),
-        headCount: ids.filter(id => isHeadNode(project, id)).length,
-        isContainer: !!(ctxNode && ctxNode.isContainer),
-        isChild: !!(ctxNode && ctxNode.parentId),
-        applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
-        codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
-        activeDocumentType: getDocumentType(project.activeHeadId),
-        headDocumentType: isHeadNode(project, nodeId)
-          ? getDocumentType(nodeId)
-          : null,
-        jsonIsArray: getJsonIsArray(nodeId),
-        yamlIsSequence: getYamlIsSequence(nodeId),
-        selectionCount: ids.length,
-        selectedIds: ids
-      });
-    }
-    return;
-  }
+  // Node canvas view stops contextmenu and routes onNodeContext (live menu path).
+  if (e.target.closest('[data-node-id]')) return;
 
   if (isEmptyStateTarget(e.target)) return;
   if (!e.target.closest('.code-view-panel, .top-bar, .sidebar, .context-menu')) {

@@ -7,9 +7,9 @@
  * 0.2.6: Send / Paste / review tabs / Accept Reject Resend.
  */
 
-import { assemble, normalizeDocumentType } from '../model/assembler.js';
+import { assemble } from '../model/assembler.js';
 import { getNode } from '../model/hierarchy.js';
-import { readCodeLanguage } from '../model/documentStructure.js';
+import { readCodeLanguage, normalizeDocumentType } from '../model/documentStructure.js';
 import {
   validateAssembledOutput,
   explainValidationResult

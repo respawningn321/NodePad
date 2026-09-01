@@ -10,19 +10,16 @@
  */
 
 import { getNode } from './hierarchy.js';
-import {
-  getReachableNodes,
-  orderNodesForAssembly,
-  normalizeDocumentType,
-  resolveHeadAssemblySettings,
-  buildAssemblyItems,
-  buildAssemblyTree
-} from './assembler.js';
+import { getReachableNodes, orderNodesForAssembly } from './assembler.js';
 import {
   normalizeTitleType,
   normalizeContentType,
   normalizeCodeLanguage,
-  DEFAULT_INDENT_SIZE
+  DEFAULT_INDENT_SIZE,
+  normalizeDocumentType,
+  resolveHeadAssemblySettings,
+  buildAssemblyItems,
+  buildAssemblyTree
 } from './documentStructure.js';
 import {
   commentWrappers,

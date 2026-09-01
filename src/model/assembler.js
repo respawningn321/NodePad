@@ -21,30 +21,11 @@ import { translateYaml } from './translators/yaml.js';
 import { translateMarkdown } from './translators/markdown.js';
 import { translateCode } from './translators/code.js';
 import {
-  DEFAULT_INDENT_SIZE,
   normalizeDocumentType,
   resolveHeadAssemblySettings,
-  ensureHeadSettings,
-  residualHeadControls,
   buildAssemblyItems,
-  buildAssemblyTree,
-  getNodeIndentDepth
+  buildAssemblyTree
 } from './documentStructure.js';
-
-// Re-export indent helpers for callers that already import from assembler
-export { indentText, firstLineIndent } from './translators/plain.js';
-
-// Re-export structure seam for callers that imported these from assembler
-export {
-  DEFAULT_INDENT_SIZE,
-  normalizeDocumentType,
-  resolveHeadAssemblySettings,
-  ensureHeadSettings,
-  residualHeadControls,
-  buildAssemblyItems,
-  buildAssemblyTree,
-  getNodeIndentDepth
-};
 
 /**
  * Nodes reachable from activeHeadId: document-path BFS, then expand into

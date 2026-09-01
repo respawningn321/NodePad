@@ -5,10 +5,14 @@
  * assemble() pipeline as Document View for the Active Head.
  */
 
-import { assemble, normalizeDocumentType } from './assembler.js';
+import { assemble } from './assembler.js';
 import { getNode } from './hierarchy.js';
 import { sanitizeFileBase } from './fileStore.js';
-import { normalizeCodeLanguage, readCodeLanguage } from './documentStructure.js';
+import {
+  normalizeCodeLanguage,
+  readCodeLanguage,
+  normalizeDocumentType
+} from './documentStructure.js';
 
 /** @typedef {'plain'|'json'|'yaml'|'markdown'|'code'} DocumentType */
 
