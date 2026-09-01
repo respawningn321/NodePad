@@ -344,6 +344,9 @@ export function initCodeView(options = {}) {
   codeEl.className = 'code-view-content';
   codeEl.addEventListener('focusin', onDocumentViewFocusIn);
   panelEl.appendChild(codeEl);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  }
 
   lastReplyWrapEl = document.createElement('section');
   lastReplyWrapEl.className = 'code-view-last-reply';
@@ -683,6 +686,39 @@ function isDocumentSlotFocused() {
   if (!codeEl || typeof document === 'undefined') return false;
   const el = document.activeElement;
   return !!(el && codeEl.contains(el) && el.classList?.contains('dv-slot'));
+}
+
+/**
+ * True when the pointer is inside Document View (slots, Structure bar, chrome).
+ * Canvas, top bar, and sidebar are leave-edit.
+ * @param {EventTarget|null|undefined} target
+ * @returns {boolean}
+ */
+export function isDocumentViewEditTarget(target) {
+  if (!target || typeof target.closest !== 'function') return false;
+  return !!target.closest('.code-view-panel');
+}
+
+/**
+ * Leave the slot editor without hiding the panel. Flushes a pending write,
+ * blurs the caret, and clears the focus ring / canvas dv-focus.
+ * Canvas node mousedown preventDefault, so this must run on pointerdown
+ * capture rather than waiting for a native blur.
+ */
+export function leaveDocumentViewEdit() {
+  const slotFocused = isDocumentSlotFocused();
+  if (!slotFocused && !slotWriteEl && !focusedNodeId) return;
+  if (slotWriteEl) flushSlotWrite(slotWriteEl);
+  if (slotFocused && typeof document !== 'undefined') {
+    const el = document.activeElement;
+    if (el && typeof el.blur === 'function') el.blur();
+  }
+  clearDocumentViewFocus();
+}
+
+function onDocumentPointerDown(e) {
+  if (isDocumentViewEditTarget(e.target)) return;
+  leaveDocumentViewEdit();
 }
 
 /** @returns {string|null} */
