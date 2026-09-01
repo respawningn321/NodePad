@@ -4,7 +4,8 @@
  * Owns: project, selection, edit mode, undo/redo stacks, autosave scheduling
  * (localStorage always; bound-file disk autosave via setDiskAutosave),
  * and disk dirty/save trust (distinct from localStorage crash recovery).
- * Mutation commands live in graphCommands / hierarchyCommands / documentCommands.
+ * Mutation commands live in graphCommands / hierarchyCommands / documentCommands /
+ * mailCommands.
  */
 
 import {

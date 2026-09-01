@@ -7,7 +7,9 @@
  * - Dual-path Structure controls via documentStructure.js (not a parallel flag forest)
  * - Side panel flags (Document View / Package View)
  * - Context layer / Show plans visibility
- * - Package View paste / send / Accept / Reject / Resend (mail memory on the node)
+ *
+ * Package mail (Paste / Send / Accept / Reject / Resend, pending-review tabs)
+ * lives in mailCommands.js.
  */
 
 import {
@@ -47,19 +49,7 @@ import {
 } from '../model/documentStructure.js';
 import { applySlotWrite } from '../model/documentSlots.js';
 import {
-  receivePackageReply,
-  snapshotLastPackage,
-  applyPackageReply,
-  rejectPackageReply,
-  listPackageTabs
-} from '../model/packageReply.js';
-import {
-  writeProjectTransport,
-  sendNodePackage
-} from '../model/mailTransport.js';
-import {
   getProject,
-  getSelected,
   pushUndo,
   scheduleAutosave,
   applySelectionAfterCommand,
@@ -674,137 +664,4 @@ export function setContextLayerVisible(visible) {
 /** Toggle Show plans. @returns {boolean} next visibility */
 export function toggleContextLayerVisible() {
   return setContextLayerVisible(!getProject().contextLayerVisible);
-}
-
-/**
- * Write project transport kind / model / base URL (no API keys).
- * @param {unknown} patch
- */
-export function setProjectTransport(patch) {
-  const project = getProject();
-  const next = writeProjectTransport(project, patch);
-  scheduleAutosave();
-  return next;
-}
-
-/**
- * Persist last package text for a node (Copy path). No undo.
- * @param {string|null|undefined} nodeId
- */
-export function rememberLastPackage(nodeId) {
-  const project = getProject();
-  const ok = snapshotLastPackage(project, nodeId);
-  if (ok) scheduleAutosave();
-  return ok;
-}
-
-/**
- * Paste a reply onto a document node. Stores last package + last reply; does not apply.
- * @param {string|null|undefined} nodeId
- * @param {unknown} text
- */
-export function pastePackageReply(nodeId, text) {
-  const project = getProject();
-  if (!nodeId || !project.nodes.some(n => n.id === nodeId)) {
-    return { ok: false, reason: 'no-selection', applied: false };
-  }
-  pushUndo();
-  const result = receivePackageReply(project, nodeId, text);
-  if (result.ok) snapshotLastPackage(project, nodeId);
-  scheduleAutosave();
-  return result;
-}
-
-/**
- * Send the computed Package via the live transport. Stores last package + last reply.
- * @param {string|null|undefined} nodeId
- * @param {{ fetch?: Function, apiKey?: string, steeringNote?: string }} [deps]
- */
-export async function sendSelectedPackage(nodeId, deps = {}) {
-  const project = getProject();
-  if (!nodeId || !project.nodes.some(n => n.id === nodeId)) {
-    return { ok: false, reason: 'no-selection' };
-  }
-  pushUndo();
-  const result = await sendNodePackage(project, nodeId, deps);
-  scheduleAutosave();
-  return result;
-}
-
-/**
- * Resend with the previous attempt plus a steering note. Does not close the tab.
- * @param {string|null|undefined} nodeId
- * @param {{ fetch?: Function, apiKey?: string, steeringNote?: string }} [deps]
- */
-export async function resendSelectedPackage(nodeId, deps = {}) {
-  const project = getProject();
-  const node = nodeId ? project.nodes.find(n => n.id === nodeId) : null;
-  if (!node) return { ok: false, reason: 'no-selection' };
-  pushUndo();
-  const result = await sendNodePackage(project, nodeId, { ...deps, resend: true });
-  scheduleAutosave();
-  return result;
-}
-
-/** Session-only: pending-review tabs hidden from the strip without discard. */
-const dismissedReviewTabIds = new Set();
-
-/**
- * Accept a pending reply onto the node. Undo restores pre-Accept title/content.
- * @param {string|null|undefined} nodeId
- * @param {{ title?: string, content?: string }} [draft]
- */
-export function acceptPackageReply(nodeId, draft = {}) {
-  const project = getProject();
-  const node = nodeId ? project.nodes.find(n => n.id === nodeId) : null;
-  if (!node) {
-    return { ok: false, reason: 'no-selection', applied: false };
-  }
-  if (node.pendingReview !== true) {
-    return { ok: false, reason: 'no-pending', applied: false };
-  }
-  pushUndo();
-  const result = applyPackageReply(project, nodeId, draft);
-  dismissedReviewTabIds.delete(nodeId);
-  scheduleAutosave();
-  return result;
-}
-
-/**
- * Reject a pending reply. Tab closes; title/content are not written.
- * @param {string|null|undefined} nodeId
- */
-export function rejectSelectedReply(nodeId) {
-  const project = getProject();
-  const node = nodeId ? project.nodes.find(n => n.id === nodeId) : null;
-  if (!node) {
-    return { ok: false, reason: 'no-selection' };
-  }
-  if (node.pendingReview !== true) {
-    return { ok: false, reason: 'no-pending' };
-  }
-  pushUndo();
-  const result = rejectPackageReply(project, nodeId);
-  dismissedReviewTabIds.delete(nodeId);
-  scheduleAutosave();
-  return result;
-}
-
-/**
- * Package View tab list for the current selection.
- * @param {string|null|undefined} [selectedId]
- */
-export function getPackageTabs(selectedId) {
-  const id = selectedId === undefined ? getSelected() : selectedId;
-  return listPackageTabs(getProject(), id, dismissedReviewTabIds);
-}
-
-/**
- * Hide a pending-review tab without discarding the reply.
- * @param {string|null|undefined} nodeId
- */
-export function dismissPackageTab(nodeId) {
-  if (!nodeId) return false;
-  dismissedReviewTabIds.add(nodeId);
-  return true;
 }

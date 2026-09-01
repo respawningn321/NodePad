@@ -111,6 +111,9 @@ import {
   getJsonIsArray,
   getYamlIsSequence,
   getHeadAssemblySettings,
+  setSidePanel
+} from './session/documentCommands.js';
+import {
   setProjectTransport,
   rememberLastPackage,
   pastePackageReply,
@@ -119,9 +122,8 @@ import {
   acceptPackageReply,
   rejectSelectedReply,
   getPackageTabs,
-  dismissPackageTab,
-  setSidePanel
-} from './session/documentCommands.js';
+  dismissPackageTab
+} from './session/mailCommands.js';
 import { createAppShell } from './appShell.js';
 import {
   showToast,
