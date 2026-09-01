@@ -638,11 +638,6 @@ function applyModeChrome(mode) {
     lastValidationExplanation = '';
     validationBadgeEl.hidden = true;
   }
-
-  const docBtn = document.getElementById('toggle-code-view');
-  if (docBtn) docBtn.classList.toggle('active', isDocument);
-  const pkgBtn = document.getElementById('toggle-package-view');
-  if (pkgBtn) pkgBtn.classList.toggle('active', isPackage);
 }
 
 /**

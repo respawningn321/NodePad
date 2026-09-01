@@ -222,8 +222,12 @@ function flushCodeViewUpdate(project, reachable) {
 }
 
 function syncSidePanel(project = getState()) {
-  showSidePanel(getSidePanel(project));
+  const mode = getSidePanel(project);
+  showSidePanel(mode);
   updateCodeView(project, codeViewOpts(project));
+  if (saveChrome && saveChrome.setSidePanelMode) {
+    saveChrome.setSidePanelMode(mode);
+  }
 }
 
 /** Package View follows the selected document node without a full canvas rebuild. */
@@ -261,8 +265,12 @@ function refreshHistoryChrome() {
 function refreshTopChrome() {
   refreshDiskStatus();
   refreshHistoryChrome();
+  const project = getState();
   if (saveChrome && saveChrome.setPlansVisible) {
-    saveChrome.setPlansVisible(getState().contextLayerVisible === true);
+    saveChrome.setPlansVisible(project.contextLayerVisible === true);
+  }
+  if (saveChrome && saveChrome.setSidePanelMode) {
+    saveChrome.setSidePanelMode(getSidePanel(project));
   }
   if (settingsPanel && settingsPanel.sync) settingsPanel.sync();
 }

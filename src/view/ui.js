@@ -3,7 +3,24 @@
  */
 
 import { residualHeadControls } from '../model/documentStructure.js';
+import {
+  SIDE_PANEL_DOCUMENT,
+  SIDE_PANEL_PACKAGE
+} from '../model/project.js';
 import { getFrameAction } from './viewportFrame.js';
+
+/**
+ * Which top-bar side-panel button is pressed for a mode.
+ * Hidden clears both. The side panel does not paint these.
+ * @param {unknown} mode
+ * @returns {{ document: boolean, package: boolean }}
+ */
+export function sidePanelButtonActive(mode) {
+  return {
+    document: mode === SIDE_PANEL_DOCUMENT,
+    package: mode === SIDE_PANEL_PACKAGE
+  };
+}
 
 /** Four-corner fit mark for the sidebar Frame tool (pairs with a later mini-map). */
 function makeFrameFitIcon() {
@@ -1102,6 +1119,15 @@ export function initUI(handlers) {
      */
     setPlansVisible(visible) {
       plansBtn.classList.toggle('active', !!visible);
+    },
+    /**
+     * Pressed state for Document View / Package View. Exclusive.
+     * @param {'hidden'|'document'|'package'} mode
+     */
+    setSidePanelMode(mode) {
+      const pressed = sidePanelButtonActive(mode);
+      toggleBtn.classList.toggle('active', pressed.document);
+      packageBtn.classList.toggle('active', pressed.package);
     },
     hideMenus,
     showContextMenu,

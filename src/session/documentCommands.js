@@ -630,25 +630,21 @@ export function setSidePanel(mode) {
 
 /** Toggle Document View: document ↔ hidden (Package → document). */
 export function toggleCodeView() {
-  const project = getProject();
   const next =
-    getSidePanel(project) === SIDE_PANEL_DOCUMENT
+    getSidePanel(getProject()) === SIDE_PANEL_DOCUMENT
       ? SIDE_PANEL_HIDDEN
       : SIDE_PANEL_DOCUMENT;
-  writeSidePanel(project, next);
-  scheduleAutosave();
+  setSidePanel(next);
   return next === SIDE_PANEL_DOCUMENT;
 }
 
 /** Toggle Package View: package ↔ hidden (Document → package). */
 export function togglePackageView() {
-  const project = getProject();
   const next =
-    getSidePanel(project) === SIDE_PANEL_PACKAGE
+    getSidePanel(getProject()) === SIDE_PANEL_PACKAGE
       ? SIDE_PANEL_HIDDEN
       : SIDE_PANEL_PACKAGE;
-  writeSidePanel(project, next);
-  scheduleAutosave();
+  setSidePanel(next);
   return next === SIDE_PANEL_PACKAGE;
 }
 
