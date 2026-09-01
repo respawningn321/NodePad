@@ -17,6 +17,7 @@ export function getShortcutCatalog(mod = 'Ctrl') {
     { action: 'Duplicate selection', keys: `Shift+${mod}+D` },
     { action: 'Delete selection', keys: 'Delete / Backspace' },
     { action: 'Toggle Document View', keys: `${mod}+E` },
+    { action: 'Toggle Package View', keys: `Shift+${mod}+E` },
     { action: 'Show shortcuts', keys: `${mod}+/` },
     { action: 'Cancel / leave edit / close menus', keys: 'Escape' }
   ];

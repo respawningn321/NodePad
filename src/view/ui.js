@@ -209,7 +209,10 @@ export function initUI(handlers) {
     () => onTogglePackageView && onTogglePackageView(),
     'toggle-package-view'
   );
-  packageBtn.title = 'Toggle Package View — computed preview for the selected document node';
+  packageBtn.title =
+    mod === '⌘'
+      ? 'Toggle Package View (⌘+Shift+E)'
+      : 'Toggle Package View (Ctrl+Shift+E)';
   topEnd.appendChild(packageBtn);
 
   topBar.appendChild(topStart);

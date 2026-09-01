@@ -1466,6 +1466,9 @@ async function init() {
     onToggleCodeView: () => {
       syncSidePanel();
     },
+    onTogglePackageView: () => {
+      syncSidePanel();
+    },
     onSaveProject: handleSaveProject,
     onLoadProject: handleLoadProject,
     onShowShortcuts: () => {

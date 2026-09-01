@@ -17,7 +17,7 @@ import {
   doDeleteSelected,
   doDuplicateSelected
 } from '../session/graphCommands.js';
-import { toggleCodeView } from '../session/documentCommands.js';
+import { toggleCodeView, togglePackageView } from '../session/documentCommands.js';
 import {
   toastDuplicateResult,
   toastDeleteResult
@@ -28,6 +28,7 @@ import {
  *   shell?: ReturnType<typeof import('../appShell.js').createAppShell>,
  *   onRender?: () => void,
  *   onToggleCodeView?: () => void,
+ *   onTogglePackageView?: () => void,
  *   onSaveProject?: () => void|Promise<void>,
  *   onLoadProject?: () => void|Promise<void>,
  *   onShowShortcuts?: () => void,
@@ -49,6 +50,7 @@ export function initKeyboard(options = {}) {
     (() => {
       if (shell) shell.toggleCodeView();
     });
+  const onTogglePackageView = options.onTogglePackageView || null;
   const onSaveProject = options.onSaveProject || null;
   const onLoadProject = options.onLoadProject || null;
   const onShowShortcuts = options.onShowShortcuts || null;
@@ -154,7 +156,22 @@ export function initKeyboard(options = {}) {
       return;
     }
 
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      e.key.toLowerCase() === 'e'
+    ) {
+      e.preventDefault();
+      togglePackageView();
+      if (onTogglePackageView) onTogglePackageView();
+      return;
+    }
+
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.shiftKey &&
+      e.key.toLowerCase() === 'e'
+    ) {
       e.preventDefault();
       toggleCodeView();
       onToggleCodeView();
