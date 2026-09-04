@@ -23,6 +23,7 @@ import {
 } from '../model/containerGeometry.js';
 import { getCollapsedHeight } from '../model/portGeometry.js';
 import { canExposePathPort } from '../model/edge.js';
+import { canExposeAttachPort } from '../model/contextEdges.js';
 
 /**
  * @param {string|string[]|Set|null|undefined} selectedIds
@@ -149,13 +150,13 @@ export function buildContainerWell(node, head, hasChildren) {
 
 /**
  * Put attach diamonds in the DOM while Plans are shown.
- * Document diamonds stay visually hidden until a Plan handle is dragged.
+ * Nested-Plan eligibility comes from the Context-layer graph; this only
+ * gates on Plans-layer visibility. Document diamonds stay visually hidden
+ * until a Plan handle is dragged.
  */
 export function shouldEmitAttachHandle(project, node) {
-  if (!project || !node) return false;
   if (!isContextLayerVisible(project)) return false;
-  if (isContextLayerNode(node) && node.parentId) return false;
-  return isContextLayerNode(node) || isDocumentLayerNode(node);
+  return canExposeAttachPort(project, node);
 }
 
 /**

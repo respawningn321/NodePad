@@ -17,16 +17,18 @@ import {
 import { isContextLayerNode, isDocumentLayerNode } from '../model/layers.js';
 import {
   createEdge,
-  createAttachEdge,
-  createLinkEdge,
   deleteEdge,
   getConnectError,
+  disconnectBoundaryEdges,
+  isPathPortOccupied
+} from '../model/edge.js';
+import {
+  createAttachEdge,
+  createLinkEdge,
   getAttachError,
   getLinkError,
-  disconnectBoundaryEdges,
-  isPathPortOccupied,
   plansDetachedByDeleting
-} from '../model/edge.js';
+} from '../model/contextEdges.js';
 import { attachChild } from '../model/hierarchy.js';
 import {
   ensureChildInWell,

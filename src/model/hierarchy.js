@@ -21,9 +21,9 @@ import {
 } from './node.js';
 import {
   disconnectFromFamily,
-  connectChildToChainTail,
-  promotePlanEdgesToContainer
+  connectChildToChainTail
 } from './edge.js';
+import { promotePlanEdgesToContainer } from './contextEdges.js';
 import {
   isDocumentPathEdge,
   isContextLayerNode,

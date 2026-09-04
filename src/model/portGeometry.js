@@ -2,8 +2,9 @@
  * Port geometry — collapsed height, path / Flow / Attach handle xy,
  * facing Attach-port routing.
  *
- * Eligibility (File seal, Head-has-no-top, Flow-only-on-Groups, polarity)
- * lives on Document path (`edge.js`). This module is positions only.
+ * Path eligibility (File seal, Head-has-no-top, Flow-only-on-Groups, polarity)
+ * lives on Document path (`edge.js`). Attach-port eligibility lives on the
+ * Context-layer graph (`contextEdges.js`). This module is positions only.
  */
 
 /** Normal node collapsed: header only */
