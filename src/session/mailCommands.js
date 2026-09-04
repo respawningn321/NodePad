@@ -22,11 +22,19 @@ import {
   getProject,
   getSelected,
   pushUndo,
-  scheduleAutosave
+  popUndo,
+  scheduleAutosave,
+  setProjectReplaceHook
 } from './store.js';
 
 /** Session-only: pending-review tabs hidden from the strip without discard. */
 const dismissedReviewTabIds = new Set();
+
+function resetDismissedReviewTabs() {
+  dismissedReviewTabIds.clear();
+}
+
+setProjectReplaceHook(resetDismissedReviewTabs);
 
 /**
  * Write project transport kind / model / base URL (no API keys).
@@ -114,6 +122,10 @@ export function acceptPackageReply(nodeId, draft = {}) {
   }
   pushUndo();
   const result = applyPackageReply(project, nodeId, draft);
+  if (!result.ok) {
+    popUndo();
+    return result;
+  }
   dismissedReviewTabIds.delete(nodeId);
   scheduleAutosave();
   return result;
@@ -134,6 +146,10 @@ export function rejectSelectedReply(nodeId) {
   }
   pushUndo();
   const result = rejectPackageReply(project, nodeId);
+  if (!result.ok) {
+    popUndo();
+    return result;
+  }
   dismissedReviewTabIds.delete(nodeId);
   scheduleAutosave();
   return result;

@@ -135,6 +135,22 @@ function clearEditIfOutsideSelection() {
   }
 }
 
+/** @type {(() => void)|null} */
+let projectReplaceHook = null;
+
+/**
+ * Mail registers dismissed review-tab reset so New / Open / restore
+ * cannot hide a still-pending reply via reused node ids.
+ * @param {(() => void)|null} fn
+ */
+export function setProjectReplaceHook(fn) {
+  projectReplaceHook = typeof fn === 'function' ? fn : null;
+}
+
+function notifyProjectReplace() {
+  if (projectReplaceHook) projectReplaceHook();
+}
+
 /** Queue localStorage autosave only (does not change disk dirty). */
 function queueAutosaveOnly() {
   if (autosaveTimer) clearTimeout(autosaveTimer);
@@ -215,6 +231,7 @@ export function setState(p) {
   selectedIds = [];
   undoStack = [];
   redoStack = [];
+  notifyProjectReplace();
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
 }
@@ -429,6 +446,7 @@ export function newProject() {
   selectedIds = [];
   editingNodeId = null;
   editingField = null;
+  notifyProjectReplace();
   clearAutosave();
   diskStatus.resetForNew();
   return project;
@@ -447,6 +465,7 @@ export function loadIntoState(data, opts = {}) {
   editingField = null;
   undoStack = [];
   redoStack = [];
+  notifyProjectReplace();
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
   diskStatus.resetForOpen(opts.fileName || null);
@@ -464,6 +483,7 @@ export function tryRestoreAutosave() {
   editingField = null;
   undoStack = [];
   redoStack = [];
+  notifyProjectReplace();
   syncIdCounterFromProject(project);
   syncEdgeIdCounterFromProject(project);
   diskStatus.resetForAutosaveRestore();
