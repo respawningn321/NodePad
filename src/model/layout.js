@@ -7,7 +7,7 @@
  */
 
 import { isHeadNode } from './node.js';
-import { getNodeVisualHeight } from '../utils.js';
+import { getNodeVisualHeight } from './portGeometry.js';
 import { getDescendantIds } from './hierarchy.js';
 import { snapToGrid, GRID, translateSubtree } from './containerGeometry.js';
 

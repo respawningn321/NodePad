@@ -106,6 +106,7 @@ export function createNodeElement(
     isContainer,
     isCollapsed,
     isPlan,
+    project,
     showAttach: shouldEmitAttachHandle(project, node),
     connectedFlowPorts: new Set(
       [...occupiedPathPorts(project, node.id)].filter(p => isFlowPort(p))

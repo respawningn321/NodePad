@@ -31,7 +31,8 @@ import {
   refitContainers,
   getExpandedDragIds
 } from '../session/hierarchyCommands.js';
-import { isHeadNode, isFileContainer, isHiddenOnCanvas } from '../model/node.js';
+import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
+import { canExposePathPort, pathConnectFromHandles } from '../model/edge.js';
 import { isContextLayerNode } from '../model/layers.js';
 import { getDescendantIds } from '../model/hierarchy.js';
 import {
@@ -49,7 +50,7 @@ import {
   getTopHandle,
   getAttachHandle,
   getFlowHandle
-} from '../utils.js';
+} from '../model/portGeometry.js';
 import { updateNodePosition, updateSelectionStyles } from '../view/nodeView.js';
 import { isEmptyStateTarget } from '../view/emptyState.js';
 import {
@@ -653,15 +654,9 @@ function onMouseUp(e) {
           ? intentional[0] || dragAnchorId
           : dragAnchorId;
 
-      // Nested intentional roots — arm skipFit before classify (fit would
-      // pull children back inside before Unparent bounds are measured).
-      const nestedIntentional = intentional.filter(id => {
-        const n = project.nodes.find(x => x.id === id);
-        return n && n.parentId;
-      });
-      const skipFit = !!(wantUnparent && nestedIntentional.length > 0);
-
-      commitMoveNodes(positions, { skipFit });
+      // Snap without fit first so classify can own skipFit (Unparent
+      // bounds must be measured before fit pulls children back in).
+      commitMoveNodes(positions, { skipFit: true });
       for (const p of positions) {
         updateNodePosition(p.id, snapToGrid(p.x), snapToGrid(p.y));
       }
@@ -710,6 +705,10 @@ function onMouseUp(e) {
         nestTargetId,
         allowStructural: !!(dragAnchorId && !collapseTo)
       });
+
+      if (plan.positionCommit !== 'skipFit') {
+        commitMoveNodes(positions, { skipFit: false });
+      }
 
       // Still-inside unparent attempt: refit parents even when no action
       if (plan.refitParentIds?.length) {
@@ -853,34 +852,17 @@ function finishConnection(e) {
     const otherId = handle.dataset.nodeId;
     const otherType = handle.dataset.handleType;
     if (otherId && otherId !== currentConnectId) {
-      let sourceId = null;
-      let targetId = null;
-
-      if (connectHandleType === 'bottom' && otherType === 'top') {
-        sourceId = currentConnectId;
-        targetId = otherId;
-      } else if (connectHandleType === 'top' && otherType === 'bottom') {
-        sourceId = otherId;
-        targetId = currentConnectId;
-      }
-
-      let ports = undefined;
-      if (connectHandleType === 'right' && otherType === 'left') {
-        sourceId = currentConnectId;
-        targetId = otherId;
-        ports = { sourcePort: 'right', targetPort: 'left' };
-      } else if (connectHandleType === 'left' && otherType === 'right') {
-        sourceId = currentConnectId;
-        targetId = otherId;
-        ports = { sourcePort: 'left', targetPort: 'right' };
-      } else if (connectHandleType === 'left' && otherType === 'left') {
-        sourceId = null;
-      } else if (connectHandleType === 'right' && otherType === 'right') {
-        sourceId = null;
-      }
-
-      if (sourceId && targetId) {
-        const result = tryConnect(sourceId, targetId, ports);
+      const pair = pathConnectFromHandles(
+        currentConnectId,
+        connectHandleType,
+        otherId,
+        otherType
+      );
+      if (pair) {
+        const result = tryConnect(pair.sourceId, pair.targetId, {
+          sourcePort: pair.sourcePort,
+          targetPort: pair.targetPort
+        });
         if (result.ok) {
           onRender();
         } else if (result.reason) {
@@ -954,15 +936,9 @@ function startConnection(handleEl, downEvent = null) {
   const project = getState();
   const node = project.nodes.find(n => n.id === nodeId);
   if (!node) return;
-  if (isHeadNode(project, node) && handleType === 'top') return;
-  if (isFileContainer(node) && (handleType === 'top' || handleType === 'bottom')) {
-    return;
-  }
-  if (handleType === 'attach' && !isContextLayerNode(node)) return;
-  if (
-    (handleType === 'left' || handleType === 'right') &&
-    (isFileContainer(node) || !node.isContainer || isContextLayerNode(node))
-  ) {
+  if (handleType === 'attach') {
+    if (!isContextLayerNode(node)) return;
+  } else if (!canExposePathPort(project, node, handleType)) {
     return;
   }
 

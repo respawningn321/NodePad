@@ -3,7 +3,7 @@
  * Pure camera math + target policy. Canvas apply lives in canvas.js.
  */
 
-import { getNodeVisualHeight } from '../utils.js';
+import { getNodeVisualHeight } from '../model/portGeometry.js';
 import { getReachableNodes } from '../model/assembler.js';
 import { isHeadNode, isHiddenOnCanvas } from '../model/node.js';
 

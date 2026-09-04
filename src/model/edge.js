@@ -105,6 +105,100 @@ export function isPathPortOccupied(project, nodeId, port) {
   return !!pathPortOccupancyReason(project, nodeId, port);
 }
 
+function nodeFrom(project, nodeOrId) {
+  if (!project || nodeOrId == null) return null;
+  if (typeof nodeOrId === 'string') {
+    return project.nodes.find(n => n.id === nodeOrId) || null;
+  }
+  return nodeOrId;
+}
+
+/**
+ * Document path ports this node may expose on the canvas.
+ * Files sealed; Heads have no top; Flow only on Groups; Plans none.
+ * @returns {Set<'top'|'bottom'|'left'|'right'>}
+ */
+export function pathPortsForNode(project, nodeOrId) {
+  const ports = new Set();
+  const node = nodeFrom(project, nodeOrId);
+  if (!node) return ports;
+  if (!isDocumentLayerNode(node)) return ports;
+  if (isFileContainer(node)) return ports;
+  if (!isHeadNode(project, node)) ports.add('top');
+  ports.add('bottom');
+  if (isGroupContainer(node)) {
+    ports.add('left');
+    ports.add('right');
+  }
+  return ports;
+}
+
+/** True when this node may emit `port` as a Document path handle. */
+export function canExposePathPort(project, nodeOrId, port) {
+  const p = String(port || '')
+    .toLowerCase()
+    .trim();
+  if (!PATH_PORTS.has(p)) return false;
+  return pathPortsForNode(project, nodeOrId).has(p);
+}
+
+/**
+ * Document path pair after grabbing one handle and releasing on another.
+ * Bottom/right are source-like; top/left are target-like (reverse when
+ * the drag starts on a target handle). Same-side and self are refused.
+ *
+ * @returns {{ sourceId: string, targetId: string, sourcePort: string, targetPort: string }|null}
+ */
+export function pathConnectFromHandles(fromId, fromPort, toId, toPort) {
+  if (!fromId || !toId || fromId === toId) return null;
+  const from = normalizePathPort(fromPort, fromPort);
+  const to = normalizePathPort(toPort, toPort);
+  if (!PATH_PORTS.has(from) || !PATH_PORTS.has(to)) return null;
+
+  if (from === 'bottom' && to === 'top') {
+    return {
+      sourceId: fromId,
+      targetId: toId,
+      sourcePort: 'bottom',
+      targetPort: 'top'
+    };
+  }
+  if (from === 'top' && to === 'bottom') {
+    return {
+      sourceId: toId,
+      targetId: fromId,
+      sourcePort: 'bottom',
+      targetPort: 'top'
+    };
+  }
+  if (from === 'right' && to === 'left') {
+    return {
+      sourceId: fromId,
+      targetId: toId,
+      sourcePort: 'right',
+      targetPort: 'left'
+    };
+  }
+  if (from === 'left' && to === 'right') {
+    return {
+      sourceId: toId,
+      targetId: fromId,
+      sourcePort: 'left',
+      targetPort: 'right'
+    };
+  }
+  return null;
+}
+
+/**
+ * True when this Document path edge may take Insert into connection.
+ * Vertical path only — Flow is refused.
+ */
+export function isInsertablePathEdge(edge) {
+  if (!edge) return false;
+  return isDocumentPathEdge(edge) && !isFlowPathEdge(edge);
+}
+
 /** Path ports this node currently occupies (source or target). */
 export function occupiedPathPorts(project, nodeId) {
   const ports = new Set();

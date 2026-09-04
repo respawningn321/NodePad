@@ -10,7 +10,11 @@
  */
 
 import { isHeadNode, isFileContainer } from './node.js';
-import { insertNodeOnEdge, connectChildToChainTail } from './edge.js';
+import {
+  insertNodeOnEdge,
+  connectChildToChainTail,
+  isInsertablePathEdge
+} from './edge.js';
 import { isDocumentPathEdge } from './layers.js';
 import {
   removeFromContainer,
@@ -85,7 +89,7 @@ export function resolveInsertHover(project, nodeId, edgeId) {
 
   const edge = project.edges.find(e => e.id === edgeId);
   if (!edge) return null;
-  if (!isDocumentPathEdge(edge)) return null;
+  if (!isInsertablePathEdge(edge)) return null;
   if (edge.source === nodeId || edge.target === nodeId) return null;
   // A container sitting on its children's path must not Insert onto those
   // edges — that splices it onto Active path and steals the children's I/O.

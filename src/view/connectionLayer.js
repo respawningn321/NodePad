@@ -12,7 +12,7 @@ import {
   getFlowHandle,
   getNodeVisualHeight,
   contextEdgeRoute
-} from '../utils.js';
+} from '../model/portGeometry.js';
 import { isFlowPathEdge, edgeSourcePort, edgeTargetPort } from '../model/edge.js';
 import { routeEdge, sampleRoute } from './edgeRoute.js';
 

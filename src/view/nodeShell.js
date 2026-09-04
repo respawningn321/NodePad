@@ -21,7 +21,8 @@ import {
   getWellHeightForFrame,
   clampContentBandHeight
 } from '../model/containerGeometry.js';
-import { getCollapsedHeight } from '../utils.js';
+import { getCollapsedHeight } from '../model/portGeometry.js';
+import { canExposePathPort } from '../model/edge.js';
 
 /**
  * @param {string|string[]|Set|null|undefined} selectedIds
@@ -169,19 +170,10 @@ export function shouldShowAttachHandle(project, node, opts = {}) {
 
 /**
  * Whether a path handle should exist on this node.
- * Files (Head + container) are sealed — no path in or out.
- * Group containers also emit left/right Flow ports.
+ * Asks Document path (File seal, Head-has-no-top, Flow-only-on-Groups).
  */
-export function shouldEmitPathHandle(node, handleType, flags = {}) {
-  if (flags.isPlan) return false;
-  const isFile =
-    !!(flags.head && flags.isContainer) ||
-    !!(node && node.isHead && node.isContainer);
-  if (isFile) return false;
-  if (flags.head && handleType === 'top') return false;
-  if (handleType === 'top' || handleType === 'bottom') return true;
-  const isGroup = !flags.head && !!(flags.isContainer || node?.isContainer);
-  return isGroup && (handleType === 'left' || handleType === 'right');
+export function shouldEmitPathHandle(project, node, handleType) {
+  return canExposePathPort(project, node, handleType);
 }
 
 /**
@@ -189,21 +181,16 @@ export function shouldEmitPathHandle(node, handleType, flags = {}) {
  * Connected, targeting (drag), or always-show. Files never show Flow ports.
  */
 export function shouldShowFlowHandle(project, node, handleType, opts = {}) {
-  const flags = {
-    head: !!(node && node.isHead),
-    isContainer: !!(node && node.isContainer),
-    isPlan: false
-  };
-  if (!shouldEmitPathHandle(node, handleType, flags)) return false;
+  if (!canExposePathPort(project, node, handleType)) return false;
   if (handleType !== 'left' && handleType !== 'right') return false;
   return !!(opts.alwaysShow || opts.connected || opts.targeting);
 }
 
 export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
-  const { head, isCollapsed, isPlan, showAttach, connectedFlowPorts } = flags;
+  const { isCollapsed, isPlan, showAttach, connectedFlowPorts, project } = flags;
   const connected = connectedFlowPorts instanceof Set ? connectedFlowPorts : new Set();
 
-  if (shouldEmitPathHandle(node, 'top', flags)) {
+  if (canExposePathPort(project, node, 'top')) {
     const topHandle = document.createElement('div');
     topHandle.className = 'handle top-handle';
     topHandle.dataset.nodeId = node.id;
@@ -211,7 +198,7 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
     topHandle.title = 'Connect here (target)';
     nodeEl.appendChild(topHandle);
   }
-  if (shouldEmitPathHandle(node, 'bottom', flags)) {
+  if (canExposePathPort(project, node, 'bottom')) {
     const bottomHandle = document.createElement('div');
     bottomHandle.className = 'handle bottom-handle';
     bottomHandle.dataset.nodeId = node.id;
@@ -221,7 +208,7 @@ export function appendNodeHandles(nodeEl, node, flags, onResizeStart) {
   }
 
   for (const side of ['left', 'right']) {
-    if (!shouldEmitPathHandle(node, side, flags)) continue;
+    if (!canExposePathPort(project, node, side)) continue;
     const flowHandle = document.createElement('div');
     const connectedHere = connected.has(side);
     flowHandle.className = `handle flow-handle flow-handle-${side}${
