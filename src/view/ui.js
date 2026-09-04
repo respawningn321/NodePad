@@ -98,9 +98,7 @@ export function initUI(handlers) {
     onGroupSelection,
     onSelectionToFile,
     onRemoveFromContainer,
-    onResetNodeSize,
-    onToggleJsonIsArray,
-    onToggleYamlIsSequence
+    onResetNodeSize
   } = handlers;
 
   /** Context node id when a node menu is open (local if no shell). */
@@ -326,19 +324,6 @@ export function initUI(handlers) {
         onToggleApplyIndentation &&
         onToggleApplyIndentation(getContextNodeId()),
       id: 'ctx-apply-indent'
-    },
-    {
-      label: 'Swap {} ↔ []',
-      action: () =>
-        onToggleJsonIsArray && onToggleJsonIsArray(getContextNodeId()),
-      id: 'ctx-json-array'
-    },
-    {
-      label: 'Swap mapping ↔ sequence',
-      action: () =>
-        onToggleYamlIsSequence &&
-        onToggleYamlIsSequence(getContextNodeId()),
-      id: 'ctx-yaml-sequence'
     },
     {
       label: 'Reset size',
@@ -742,6 +727,14 @@ export function initUI(handlers) {
     }
   }
 
+  function applyCatalogItem(el, action) {
+    if (!el) return;
+    const show = !!(action && action.show);
+    el.style.display = show ? 'block' : 'none';
+    if (show && action.label) el.textContent = action.label;
+    if (show && action.title) el.title = action.title;
+  }
+
   function showContextMenu(x, y, nodeId, options = {}) {
     canvasMenu.style.display = 'none';
     headMenu.style.display = 'none';
@@ -756,13 +749,6 @@ export function initUI(handlers) {
     const isChild = !!options.isChild;
     const applyIndentation = options.applyIndentation !== false;
     const isPlan = !!options.isPlan;
-    const hasPlan = !!options.hasPlan || isPlan;
-    const headCount =
-      typeof options.headCount === 'number'
-        ? options.headCount
-        : options.hasHead || options.isHead
-          ? 1
-          : 0;
 
     // "Set as active" only for an existing non-active Head (no promote-to-Head)
     const setActiveItem = ctxMenu.querySelector('#ctx-set-active');
@@ -813,42 +799,6 @@ export function initUI(handlers) {
         'When on, this container contributes indentation in Document View (assembly)';
     }
 
-    // JSON {} ↔ [] secondary path (primary: on-node Object/Array selector, 3.11)
-    const jsonArrayItem = ctxMenu.querySelector('#ctx-json-array');
-    const activeDocType = (options.activeDocumentType || 'plain')
-      .toString()
-      .toLowerCase();
-    if (jsonArrayItem) {
-      const showJson =
-        count === 1 && activeDocType === 'json' && !options.isHead && !isPlan;
-      jsonArrayItem.style.display = showJson ? 'block' : 'none';
-      const isArr = !!options.jsonIsArray;
-      jsonArrayItem.textContent = isArr
-        ? 'Swap to object {}'
-        : 'Swap to array []';
-      jsonArrayItem.title =
-        'Secondary: same as the Object/Array selector on the node (node.settings.jsonIsArray)';
-      jsonArrayItem.classList.toggle('checked', isArr);
-    }
-
-    // YAML mapping ↔ sequence secondary path (primary: on-node selector, 3.12)
-    const yamlSeqItem = ctxMenu.querySelector('#ctx-yaml-sequence');
-    if (yamlSeqItem) {
-      const showYaml =
-        count === 1 &&
-        !options.isHead &&
-        !isPlan &&
-        (activeDocType === 'yaml' || activeDocType === 'yml');
-      yamlSeqItem.style.display = showYaml ? 'block' : 'none';
-      const isSeq = !!options.yamlIsSequence;
-      yamlSeqItem.textContent = isSeq
-        ? 'Swap to mapping'
-        : 'Swap to sequence';
-      yamlSeqItem.title =
-        'Secondary: same as the Mapping/Sequence selector on the node (node.settings.yamlIsSequence)';
-      yamlSeqItem.classList.toggle('checked', isSeq);
-    }
-
     // Reset size — any node
     const resetSizeItem = ctxMenu.querySelector('#ctx-reset-size');
     if (resetSizeItem) {
@@ -857,99 +807,24 @@ export function initUI(handlers) {
         'Reset width/height to default (or fit container to children)';
     }
 
-    const groupItem = ctxMenu.querySelector('#ctx-group');
-    const documentCount = Math.max(0, count - (options.planCount || (hasPlan ? 1 : 0)));
-    if (groupItem) {
-      const planCount = Number(options.planCount);
-      const plans =
-        Number.isFinite(planCount) && planCount >= 0
-          ? planCount
-          : hasPlan
-            ? 1
-            : 0;
-      const showPlanGroup = documentCount === 0 && plans >= 1 && headCount === 0;
-      const showGroup =
-        (documentCount >= 1 && headCount === 0) || showPlanGroup;
-      groupItem.style.display = showGroup ? 'block' : 'none';
-      if (showPlanGroup) {
-        groupItem.textContent = plans > 1 ? `Group (${plans})` : 'Group';
-        groupItem.title = 'Wrap Plan Nodes in a Plan container';
-      } else {
-        groupItem.textContent =
-          documentCount > 1 ? `Group (${documentCount})` : 'Group';
-        groupItem.title =
-          'Wrap document nodes in a Group container (Plans ignored)';
-      }
-    }
-    const toFileItem = ctxMenu.querySelector('#ctx-to-file');
-    if (toFileItem) {
-      const showToFile = documentCount >= 1 && headCount <= 1;
-      toFileItem.style.display = showToFile ? 'block' : 'none';
-      toFileItem.textContent =
-        documentCount > 1 ? `To File (${documentCount})` : 'To File';
-      toFileItem.title =
-        headCount === 1
-          ? 'Make this Head a File and nest the selection inside it'
-          : 'Wrap selection in a new File (Head container) and activate it';
-    }
+    const actions = options.menuActions || {};
+    applyCatalogItem(ctxMenu.querySelector('#ctx-group'), actions.group);
+    applyCatalogItem(ctxMenu.querySelector('#ctx-to-file'), actions.toFile);
+    applyCatalogItem(ctxMenu.querySelector('#ctx-connect'), actions.connect);
+    applyCatalogItem(
+      ctxMenu.querySelector('#ctx-connect-order'),
+      actions.connectOrder
+    );
+    applyCatalogItem(
+      ctxMenu.querySelector('#ctx-connect-spatial'),
+      actions.connectSpatial
+    );
+    applyCatalogItem(ctxMenu.querySelector('#ctx-attach'), actions.attach);
+    applyCatalogItem(ctxMenu.querySelector('#ctx-link'), actions.link);
 
-    const connectItem = ctxMenu.querySelector('#ctx-connect');
-    const connectOrderItem = ctxMenu.querySelector('#ctx-connect-order');
-    const connectSpatialItem = ctxMenu.querySelector('#ctx-connect-spatial');
-    const attachItem = ctxMenu.querySelector('#ctx-attach');
-    const linkItem = ctxMenu.querySelector('#ctx-link');
     const copyPackageItem = ctxMenu.querySelector('#ctx-copy-package');
     const downloadPackageItem = ctxMenu.querySelector('#ctx-download-package');
     const disconnectItem = ctxMenu.querySelector('#ctx-disconnect');
-
-    // Quick-connect: 2+ selected document nodes (for exactly 2: first → second)
-    if (connectItem) {
-      connectItem.style.display = count === 2 && !hasPlan ? 'block' : 'none';
-      connectItem.textContent = 'Connect';
-      connectItem.title = 'Connect first selected → second selected';
-    }
-    // Chain by selection order
-    if (connectOrderItem) {
-      connectOrderItem.style.display = count >= 2 && !hasPlan ? 'block' : 'none';
-      connectOrderItem.textContent =
-        count === 2 ? 'Connect in selection order' : `Connect in selection order (${count})`;
-    }
-    // Spatial chain
-    if (connectSpatialItem) {
-      connectSpatialItem.style.display = count >= 2 && !hasPlan ? 'block' : 'none';
-      connectSpatialItem.textContent =
-        count === 2 ? 'Connect by position' : `Connect by position (${count})`;
-    }
-    if (attachItem) {
-      const loose = Number(options.loosePlanCount);
-      const loosePlans =
-        Number.isFinite(loose) && loose >= 0
-          ? loose
-          : Number.isFinite(Number(options.planCount))
-            ? Number(options.planCount)
-            : hasPlan
-              ? 1
-              : 0;
-      const mixed = count >= 2 && loosePlans >= 1 && !!options.hasDocument;
-      attachItem.style.display = mixed ? 'block' : 'none';
-      attachItem.textContent = count === 2 ? 'Attach Plan' : `Attach Plans (${count})`;
-      attachItem.title = 'Attach selected Plans to selected document nodes';
-    }
-    if (linkItem) {
-      const loose = Number(options.loosePlanCount);
-      const planCount = Number(options.planCount);
-      const plans =
-        Number.isFinite(loose) && loose >= 0
-          ? loose
-          : Number.isFinite(planCount) && planCount >= 0
-            ? planCount
-            : hasPlan
-              ? count
-              : 0;
-      linkItem.style.display = plans >= 2 ? 'block' : 'none';
-      linkItem.textContent = plans === 2 ? 'Link Plans' : `Link Plans (${plans})`;
-      linkItem.title = 'Link selected Plans to each other (does not affect Document View)';
-    }
     if (copyPackageItem) {
       copyPackageItem.style.display = !isPlan ? 'block' : 'none';
       copyPackageItem.title =

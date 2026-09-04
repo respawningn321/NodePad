@@ -72,6 +72,7 @@ import {
   sortIdsSpatially,
   doCreateNextConnectedNode
 } from './session/graphCommands.js';
+import { menuActionsForSelection } from './session/menuActions.js';
 import {
   doToggleCollapse,
   finishExpandLayout,
@@ -99,8 +100,6 @@ import {
   setPlainIndentHelp,
   setJsonLayout,
   setCodeLanguage,
-  toggleJsonIsArray,
-  toggleYamlIsSequence,
   setJsonIsArray,
   setYamlIsSequence,
   setTitleType,
@@ -108,8 +107,6 @@ import {
   setContainerType,
   setPlainEmitHeading,
   getDocumentType,
-  getJsonIsArray,
-  getYamlIsSequence,
   getHeadAssemblySettings,
   setSidePanel
 } from './session/documentCommands.js';
@@ -508,34 +505,17 @@ async function init() {
           isHead: isHeadNode(project, nodeId),
           isActiveHead: project.activeHeadId === nodeId,
           isPlan: isContextLayerNode(ctxNode),
-          hasPlan: ids.some(id =>
-            isContextLayerNode(project.nodes.find(n => n.id === id))
-          ),
-          planCount: ids.filter(id =>
-            isContextLayerNode(project.nodes.find(n => n.id === id))
-          ).length,
-          loosePlanCount: ids.filter(id => {
-            const n = project.nodes.find(node => node.id === id);
-            return n && isContextLayerNode(n) && !n.parentId;
-          }).length,
-          hasDocument: ids.some(id => {
-            const n = project.nodes.find(node => node.id === id);
-            return n && !isContextLayerNode(n);
-          }),
-          headCount: ids.filter(id => isHeadNode(project, id)).length,
           isContainer: !!(ctxNode && ctxNode.isContainer),
           isChild: !!(ctxNode && ctxNode.parentId),
           applyIndentation: ctxNode ? ctxNode.applyIndentation !== false : true,
           codeSpacing: getHeadAssemblySettings(nodeId).codeSpacing,
-          activeDocumentType: getDocumentType(project.activeHeadId),
-          // Head's own type for residual spacing (plain only); not active type
+          // Head's own type for residual spacing (plain only)
           headDocumentType: isHeadNode(project, nodeId)
             ? getDocumentType(nodeId)
             : null,
-          jsonIsArray: getJsonIsArray(nodeId),
-          yamlIsSequence: getYamlIsSequence(nodeId),
           selectionCount: ids.length,
-          selectedIds: ids
+          selectedIds: ids,
+          menuActions: menuActionsForSelection(project, ids)
         });
       }
       // Light style update only — full re-render would be wasteful for a menu open
@@ -1419,22 +1399,6 @@ async function init() {
       } else {
         showToast('Could not reset size');
       }
-    },
-    onToggleJsonIsArray(nodeId) {
-      const id = nodeId || appShell.contextNodeId;
-      if (!id) return;
-      const next = toggleJsonIsArray(id);
-      if (next == null) return;
-      showToast(next ? 'JSON array []' : 'JSON object {}');
-      renderAll();
-    },
-    onToggleYamlIsSequence(nodeId) {
-      const id = nodeId || appShell.contextNodeId;
-      if (!id) return;
-      const next = toggleYamlIsSequence(id);
-      if (next == null) return;
-      showToast(next ? 'YAML sequence' : 'YAML mapping');
-      renderAll();
     }
   });
 

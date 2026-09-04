@@ -292,6 +292,43 @@ function planSelection(project, ids) {
 }
 
 /**
+ * Node-menu Group visibility. Plan-only (no Plan container in the selection)
+ * → Plan container. Document nodes with no Head → Group container. Heads
+ * hide Group (To File is the wrap, or the command refuses).
+ * @returns {{ show: boolean, kind: 'group'|'plan-container', count: number }}
+ */
+export function groupMenuEligibility(project, ids) {
+  const { documentIds, heads } = documentAndHeads(project, ids);
+  const { planIds, hasPlanContainer } = planSelection(project, ids);
+  if (documentIds.length === 0) {
+    return {
+      show: planIds.length >= 1 && !hasPlanContainer,
+      kind: 'plan-container',
+      count: planIds.length
+    };
+  }
+  return {
+    show: heads.length === 0,
+    kind: 'group',
+    count: documentIds.length
+  };
+}
+
+/**
+ * Node-menu To File visibility. Matches doSelectionToFile: at least one
+ * document node, at most one Head.
+ * @returns {{ show: boolean, count: number, headCount: number }}
+ */
+export function toFileMenuEligibility(project, ids) {
+  const { documentIds, heads } = documentAndHeads(project, ids);
+  return {
+    show: documentIds.length >= 1 && heads.length <= 1,
+    count: documentIds.length,
+    headCount: heads.length
+  };
+}
+
+/**
  * Multi-select → Group: wrap non-Head document nodes in a Group container.
  * All-Plan selection → wrap loose Plan Nodes in a Plan container.
  * One Head in the selection → To File (promote). Two or more Heads → refuse.

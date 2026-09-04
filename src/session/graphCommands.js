@@ -197,6 +197,66 @@ export function tryAttach(aId, bId) {
   return { ok: true };
 }
 
+function splitSelection(project, ids) {
+  const docs = [];
+  const plans = [];
+  const loosePlans = [];
+  const seen = new Set();
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    const node = project.nodes.find(n => n.id === id);
+    if (!node) continue;
+    seen.add(id);
+    if (isContextLayerNode(node)) {
+      plans.push(id);
+      if (!node.parentId) loosePlans.push(id);
+    } else if (isDocumentLayerNode(node)) {
+      docs.push(id);
+    }
+  }
+  return { docs, plans, loosePlans };
+}
+
+/**
+ * Node-menu Attach visibility: at least one loose Plan and one document node.
+ * Nested Plans cannot Attach, so they do not count.
+ * @returns {{ show: boolean, count: number }}
+ */
+export function attachMenuEligibility(project, ids) {
+  const { docs, plans, loosePlans } = splitSelection(project, ids);
+  return {
+    show: loosePlans.length >= 1 && docs.length >= 1,
+    count: docs.length + plans.length
+  };
+}
+
+/**
+ * Node-menu Link visibility: two or more loose Plans. Nested Plans cannot Link.
+ * @returns {{ show: boolean, count: number }}
+ */
+export function linkMenuEligibility(project, ids) {
+  const { loosePlans } = splitSelection(project, ids);
+  return {
+    show: loosePlans.length >= 2,
+    count: loosePlans.length
+  };
+}
+
+/**
+ * Node-menu Connect visibility. Document-only selection; pair Connect is
+ * exactly two nodes, order/spatial chains are two or more.
+ * @returns {{ showPair: boolean, showChain: boolean, count: number }}
+ */
+export function connectMenuEligibility(project, ids) {
+  const { docs, plans } = splitSelection(project, ids);
+  const documentOnly = plans.length === 0 && docs.length >= 2;
+  return {
+    showPair: documentOnly && docs.length === 2,
+    showChain: documentOnly,
+    count: docs.length
+  };
+}
+
 /**
  * Attach every selected Plan to every selected document node.
  * @returns {{ ok: boolean, created?: number, reason?: string }}
@@ -204,14 +264,7 @@ export function tryAttach(aId, bId) {
 export function tryAttachSelection(ids) {
   const project = getProject();
   const list = resolveSelectionIds(ids);
-  const plans = [];
-  const docs = [];
-  for (const id of list) {
-    const node = project.nodes.find(n => n.id === id);
-    if (!node) continue;
-    if (isContextLayerNode(node)) plans.push(id);
-    else if (isDocumentLayerNode(node)) docs.push(id);
-  }
+  const { plans, docs } = splitSelection(project, list);
   if (plans.length === 0 || docs.length === 0) {
     return { ok: false, reason: 'Select a Plan and a document node to attach' };
   }
@@ -264,15 +317,7 @@ export function tryLink(aId, bId) {
 export function tryLinkSelection(ids) {
   const project = getProject();
   const list = resolveSelectionIds(ids);
-  const plans = [];
-  const seen = new Set();
-  for (const id of list) {
-    if (seen.has(id)) continue;
-    const node = project.nodes.find(n => n.id === id);
-    if (!node || !isContextLayerNode(node)) continue;
-    seen.add(id);
-    plans.push(id);
-  }
+  const { plans } = splitSelection(project, list);
   if (plans.length < 2) {
     return { ok: false, reason: 'Select two Plans to link' };
   }
