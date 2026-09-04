@@ -7,7 +7,7 @@ import { shortcutModKey } from './shortcuts.js';
 import { normalizeRecentProjects } from '../model/appSettings.js';
 
 /**
- * @param {{ contextLayerVisible?: boolean, newProjectShowPlans?: boolean }} [state]
+ * @param {{ contextLayerVisible?: boolean, newProjectShowPlans?: boolean, pcbRouting?: boolean }} [state]
  * @returns {{ id: string, label: string, hint: string, checked: boolean }[]}
  */
 export function getSettingsCatalog(state = {}) {
@@ -35,6 +35,12 @@ export function getSettingsCatalog(state = {}) {
       label: 'Show assembly order',
       hint: 'Number chips on canvas nodes in Document View order',
       checked: state.showAssemblyIndex === true
+    },
+    {
+      id: 'pcb-routing',
+      label: 'PCB routing',
+      hint: 'Orthogonal fewest-turn connections. Off keeps the usual curves.',
+      checked: state.pcbRouting === true
     }
   ];
 }
@@ -146,6 +152,7 @@ export function getRecentProjectRows(recents) {
  *   getState?: () => {
  *     contextLayerVisible?: boolean,
  *     newProjectShowPlans?: boolean,
+ *     pcbRouting?: boolean,
  *     recentProjects?: { name?: string, path?: string }[],
  *     frontierApiKey?: string,
  *     transportKind?: string,

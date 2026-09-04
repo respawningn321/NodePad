@@ -3,16 +3,18 @@
  */
 
 import { getReachableNodes } from '../model/assembler.js';
-import { isHeadNode, isEdgeDrawnOnCanvas } from '../model/node.js';
+import { isHeadNode, isEdgeDrawnOnCanvas, isHiddenOnCanvas } from '../model/node.js';
 import { getDescendantIds } from '../model/hierarchy.js';
 import { isDocumentPathEdge, edgeVisualKind } from '../model/layers.js';
 import {
   getBottomHandle,
   getTopHandle,
   getFlowHandle,
+  getNodeVisualHeight,
   contextEdgeRoute
 } from '../utils.js';
 import { isFlowPathEdge, edgeSourcePort, edgeTargetPort } from '../model/edge.js';
+import { routeEdge, sampleRoute } from './edgeRoute.js';
 
 const COLORS = {
   cyan: '#7DCFFF',
@@ -32,6 +34,103 @@ let disconnectIconEl = null;
 let hoverPathEl = null;
 /** Edge id highlighted as insert drop target while dragging a free node */
 let insertTargetEdgeId = null;
+/** App setting: orthogonal fewest-turn routes. Default off. */
+let pcbRoutingEnabled = false;
+/** Last project passed to renderEdges — used by the drag ghost. */
+let routeProject = null;
+
+/** @param {boolean} on */
+export function setPcbRouting(on) {
+  pcbRoutingEnabled = on === true;
+}
+
+function rectContains(rect, pt) {
+  return (
+    pt.x >= rect.x &&
+    pt.x <= rect.x + rect.width &&
+    pt.y >= rect.y &&
+    pt.y <= rect.y + rect.height
+  );
+}
+
+function obstaclesForPorts(project, sourceNode, targetNode, from, to) {
+  if (!pcbRoutingEnabled || !project?.nodes) return [];
+  const skip = new Set([sourceNode?.id, targetNode?.id]);
+  const out = [];
+  for (const n of project.nodes) {
+    if (!n || skip.has(n.id)) continue;
+    if (isHiddenOnCanvas(project, n)) continue;
+    const pos = n.position || { x: 0, y: 0 };
+    const rect = {
+      x: pos.x,
+      y: pos.y,
+      width: n.width || 320,
+      height: getNodeVisualHeight(n, isHeadNode(project, n))
+    };
+    // Nested-in-container: the parent well contains both ports, but is not
+    // a node the line should detour around. Overlapping leaves still count.
+    if (
+      n.isContainer &&
+      rectContains(rect, from) &&
+      rectContains(rect, to)
+    ) {
+      continue;
+    }
+    out.push(rect);
+  }
+  return out;
+}
+
+function routedGeometry(project, sourceNode, targetNode, from, to, kind) {
+  return routeEdge({
+    from,
+    to,
+    kind,
+    style: pcbRoutingEnabled ? 'pcb' : 'cubic',
+    obstacles: obstaclesForPorts(project, sourceNode, targetNode, from, to)
+  });
+}
+
+function edgePorts(project, edge, sourceNode, targetNode) {
+  const kind = edgeVisualKind(project, edge);
+  const isAttach = kind === 'attach';
+  const isLink = kind === 'link';
+  const isFlow = !isAttach && !isLink && isFlowPathEdge(edge);
+  const sideRouted = isAttach || isLink;
+  const attach = sideRouted
+    ? contextEdgeRoute(sourceNode, targetNode, {
+        fromIsHead: isHeadNode(project, sourceNode),
+        toIsHead: isHeadNode(project, targetNode)
+      })
+    : null;
+  const from = sideRouted
+    ? attach.from
+    : isFlow
+      ? getFlowHandle(
+          sourceNode,
+          isHeadNode(project, sourceNode),
+          edgeSourcePort(edge)
+        )
+      : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
+  const to = sideRouted
+    ? attach.to
+    : isFlow
+      ? getFlowHandle(
+          targetNode,
+          isHeadNode(project, targetNode),
+          edgeTargetPort(edge)
+        )
+      : getTopHandle(targetNode);
+  return {
+    isAttach,
+    isLink,
+    isFlow,
+    sideRouted,
+    from,
+    to,
+    routeKind: sideRouted || isFlow ? 'side' : 'vertical'
+  };
+}
 
 /** Initialize the connection layer */
 export function initConnectionLayer(wrapperEl, edgeClickCb) {
@@ -74,6 +173,7 @@ function ensureFlowArrowMarker() {
 }
 
 export function renderEdges(project, reachable = null) {
+  routeProject = project || null;
   if (!svgEl) return;
   const prevHover = hoverEdgeId;
   clearHoverState();
@@ -87,43 +187,14 @@ export function renderEdges(project, reachable = null) {
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     if (!sourceNode || !targetNode) continue;
-    const kind = edgeVisualKind(project, edge);
     if (!isEdgeDrawnOnCanvas(project, edge)) continue;
 
-    const isAttach = kind === 'attach';
-    const isLink = kind === 'link';
-    const isFlow = !isAttach && !isLink && isFlowPathEdge(edge);
-    const sideRouted = isAttach || isLink;
-    const route = sideRouted
-      ? contextEdgeRoute(sourceNode, targetNode, {
-          fromIsHead: isHeadNode(project, sourceNode),
-          toIsHead: isHeadNode(project, targetNode)
-        })
-      : null;
-    const from = sideRouted
-      ? route.from
-      : isFlow
-        ? getFlowHandle(
-            sourceNode,
-            isHeadNode(project, sourceNode),
-            edgeSourcePort(edge)
-          )
-        : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-    const to = sideRouted
-      ? route.to
-      : isFlow
-        ? getFlowHandle(
-            targetNode,
-            isHeadNode(project, targetNode),
-            edgeTargetPort(edge)
-          )
-        : getTopHandle(targetNode);
+    const ports = edgePorts(project, edge, sourceNode, targetNode);
+    const { isAttach, isLink, isFlow, sideRouted, from, to, routeKind } = ports;
     const isActive = !sideRouted && reachable.has(edge.source) && reachable.has(edge.target);
-    const d = sideRouted || isFlow ? createSidePath(from, to) : createConnectionPath(from, to);
-    const mid =
-      sideRouted || isFlow
-        ? attachBezierPoint(from, to, 0.5)
-        : cubicBezierPoint(from, to, 0.5);
+    const routed = routedGeometry(project, sourceNode, targetNode, from, to, routeKind);
+    const d = routed.d;
+    const mid = routed.mid;
 
     const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     group.classList.add('edge-group');
@@ -142,6 +213,7 @@ export function renderEdges(project, reachable = null) {
             : `edge ${isActive ? 'active' : 'inactive'}`
     );
     pathEl.dataset.edgeId = edge.id;
+    pathEl.style.strokeLinejoin = 'round';
 
     if (isAttach) {
       pathEl.style.stroke = COLORS.orange;
@@ -222,42 +294,18 @@ export function renderEdges(project, reachable = null) {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
       if (sourceNode && targetNode) {
-        const kind = edgeVisualKind(project, edge);
-        const isAttach = kind === 'attach';
-        const isLink = kind === 'link';
-        const isFlow = !isAttach && !isLink && isFlowPathEdge(edge);
-        const sideRouted = isAttach || isLink;
-        const route = sideRouted
-          ? contextEdgeRoute(sourceNode, targetNode, {
-              fromIsHead: isHeadNode(project, sourceNode),
-              toIsHead: isHeadNode(project, targetNode)
-            })
-          : null;
-        const from = sideRouted
-          ? route.from
-          : isFlow
-            ? getFlowHandle(
-                sourceNode,
-                isHeadNode(project, sourceNode),
-                edgeSourcePort(edge)
-              )
-            : getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
-        const to = sideRouted
-          ? route.to
-          : isFlow
-            ? getFlowHandle(
-                targetNode,
-                isHeadNode(project, targetNode),
-                edgeTargetPort(edge)
-              )
-            : getTopHandle(targetNode);
-        const mid =
-          sideRouted || isFlow
-            ? attachBezierPoint(from, to, 0.5)
-            : cubicBezierPoint(from, to, 0.5);
+        const ports = edgePorts(project, edge, sourceNode, targetNode);
+        const routed = routedGeometry(
+          project,
+          sourceNode,
+          targetNode,
+          ports.from,
+          ports.to,
+          ports.routeKind
+        );
         const isActive =
-          !sideRouted && reachable.has(edge.source) && reachable.has(edge.target);
-        showEdgeHover(prevHover, pathEl, mid, isActive);
+          !ports.sideRouted && reachable.has(edge.source) && reachable.has(edge.target);
+        showEdgeHover(prevHover, pathEl, routed.mid, isActive);
       }
     }
   }
@@ -406,10 +454,11 @@ export function findEdgeNearPoints(project, points, threshold = 20, opts = {}) {
     if (!isEdgeDrawnOnCanvas(project, edge)) continue;
     const from = getBottomHandle(sourceNode, isHeadNode(project, sourceNode));
     const to = getTopHandle(targetNode);
+    const routed = routedGeometry(project, sourceNode, targetNode, from, to, 'vertical');
 
-    // Dense sample along the curve
+    // Dense sample along the same geometry used for rendering
     for (let i = 0; i <= 24; i++) {
-      const p = cubicBezierPoint(from, to, i / 24);
+      const p = sampleRoute(routed, i / 24);
       for (const pt of points) {
         if (pt == null || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
         const dx = p.x - pt.x;
@@ -527,7 +576,15 @@ export function createTempLine(startX, startY, endX, endY, kind = 'path') {
   const from = { x: startX, y: startY };
   const to = { x: endX, y: endY };
   const sideRouted = kind === 'attach' || kind === 'link' || kind === 'flow';
-  const d = sideRouted ? createSidePath(from, to) : createConnectionPath(from, to);
+  const d = routeEdge({
+    from,
+    to,
+    kind: sideRouted ? 'side' : 'vertical',
+    style: pcbRoutingEnabled ? 'pcb' : 'cubic',
+    obstacles: obstaclesForPorts(routeProject, null, null, from, to).filter(
+      (rect) => !rectContains(rect, from)
+    )
+  }).d;
   const stroke =
     kind === 'link'
       ? COLORS.yellow
@@ -566,51 +623,4 @@ export function removeTempLine() {
   }
 }
 
-/** Gentle cubic curve bottom → top */
-function createConnectionPath(from, to) {
-  const dy = Math.abs(to.y - from.y);
-  const controlOffset = Math.max(40, dy * 0.45);
-  return `M ${from.x} ${from.y} C ${from.x} ${from.y + controlOffset}, ${to.x} ${to.y - controlOffset}, ${to.x} ${to.y}`;
-}
 
-/** Side-to-side cubic (Flow ports and Attach/Link diamonds). */
-function createSidePath(from, to) {
-  const mx = (from.x + to.x) / 2;
-  return `M ${from.x} ${from.y} C ${mx} ${from.y}, ${mx} ${to.y}, ${to.x} ${to.y}`;
-}
-
-function attachBezierPoint(from, to, t) {
-  const mx = (from.x + to.x) / 2;
-  const p0 = from;
-  const p1 = { x: mx, y: from.y };
-  const p2 = { x: mx, y: to.y };
-  const p3 = to;
-  const u = 1 - t;
-  const tt = t * t;
-  const uu = u * u;
-  const uuu = uu * u;
-  const ttt = tt * t;
-  return {
-    x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
-    y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
-  };
-}
-
-/** Point on the same cubic used for rendering (control points match createConnectionPath) */
-function cubicBezierPoint(from, to, t) {
-  const dy = Math.abs(to.y - from.y);
-  const controlOffset = Math.max(40, dy * 0.45);
-  const p0 = from;
-  const p1 = { x: from.x, y: from.y + controlOffset };
-  const p2 = { x: to.x, y: to.y - controlOffset };
-  const p3 = to;
-  const u = 1 - t;
-  const tt = t * t;
-  const uu = u * u;
-  const uuu = uu * u;
-  const ttt = tt * t;
-  return {
-    x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
-    y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
-  };
-}

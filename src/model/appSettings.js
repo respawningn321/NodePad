@@ -17,6 +17,7 @@ export const RECENT_PROJECTS_CAP = 10;
  *   newProjectShowPlans: boolean,
  *   alwaysShowFlowPorts: boolean,
  *   showAssemblyIndex: boolean,
+ *   pcbRouting: boolean,
  *   recentProjects: RecentProject[],
  *   frontierApiKey: string
  * }} AppSettings
@@ -28,6 +29,7 @@ export function defaultAppSettings() {
     newProjectShowPlans: false,
     alwaysShowFlowPorts: false,
     showAssemblyIndex: false,
+    pcbRouting: false,
     recentProjects: [],
     frontierApiKey: ''
   };
@@ -65,6 +67,7 @@ export function normalizeAppSettings(raw) {
   next.newProjectShowPlans = raw.newProjectShowPlans === true;
   next.alwaysShowFlowPorts = raw.alwaysShowFlowPorts === true;
   next.showAssemblyIndex = raw.showAssemblyIndex === true;
+  next.pcbRouting = raw.pcbRouting === true;
   next.recentProjects = normalizeRecentProjects(raw.recentProjects);
   next.frontierApiKey = typeof raw.frontierApiKey === 'string' ? raw.frontierApiKey : '';
   return next;

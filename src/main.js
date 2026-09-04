@@ -170,7 +170,7 @@ import {
   updateSelectionStyles,
   updateDocumentViewFocus
 } from './view/nodeView.js';
-import { initConnectionLayer, renderEdges } from './view/connectionLayer.js';
+import { initConnectionLayer, renderEdges, setPcbRouting } from './view/connectionLayer.js';
 import {
   initCodeView,
   showSidePanel,
@@ -289,6 +289,7 @@ function renderAll() {
     'always-show-flow-ports',
     prefs.alwaysShowFlowPorts === true
   );
+  setPcbRouting(prefs.pcbRouting === true);
   renderAllNodes(
     project,
     getSelectedIds(),
@@ -756,6 +757,7 @@ async function init() {
         newProjectShowPlans: prefs.newProjectShowPlans === true,
         alwaysShowFlowPorts: prefs.alwaysShowFlowPorts === true,
         showAssemblyIndex: prefs.showAssemblyIndex === true,
+        pcbRouting: prefs.pcbRouting === true,
         recentProjects: prefs.recentProjects,
         frontierApiKey: prefs.frontierApiKey,
         transportKind: transport.kind,
@@ -791,6 +793,15 @@ async function init() {
         writeAppSettings({
           ...readAppSettings(),
           showAssemblyIndex: checked
+        });
+        if (settingsPanel) settingsPanel.sync();
+        renderAll();
+        return;
+      }
+      if (id === 'pcb-routing') {
+        writeAppSettings({
+          ...readAppSettings(),
+          pcbRouting: checked
         });
         if (settingsPanel) settingsPanel.sync();
         renderAll();
