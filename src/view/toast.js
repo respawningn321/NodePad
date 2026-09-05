@@ -357,6 +357,18 @@ export function messageForFrame(ok, opts = {}) {
 }
 
 /**
+ * Auto-organize (Tidy) document-layer layout.
+ * @param {boolean} ok
+ * @param {{ empty?: boolean, moved?: number }} [opts]
+ * @returns {string}
+ */
+export function messageForAutoOrganize(ok, opts = {}) {
+  if (!ok || opts.empty) return 'Nothing to tidy';
+  if (!opts.moved) return 'Already tidy';
+  return 'Tidied';
+}
+
+/**
  * Feedback for Duplicate (keyboard or context menu).
  * @param {object|object[]|null|undefined} copies
  */

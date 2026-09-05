@@ -154,6 +154,7 @@ Only nodes **reachable** from the Active Head on the document path appear in Doc
 - Sidebar **⚙** opens Settings: New / Open / Save, keyboard shortcuts, **Show plans**, and **Show plans on new projects**
 - **Ctrl/Cmd+/** opens the shortcuts list
 - Sidebar **Frame** fits the selection, or the Active path, or visible nodes
+- Sidebar **Tidy** auto-organizes document nodes (selection, or the Active path): align stacks and Group container rows, even spacing. Plans stay put.
 
 ---
 

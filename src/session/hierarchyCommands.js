@@ -1,6 +1,6 @@
 /**
  * Hierarchy / container commands — Nest chrome, Group / To File, move, resize,
- * collapse, apply-indent. Session-framed with undo + autosave.
+ * collapse, apply-indent, Auto-organize. Session-framed with undo + autosave.
  *
  * Graph topology for Structural drop (Unparent / Insert / Nest) is applied via
  * structuralDrop.applyStructuralDrop; this module owns store-backed commands
@@ -40,8 +40,10 @@ import {
   CONTAINER_MIN_H,
   getMinContainerFrameHeight
 } from '../model/containerGeometry.js';
+import { autoOrganize } from '../model/autoOrganize.js';
 import {
   getProject,
+  getSelectedIds,
   pushUndo,
   popUndo,
   scheduleAutosave,
@@ -487,4 +489,29 @@ export function finishExpandLayout(nodeId) {
 /** Store measured height after render */
 export function doSetNodeHeight(nodeId, height) {
   setNodeHeight(getProject(), nodeId, height);
+}
+
+/**
+ * One-click tidy: align + even spacing on the document layer.
+ * Selection if any, else the Active Head’s document path. Plans stay put.
+ * @param {string[]} [ids] optional override (captured selection, or [] for path)
+ * @returns {{
+ *   ok: boolean,
+ *   reason?: string,
+ *   scope?: string,
+ *   moved?: number,
+ *   ids?: string[]
+ * }}
+ */
+export function doAutoOrganize(ids) {
+  const project = getProject();
+  const list = Array.isArray(ids) ? ids : getSelectedIds();
+  pushUndo();
+  const result = autoOrganize(project, { selectedIds: list });
+  if (!result.ok || !result.moved) {
+    popUndo();
+    return result;
+  }
+  scheduleAutosave();
+  return result;
 }

@@ -81,7 +81,8 @@ import {
   doGroupSelection,
   doSelectionToFile,
   doRemoveFromContainer,
-  doResetNodeSize
+  doResetNodeSize,
+  doAutoOrganize
 } from './session/hierarchyCommands.js';
 import {
   doSetActiveHead,
@@ -142,7 +143,8 @@ import {
   messageForTestTransport,
   messageForExportDocument,
   messageForCopyDocument,
-  messageForFrame
+  messageForFrame,
+  messageForAutoOrganize
 } from './view/toast.js';
 import { createShortcutsPanel } from './view/shortcuts.js';
 import { createSettingsPanel } from './view/settings.js';
@@ -1145,6 +1147,11 @@ async function init() {
         return;
       }
       setViewport(result.viewport, { notify: true });
+    },
+    onAutoOrganize() {
+      const result = doAutoOrganize(getSelectedIds());
+      showToast(messageForAutoOrganize(result.ok, result));
+      if (result.ok && result.moved) renderAll();
     },
     onSetActiveHead(nodeId) {
       if (!nodeId) return;

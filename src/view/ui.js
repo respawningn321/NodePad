@@ -42,6 +42,35 @@ function makeFrameFitIcon() {
   return svg;
 }
 
+/**
+ * Discoverable chrome for the Tidy action (sidebar, next to Frame).
+ * @returns {{ id: string, label: string, hint: string }}
+ */
+export function getAutoOrganizeAction() {
+  return {
+    id: 'btn-auto-organize',
+    label: 'Tidy',
+    hint: 'Align and evenly space stacks and Group container rows. Uses the selection if any, otherwise the Active path. Plans stay put.'
+  };
+}
+
+/** Align-left stacks for the sidebar Tidy (auto-organize) tool. */
+function makeTidyIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M2 3h12M2 8h8M2 13h10');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('stroke-linecap', 'square');
+  svg.appendChild(path);
+  return svg;
+}
+
 /** Shortcut modifier label for tooltips (⌘ on Apple, Ctrl elsewhere). */
 function historyModKey() {
   if (typeof navigator === 'undefined') return 'Ctrl';
@@ -81,6 +110,7 @@ export function initUI(handlers) {
     onNewPlanAtCenter,
     onTogglePlans,
     onFrameView,
+    onAutoOrganize,
     onCodeSpacing,
     onIndentSize,
     onPlainIndentHelp,
@@ -234,6 +264,7 @@ export function initUI(handlers) {
   sidebar.className = 'sidebar';
 
   const frameAction = getFrameAction();
+  const tidyAction = getAutoOrganizeAction();
   const tools = [
     {
       icon: '⚙',
@@ -264,6 +295,13 @@ export function initUI(handlers) {
       action: onFrameView,
       id: frameAction.id,
       label: frameAction.label
+    },
+    {
+      iconEl: makeTidyIcon,
+      title: `${tidyAction.label} — ${tidyAction.hint}`,
+      action: onAutoOrganize,
+      id: tidyAction.id,
+      label: tidyAction.label
     }
   ];
 
