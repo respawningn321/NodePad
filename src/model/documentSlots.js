@@ -1,20 +1,107 @@
 /**
- * Document View slots — writable title/body plus protected Head chrome.
+ * Document View slots — annotated emit vocabulary plus writeback.
  *
- * The Dual-path emit lives in the assembler / translators. This module is the
- * slot-editor surface: join, write policy, and highlight ownership. Views
- * render the segments; they do not parse the assembled dump.
+ * Translators yield chrome / title / body segments. assemble() joins them.
+ * This module owns the segment helpers, highlight owners, Dual-path field
+ * rebuild, and applySlotWrite. Views paint and forward text.
  *
  * See Decisions §8 and ADR-0001 (annotated emit, not a format-sensitive tree).
  */
 
 import { emitDocument } from './assembler.js';
-import { joinDocumentSegments } from './documentSegments.js';
 
-export { joinDocumentSegments };
+/** @typedef {'chrome'|'title'|'body'} SlotKind */
 
-/** @typedef {import('./documentSegments.js').SlotKind} SlotKind */
-/** @typedef {import('./documentSegments.js').DocumentSegment} DocumentSegment */
+/**
+ * @typedef {object} DocumentSegment
+ * @property {SlotKind} kind
+ * @property {string} text
+ * @property {string} [nodeId]
+ * @property {'title'|'content'} [field]
+ * @property {string} [placeholder]
+ * @property {string} [role]
+ */
+
+/**
+ * Assembled Document View text is the join of emit segments.
+ * @param {DocumentSegment[]|null|undefined} segments
+ * @returns {string}
+ */
+export function joinDocumentSegments(segments) {
+  if (!segments || segments.length === 0) return '';
+  let out = '';
+  for (const seg of segments) {
+    if (seg && seg.text != null) out += String(seg.text);
+  }
+  return out;
+}
+
+/**
+ * @param {DocumentSegment[]} out
+ * @param {unknown} text
+ * @param {object} [extra]
+ */
+export function pushChrome(out, text, extra = {}) {
+  if (text == null || text === '') return;
+  out.push({ kind: 'chrome', text: String(text), ...extra });
+}
+
+/**
+ * @param {DocumentSegment[]} out
+ * @param {object} node
+ * @param {object} [extra]
+ */
+export function pushTitle(out, node, extra = {}) {
+  if (!node || !node.id) return;
+  const { text, ...rest } = extra;
+  out.push({
+    kind: 'title',
+    field: 'title',
+    nodeId: node.id,
+    text: text != null ? String(text) : String(node.title ?? ''),
+    ...rest
+  });
+}
+
+/**
+ * @param {DocumentSegment[]} out
+ * @param {object} node
+ * @param {object} [extra]
+ */
+export function pushBody(out, node, extra = {}) {
+  if (!node || !node.id) return;
+  const { text, placeholder, ...rest } = extra;
+  out.push({
+    kind: 'body',
+    field: 'content',
+    nodeId: node.id,
+    text: text != null ? String(text) : String(node.content ?? ''),
+    placeholder: placeholder != null ? placeholder : '',
+    ...rest
+  });
+}
+
+/**
+ * Dual-path inverse of emit split: join writable slot pieces with newlines.
+ * Empty pieces are kept so splitNonEmptyLines remains the empty-line policy.
+ * @param {Iterable<unknown>|null|undefined} texts
+ * @returns {string}
+ */
+export function joinSlotFieldTexts(texts) {
+  if (!texts) return '';
+  return [...texts].map(t => String(t ?? '')).join('\n');
+}
+
+/**
+ * Rebuild a node field from Dual-path slot pieces (inverse of emit split).
+ * @param {object} node
+ * @param {string} field
+ * @param {Iterable<unknown>|null|undefined} texts
+ * @returns {boolean}
+ */
+export function applySlotFieldFromTexts(node, field, texts) {
+  return applySlotWrite(node, field, joinSlotFieldTexts(texts));
+}
 
 /**
  * @param {DocumentSegment|null|undefined} seg

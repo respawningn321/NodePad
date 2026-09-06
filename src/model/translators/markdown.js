@@ -34,7 +34,7 @@ import {
   pushChrome,
   pushTitle,
   pushBody
-} from '../documentSegments.js';
+} from '../documentSlots.js';
 
 // Re-export structure constants/normalizers for existing markdown.js importers
 export {
@@ -169,7 +169,7 @@ function listItemBody(node) {
 
 /**
  * Title chrome + writable title for one node.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {MdNode} node
  */
 function emitTitleSeg(out, node) {
@@ -205,7 +205,7 @@ function emitTitleSeg(out, node) {
 
 /**
  * Body chrome + writable body for a non-list-container node.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {MdNode} node
  */
 function emitContentSeg(out, node) {
@@ -385,7 +385,7 @@ export function assembleMarkdown(roots) {
 /**
  * Annotated emit for a Markdown forest.
  * @param {MdNode[]} roots
- * @returns {import('../documentSegments.js').DocumentSegment[]}
+ * @returns {import('../documentSlots.js').DocumentSegment[]}
  */
 export function emitMarkdown(roots) {
   if (!roots || roots.length === 0) return [];
@@ -395,7 +395,7 @@ export function emitMarkdown(roots) {
 }
 
 /**
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {MdNode[]} nodes
  */
 function emitMarkdownBlocks(out, nodes) {

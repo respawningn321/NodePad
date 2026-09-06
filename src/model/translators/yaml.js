@@ -25,7 +25,7 @@ import {
   pushChrome,
   pushTitle,
   pushBody
-} from '../documentSegments.js';
+} from '../documentSlots.js';
 
 /**
  * Non-empty trimmed lines (Dual-path). Re-export from documentStructure.
@@ -56,7 +56,7 @@ export function splitNonEmptyLines(text) {
  *
  * @param {YamlAssemblyNode[]} roots
  * @param {YamlTranslateOptions} [options]
- * @returns {import('../documentSegments.js').DocumentSegment[]}
+ * @returns {import('../documentSlots.js').DocumentSegment[]}
  */
 export function emitYaml(roots, options = {}) {
   if (!roots || roots.length === 0) return [];
@@ -92,7 +92,7 @@ export function translateYaml(roots, options = {}) {
 
 /**
  * `key: value` or `key:` + nested block at `depth`.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {YamlAssemblyNode} node
  * @param {number} depth
  * @param {{ unit: string }} ctx
@@ -105,7 +105,7 @@ function emitMappingEntry(out, node, depth, ctx) {
 
 /**
  * YAML key as a title slot, with quoting chrome when formatKey quotes.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {YamlAssemblyNode} node
  */
 function emitYamlKey(out, node) {
@@ -127,7 +127,7 @@ function emitYamlKey(out, node) {
 
 /**
  * Body of a node as mapping value (not including the key).
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {YamlAssemblyNode} node
  * @param {number} depth
  * @param {{ unit: string }} ctx
@@ -287,7 +287,7 @@ function isJunkMappingEntry(node) {
 
 /**
  * Free-form content as one sequence item at depth (the `- ` line depth).
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {YamlAssemblyNode} node
  * @param {string} content
  * @param {number} depth
@@ -311,7 +311,7 @@ function emitContentAsSeqItem(out, node, content, depth, ctx) {
 
 /**
  * Sequence item for a child node at `depth` (indent of the `-`).
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {YamlAssemblyNode} node
  * @param {number} depth
  * @param {{ unit: string }} ctx
@@ -363,8 +363,8 @@ function emitSequenceItem(out, node, depth, ctx) {
  * Re-prefix a block indented as if under a key at `depth` so the first line
  * is `depth + "- "` and continuations align (ticket 3.9 nested items).
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
- * @param {import('../documentSegments.js').DocumentSegment[]} inner
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} inner
  * @param {number} depth
  * @param {{ unit: string }} ctx
  */

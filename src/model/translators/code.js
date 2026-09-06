@@ -12,7 +12,7 @@ import {
   pushChrome,
   pushTitle,
   pushBody
-} from '../documentSegments.js';
+} from '../documentSlots.js';
 
 /**
  * Comment wrappers a Code Head injects around a title.
@@ -54,6 +54,28 @@ export function commentGutter(linePrefix, text) {
 }
 
 /**
+ * Live Document View chrome for a Code title. View paints this; it does not
+ * choose language comment wrappers.
+ * @param {unknown} language
+ * @param {string} [text]
+ * @returns {{
+ *   prefix: string,
+ *   suffix: string,
+ *   linePrefix: string|null,
+ *   gutter: string
+ * }}
+ */
+export function codeTitleCommentChrome(language, text = '') {
+  const wrap = commentWrappers(language, text);
+  return {
+    prefix: wrap.prefix,
+    suffix: wrap.suffix,
+    linePrefix: wrap.linePrefix,
+    gutter: wrap.linePrefix ? commentGutter(wrap.linePrefix, text) : wrap.prefix
+  };
+}
+
+/**
  * Wrap a title as a language comment. Empty / whitespace titles → ''.
  * @param {string} title
  * @param {unknown} language
@@ -88,7 +110,7 @@ export function commentForTitle(title, language) {
  *
  * @param {CodeAssemblyItem[]} items
  * @param {CodeTranslateOptions} [options]
- * @returns {import('../documentSegments.js').DocumentSegment[]}
+ * @returns {import('../documentSlots.js').DocumentSegment[]}
  */
 export function emitCode(items, options = {}) {
   if (!items || items.length === 0) return [];
@@ -122,7 +144,7 @@ export function emitCode(items, options = {}) {
 }
 
 /**
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {CodeAssemblyItem} item
  * @param {unknown} language
  * @param {string} commentLang

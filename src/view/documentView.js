@@ -15,6 +15,7 @@ import {
 import {
   buildDocumentSlots,
   isWritableSegment,
+  joinSlotFieldTexts,
   slotHighlightOwners
 } from '../model/documentSlots.js';
 import { getSidePanel, SIDE_PANEL_DOCUMENT } from '../model/project.js';
@@ -25,7 +26,7 @@ import {
   insertPlainNewline
 } from './fieldEditing.js';
 import { buildDocumentViewStructureBar } from './structureChrome.js';
-import { commentWrappers, commentGutter } from '../model/translators/code.js';
+import { codeTitleCommentChrome } from '../model/translators/code.js';
 
 /** @type {HTMLElement|null} */
 let codeEl = null;
@@ -358,7 +359,7 @@ function collectSlotFieldText(el, nodeId, field) {
     `.dv-slot[data-node-id="${nodeId}"][data-field="${field}"]`
   );
   if (!slots || slots.length <= 1) return getEditablePlainText(el);
-  return Array.from(slots, s => getEditablePlainText(s)).join('\n');
+  return joinSlotFieldTexts(Array.from(slots, s => getEditablePlainText(s)));
 }
 
 function flushSlotWrite(el) {
@@ -486,7 +487,7 @@ function syncCommentChrome(el) {
   const lang = el.dataset.commentLang;
   if (!lang) return;
   const text = getEditablePlainText(el);
-  const wrap = commentWrappers(lang, text);
+  const wrap = codeTitleCommentChrome(lang, text);
   let block = el.parentElement;
 
   if (wrap.linePrefix) {
@@ -498,7 +499,7 @@ function syncCommentChrome(el) {
       el.before(prefix);
     }
     prefix.classList.add('dv-comment-gutter');
-    setChromeText(prefix, commentGutter(wrap.linePrefix, text));
+    setChromeText(prefix, wrap.gutter);
     const suffix = block.querySelector('[data-comment-role="suffix"]');
     if (suffix) suffix.remove();
     return;
@@ -567,7 +568,7 @@ function renderSlotSegment(seg) {
 }
 
 function renderCommentGroup(prefixSeg, titleSeg, suffixSeg) {
-  const wrap = commentWrappers(titleSeg.commentLang, titleSeg.text);
+  const wrap = codeTitleCommentChrome(titleSeg.commentLang, titleSeg.text);
   const titleEl = renderSlotSegment(titleSeg);
   const prefixEl = renderSlotSegment(prefixSeg);
   const block = document.createElement('span');

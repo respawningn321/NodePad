@@ -12,7 +12,9 @@
  */
 
 import {
-  nextId,
+  createNode,
+  createHeadNode,
+  createPlanNode,
   isFileContainer,
   isPlanContainer,
   isGroupContainer,
@@ -26,9 +28,7 @@ import {
 import { promotePlanEdgesToContainer } from './contextEdges.js';
 import {
   isDocumentPathEdge,
-  isContextLayerNode,
-  LAYER_DOCUMENT,
-  LAYER_CONTEXT
+  isContextLayerNode
 } from './layers.js';
 import {
   CONTAINER_PAD,
@@ -689,31 +689,16 @@ export function wrapNodesInContainer(project, ids, opts = {}) {
   const sharedParent =
     parentIds.size === 1 ? [...parentIds][0] : null;
 
-  const container = {
-    id: nextId(),
-    title,
-    content: '',
-    position: { x: cx, y: cy },
-    width: cw,
-    height: ch,
-    collapsed: false,
-    isHead: asHead,
-    documentType: 'plain',
-    isContainer: true,
-    parentId: null,
-    children: [],
-    applyIndentation: true,
-    manualSize: false,
-    contentBandHeight: CONTAINER_CONTENT_MIN_H,
-    expandPushes: null,
-    settings: {},
-    layer: asPlanContainer ? LAYER_CONTEXT : LAYER_DOCUMENT
-  };
-  project.nodes.push(container);
-
-  if (asHead) {
-    project.activeHeadId = container.id;
-  }
+  const container = asPlanContainer
+    ? createPlanNode(project, cx, cy, title, '')
+    : asHead
+      ? createHeadNode(project, cx, cy, title, true)
+      : createNode(project, cx, cy, title, '');
+  container.position = { x: cx, y: cy };
+  container.width = cw;
+  container.height = ch;
+  container.isContainer = true;
+  container.contentBandHeight = CONTAINER_CONTENT_MIN_H;
 
   // New Plan containers stay on the canvas.
   if (

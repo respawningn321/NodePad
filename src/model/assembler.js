@@ -22,7 +22,6 @@ import { emitJson } from './translators/json.js';
 import { emitYaml } from './translators/yaml.js';
 import { emitMarkdown } from './translators/markdown.js';
 import { emitCode } from './translators/code.js';
-import { joinDocumentSegments } from './documentSegments.js';
 import {
   normalizeDocumentType,
   resolveHeadAssemblySettings,
@@ -352,7 +351,7 @@ export function assemblyIndexFor(order, nodeId) {
  *
  * @param {object} project
  * @param {{ reachable?: Set<string>, headId?: string }} [opts]
- * @returns {import('./documentSegments.js').DocumentSegment[]}
+ * @returns {import('./documentSlots.js').DocumentSegment[]}
  */
 export function emitDocument(project, opts = {}) {
   const reachable = opts.reachable || getReachableNodes(project);
@@ -415,10 +414,18 @@ export function emitDocument(project, opts = {}) {
 /**
  * Assemble Document View output for the active Head.
  * Join of emitDocument() segments — the same Dual-path emit as slots.
+ * Join is inlined so this module does not import documentSlots (that module
+ * already imports emitDocument from here).
  *
  * @param {object} project
  * @param {{ reachable?: Set<string> }} [opts] optional precomputed reachability (4.6)
  */
 export function assemble(project, opts = {}) {
-  return joinDocumentSegments(emitDocument(project, opts));
+  const segments = emitDocument(project, opts);
+  if (!segments || segments.length === 0) return '';
+  let out = '';
+  for (const seg of segments) {
+    if (seg && seg.text != null) out += String(seg.text);
+  }
+  return out;
 }

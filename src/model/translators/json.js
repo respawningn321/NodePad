@@ -34,7 +34,7 @@ import {
   pushChrome,
   pushTitle,
   pushBody
-} from '../documentSegments.js';
+} from '../documentSlots.js';
 
 /**
  * Escape a string for use as a JSON object key (always double-quoted).
@@ -175,7 +175,7 @@ export function applySmartCommasToLines(content) {
  *
  * @param {JsonAssemblyNode[]} roots
  * @param {JsonTranslateOptions} [options]
- * @returns {import('../documentSegments.js').DocumentSegment[]}
+ * @returns {import('../documentSlots.js').DocumentSegment[]}
  */
 export function emitJson(roots, options = {}) {
   if (!roots || roots.length === 0) return [];
@@ -214,7 +214,7 @@ export function translateJson(roots, options = {}) {
 
 /**
  * Emit object entries (key: value).
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode[]} nodes
  * @param {number} depth indent depth when multi-line
  * @param {{ unit: string, compact: boolean }} ctx
@@ -237,7 +237,7 @@ function emitObjectEntries(out, nodes, depth, ctx, inline) {
 
 /**
  * `"key"` with quotes as chrome and the JSON-string interior as the title slot.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  */
 function emitJsonKey(out, node) {
@@ -288,7 +288,7 @@ function isEmptyArrayElement(node) {
  * so container children ≡ leaf lines for the same element texts.
  * Nested arrays/containers still go through full emitValue.
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {number} depth
  * @param {{ unit: string, compact: boolean }} ctx
@@ -318,7 +318,7 @@ function emitArrayElementFromNode(out, node, depth, ctx) {
  * Free-form content is left alone for typing; only structural wrappers / smart
  * commas between pieces are added.
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {number} depth depth of the key line / element line
  * @param {{ unit: string, compact: boolean }} ctx
@@ -350,7 +350,7 @@ function emitValue(out, node, depth, ctx) {
  *   blanks kept; continuation lines indented to the key’s depth.
  * - Multi-line compact (dual-path pieces): non-empty lines joined with smart commas.
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {number} depth indent depth of the key line / element line
@@ -390,7 +390,7 @@ function emitScalarValue(out, node, content, depth, ctx) {
  * Pretty multi-line free-form value: first line stays on the key line;
  * later non-empty lines get the same depth pad as array elements at `depth`.
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} text already smart-comma’d (or raw multi-line)
  * @param {number} depth
@@ -441,7 +441,7 @@ function emitPrettyValueLines(out, node, text, depth, ctx, preserveInterior = fa
  * pretty  → multi-line [ … ]
  * compact → single line [ … ]
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {number} depth
@@ -465,7 +465,7 @@ function emitLeafArray(out, node, content, depth, ctx) {
 
 /**
  * Format this node's Dual-path content lines as [ … ] pretty or compact.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string[]} pieces
  * @param {number} depth
@@ -513,7 +513,7 @@ function emitArrayFromLinePieces(out, node, pieces, depth, ctx) {
  * compact → entire node on one line (children folded inline)
  * pretty  → multi-line with indented children (one child node per line)
  *
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
@@ -558,7 +558,7 @@ function emitBracketBlock(out, node, content, kids, depth, ctx, asArray) {
 
 /**
  * Compact object container: `{ k: v, k: v }` on one line.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
@@ -588,7 +588,7 @@ function emitCompactObjectContainer(out, node, content, kids, depth, ctx) {
 
 /**
  * Pretty (multi-line) object container body.
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids
@@ -652,7 +652,7 @@ function emitObjectContainerPretty(out, node, content, kids, depth, ctx, forcePr
 
 /**
  * Array container: content lines + child nodes → element list (≡ leaf path).
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {JsonAssemblyNode} node
  * @param {string} content
  * @param {JsonAssemblyNode[]} kids

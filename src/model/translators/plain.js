@@ -23,7 +23,7 @@ import {
   pushChrome,
   pushTitle,
   pushBody
-} from '../documentSegments.js';
+} from '../documentSlots.js';
 
 /**
  * Prefix each non-empty line with `depth` indent units.
@@ -100,7 +100,7 @@ export function firstLineIndent(text, depth, unit = '  ') {
  *
  * @param {PlainAssemblyItem[]} items
  * @param {PlainTranslateOptions} [options]
- * @returns {import('../documentSegments.js').DocumentSegment[]}
+ * @returns {import('../documentSlots.js').DocumentSegment[]}
  */
 export function emitPlain(items, options = {}) {
   if (!items || items.length === 0) return [];
@@ -148,7 +148,7 @@ export function emitPlain(items, options = {}) {
 }
 
 /**
- * @param {import('../documentSegments.js').DocumentSegment[]} out
+ * @param {import('../documentSlots.js').DocumentSegment[]} out
  * @param {PlainAssemblyItem} item
  * @param {string} raw
  * @param {number} depth
