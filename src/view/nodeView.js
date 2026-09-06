@@ -354,6 +354,22 @@ export function renderAllNodes(
   }
 }
 
+/**
+ * After in-place title/body/slot edits (no full node rebuild), measure
+ * frames from the live DOM and refit Container wells so nested children
+ * stay inside the border.
+ *
+ * @param {object} project
+ */
+export function syncCanvasFramesFromDom(project) {
+  if (!wrapperEl || !project?.nodes) return;
+  const hiddenIds = new Set();
+  for (const node of project.nodes) {
+    if (isHiddenOnCanvas(project, node)) hiddenIds.add(node.id);
+  }
+  writebackNodeGeometry(wrapperEl, project, hiddenIds);
+}
+
 /** Lightweight position update without full re-render */
 export function updateNodePosition(nodeId, x, y) {
   if (!wrapperEl) return;

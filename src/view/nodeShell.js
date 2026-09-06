@@ -16,10 +16,13 @@ import {
   isDocumentLayerNode,
   isContextLayerVisible
 } from '../model/layers.js';
-import { ensureHierarchyFields } from '../model/hierarchy.js';
+import { ensureHierarchyFields, getNode } from '../model/hierarchy.js';
 import {
   getWellHeightForFrame,
-  clampContentBandHeight
+  clampContentBandHeight,
+  fitContainerAndAncestors,
+  CONTAINER_MIN_W,
+  CONTAINER_MIN_H
 } from '../model/containerGeometry.js';
 import { getCollapsedHeight } from '../model/portGeometry.js';
 import { canExposePathPort } from '../model/edge.js';
@@ -368,9 +371,49 @@ export function buildNodeHeaderShell(project, node, flags, actions = {}) {
 }
 
 /**
+ * Paint fitted Container frames (and well min-height) from the model.
+ * Used after writeback refits wells so the current DOM matches without
+ * a second full rebuild.
+ *
+ * @param {HTMLElement} wrapperEl
+ * @param {object} project
+ * @param {string[]} seedIds nodes whose ancestor Containers should sync
+ */
+export function paintFittedContainers(wrapperEl, project, seedIds) {
+  if (!wrapperEl || !project?.nodes) return;
+  const seen = new Set();
+  for (const id of seedIds || []) {
+    let cur = getNode(project, id);
+    const guard = new Set();
+    while (cur) {
+      if (guard.has(cur.id)) break;
+      guard.add(cur.id);
+      if (cur.isContainer && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        const nodeEl = wrapperEl.querySelector(
+          `[data-node-id="${cur.id}"] > .node`
+        );
+        if (nodeEl && !cur.collapsed) {
+          const head = isHeadNode(project, cur);
+          nodeEl.style.width = (cur.width || CONTAINER_MIN_W) + 'px';
+          nodeEl.style.height = (cur.height || CONTAINER_MIN_H) + 'px';
+          const well = nodeEl.querySelector('.container-children-well');
+          if (well) {
+            well.style.minHeight = getWellHeightForFrame(cur, head) + 'px';
+          }
+        }
+      }
+      cur = cur.parentId ? getNode(project, cur.parentId) : null;
+    }
+  }
+}
+
+/**
  * Geometry writeback from measured DOM after a full node re-render.
  * Owns content-band height for Containers and free-node auto height.
- * Collapsed nodes get collapsed height; expanded Containers keep fitted height.
+ * Collapsed nodes get collapsed height; expanded Containers keep fitted height
+ * until a nested child's measured frame (or the Container's content band)
+ * changes, then wells refit so children stay inside the border.
  *
  * @param {HTMLElement} wrapperEl
  * @param {object} project
@@ -379,31 +422,57 @@ export function buildNodeHeaderShell(project, node, flags, actions = {}) {
 export function writebackNodeGeometry(wrapperEl, project, hiddenIds) {
   if (!wrapperEl || !project?.nodes) return;
 
+  const changedIds = [];
   for (const node of project.nodes) {
     if (hiddenIds.has(node.id)) continue;
     const head = isHeadNode(project, node);
     if (node.collapsed) {
-      node.height = getCollapsedHeight(head);
+      const next = getCollapsedHeight(head);
+      if (node.height !== next) {
+        node.height = next;
+        changedIds.push(node.id);
+      }
       continue;
     }
-    // Expanded containers keep fitted height from hierarchy (don't shrink to content)
+    // Expanded containers: measure content band; frame comes from fit.
     if (node.isContainer) {
-      // Measure content band so layout math matches rendered chrome
       const bandEl = wrapperEl.querySelector(
         `[data-node-id="${node.id}"] .container-content-band`
       );
       if (bandEl) {
         const h = bandEl.offsetHeight;
         if (h > 0) {
-          node.contentBandHeight = clampContentBandHeight(h);
+          const next = clampContentBandHeight(h);
+          if (node.contentBandHeight !== next) {
+            node.contentBandHeight = next;
+            changedIds.push(node.id);
+          }
         }
       }
       continue;
     }
     const nodeEl = wrapperEl.querySelector(`[data-node-id="${node.id}"] > .node`);
     if (nodeEl) {
-      node.height = nodeEl.offsetHeight || node.height;
+      let changed = false;
+      const nextH = nodeEl.offsetHeight || node.height;
+      if (nextH && nextH !== node.height) {
+        node.height = nextH;
+        changed = true;
+      }
+      const nextW = nodeEl.offsetWidth || node.width;
+      if (nextW && nextW !== node.width) {
+        node.width = nextW;
+        changed = true;
+      }
+      if (changed) changedIds.push(node.id);
     }
+  }
+
+  for (const id of changedIds) {
+    fitContainerAndAncestors(project, id);
+  }
+  if (changedIds.length) {
+    paintFittedContainers(wrapperEl, project, changedIds);
   }
 }
 

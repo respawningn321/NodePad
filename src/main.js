@@ -167,7 +167,8 @@ import {
   initNodeView,
   renderAllNodes,
   updateSelectionStyles,
-  updateDocumentViewFocus
+  updateDocumentViewFocus,
+  syncCanvasFramesFromDom
 } from './view/nodeView.js';
 import { initConnectionLayer, renderEdges, setPcbRouting } from './view/connectionLayer.js';
 import {
@@ -475,16 +476,13 @@ async function init() {
     onToggleCollapse: handleToggleCollapse,
     onTitleChange(nodeId, value) {
       updateNodeField(nodeId, 'title', value);
+      syncCanvasFramesFromDom(getState());
       // Debounce assembly — title edits are keystroke-heavy (4.6)
       scheduleCodeViewUpdate();
     },
     onContentChange(nodeId, value) {
       updateNodeField(nodeId, 'content', value);
-      const nodeEl = wrapperEl.querySelector(`[data-node-id="${nodeId}"] > .node`);
-      const node = getState().nodes.find(n => n.id === nodeId);
-      if (node && nodeEl && !node.collapsed) {
-        node.height = nodeEl.offsetHeight;
-      }
+      syncCanvasFramesFromDom(getState());
       // Edges rAF + Document View debounced (no full node rebuild)
       renderLight();
     },
@@ -645,6 +643,7 @@ async function init() {
             el.textContent = value;
           }
         }
+        syncCanvasFramesFromDom(getState());
         // Slot editor is the source — do not rebuild Document View (caret).
         scheduleEdgesRender();
       },
