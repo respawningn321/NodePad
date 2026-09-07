@@ -38,6 +38,7 @@ ehthumbs.db
 *.tmp
 *.temp
 .cache/
+tmp/
 
 # Optional local env (none required for v0.1; block if added later)
 .env
