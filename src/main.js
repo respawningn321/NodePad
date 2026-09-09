@@ -1,6 +1,6 @@
 /**
  * NodePad — Main Entry Point
- * Visual node-based document organizer (v0.1)
+ * Visual node-based document organizer (v0.3-test)
  * Pure HTML/CSS/JS — Zero Dependencies
  */
 
@@ -22,6 +22,7 @@ import {
   copyActiveDocument
 } from './model/documentExport.js';
 import { copyPackage, downloadPackage } from './model/packageText.js';
+import { readPackageSteeringNote } from './view/packageView.js';
 import {
   isLiveTransportConfigured,
   readProjectTransport,
@@ -972,12 +973,13 @@ async function init() {
 
   async function handleCopyPackage(nodeId = getSelected()) {
     try {
-      const result = await copyPackage(getState(), nodeId);
+      const extras = { steeringNote: readPackageSteeringNote() };
+      const result = await copyPackage(getState(), nodeId, extras);
       if (!result.ok) {
         showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
         return;
       }
-      rememberLastPackage(nodeId);
+      rememberLastPackage(nodeId, extras);
       showToast(
         messageForPackage(true, {
           action: 'copy',
@@ -1013,7 +1015,9 @@ async function init() {
       console.warn('paste reply clipboard failed', err);
       return;
     }
-    const result = pastePackageReply(nodeId, text);
+    const result = pastePackageReply(nodeId, text, {
+      task: readPackageSteeringNote()
+    });
     showToast(messageForPasteReply(result.ok, { reason: result.reason }));
     renderAll();
   }
@@ -1299,7 +1303,9 @@ async function init() {
       const nodeId =
         appShell.contextNodeId || getSelectedIds()[getSelectedIds().length - 1];
       try {
-        const result = await downloadPackage(getState(), nodeId);
+        const result = await downloadPackage(getState(), nodeId, {
+          steeringNote: readPackageSteeringNote()
+        });
         if (!result.ok) {
           showToast(messageForPackage(false, { reason: result.reason, empty: !nodeId }));
           return;

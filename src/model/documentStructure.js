@@ -81,6 +81,12 @@ export function readCodeLanguage(headNode) {
   return normalizeCodeLanguage(settings.codeLanguage);
 }
 
+/** Display label for a Code Head language (Package document-type module). */
+export function codeLanguageLabel(value) {
+  const lang = normalizeCodeLanguage(value);
+  return CODE_LANGUAGE_LABELS[lang] || CODE_LANGUAGE_LABELS[DEFAULT_CODE_LANGUAGE];
+}
+
 /**
  * @param {object} headNode
  * @param {unknown} language

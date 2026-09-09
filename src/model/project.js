@@ -123,6 +123,7 @@ const NODE_KNOWN_KEYS = new Set([
   'settings',
   'layer',
   'lastPackage',
+  'lastPackageTask',
   'lastReply',
   'pendingReview'
 ]);
@@ -390,6 +391,9 @@ function normalizeNode(n) {
     lastReply: typeof n.lastReply === 'string' ? n.lastReply : '',
     pendingReview: n.pendingReview === true
   };
+  if (typeof n.lastPackageTask === 'string') {
+    node.lastPackageTask = n.lastPackageTask;
+  }
   // Forward-compatible: keep unknown node fields (ticket 4.3)
   copyUnknownKeys(n, node, NODE_KNOWN_KEYS);
   return node;
@@ -541,6 +545,9 @@ export function serializeProject(project) {
       };
       if (typeof n.lastPackage === 'string' && n.lastPackage) {
         out.lastPackage = n.lastPackage;
+      }
+      if (typeof n.lastPackageTask === 'string') {
+        out.lastPackageTask = n.lastPackageTask;
       }
       if (typeof n.lastReply === 'string' && n.lastReply) {
         out.lastReply = n.lastReply;

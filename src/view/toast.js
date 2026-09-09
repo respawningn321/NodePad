@@ -195,9 +195,6 @@ export function messageForPasteReply(ok, opts = {}) {
   if (opts.reason === 'parse-failed') {
     return 'Could not parse reply — showing raw';
   }
-  if (opts.reason === 'node-mismatch') {
-    return 'Reply is for a different node — showing raw';
-  }
   if (opts.reason === 'copy-unavailable' || opts.reason === 'copy-failed') {
     return 'Could not read clipboard';
   }
@@ -220,9 +217,6 @@ export function messageForSendPackage(ok, opts = {}) {
   }
   if (opts.reason === 'parse-failed') {
     return 'Could not parse reply — showing raw';
-  }
-  if (opts.reason === 'node-mismatch') {
-    return 'Reply is for a different node — showing raw';
   }
   if (!ok) return 'Could not send';
   return 'Sent to model';
@@ -278,9 +272,6 @@ export function messageForResendPackage(ok, opts = {}) {
   if (opts.reason === 'parse-failed') {
     return 'Could not parse reply — showing raw';
   }
-  if (opts.reason === 'node-mismatch') {
-    return 'Reply is for a different node — showing raw';
-  }
   if (!ok) return 'Could not resend';
   return 'Resent to model';
 }
@@ -322,7 +313,7 @@ export function messageForPackage(ok, opts = {}) {
         ? `Downloaded ${opts.fileName}`
         : 'Package downloaded'
       : 'Package copied';
-  if (opts.ambiguous) return `${base}. Used the Active Head as the goal`;
+  if (opts.ambiguous) return `${base}. Used the Active Head for document type`;
   return base;
 }
 

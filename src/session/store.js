@@ -135,20 +135,21 @@ function clearEditIfOutsideSelection() {
   }
 }
 
-/** @type {(() => void)|null} */
-let projectReplaceHook = null;
+/** @type {(() => void)[]} */
+const projectReplaceHooks = [];
 
 /**
- * Mail registers dismissed review-tab reset so New / Open / restore
- * cannot hide a still-pending reply via reused node ids.
+ * Register a New / Open / restore reset (dismissed tabs, Task drafts).
+ * Hooks append so Mail and Package View can both register.
  * @param {(() => void)|null} fn
  */
 export function setProjectReplaceHook(fn) {
-  projectReplaceHook = typeof fn === 'function' ? fn : null;
+  if (typeof fn !== 'function') return;
+  if (!projectReplaceHooks.includes(fn)) projectReplaceHooks.push(fn);
 }
 
 function notifyProjectReplace() {
-  if (projectReplaceHook) projectReplaceHook();
+  for (const fn of projectReplaceHooks) fn();
 }
 
 /** Queue localStorage autosave only (does not change disk dirty). */

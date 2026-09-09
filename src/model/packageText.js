@@ -1,8 +1,8 @@
 /**
- * Plain-text package builder — 0.3 contract (Decisions §5).
+ * Plain-text package builder — 0.3 outbound contract.
  *
- * One document node. Goal / purpose = Head + Head-attached Plans.
- * Attached Plans = direct + Group covering on leaves. Linked Plans = one hop.
+ * One document node. Skill + document-type module + Context + Section + Task.
+ * Head title/content stay out. Head-attached Plans flatten into Context.
  * Plan container = one payload. Collapse → title only.
  */
 
@@ -24,12 +24,49 @@ import {
   copyTextToClipboard,
   exportTextToDisk
 } from './documentExport.js';
+import {
+  normalizeDocumentType,
+  readCodeLanguage,
+  codeLanguageLabel
+} from './documentStructure.js';
 
-const INSTRUCTION = 'Work on the following unit.';
-const EMPTY_ATTACHED = 'No plans attached';
-const NO_HEAD_GOAL = 'No file (Head)';
 export const EMPTY_PACKAGE_PREVIEW =
   'Select a document node to preview its Package.';
+
+export const PREVIOUS_OUTPUT_HEADING = '## Previous output';
+export const TWEAK_HEADING = '## Tweak';
+export const CLOSING_LINE = 'Reply with the new section body only.';
+
+const RESPONSE_SKILL = `ROLE: Section rewriter.
+RULES:
+1. Output ONLY the replacement section body (not the title unless the task explicitly says to change the title).
+2. No preamble, no closing remarks, no markdown code fences around the whole answer unless the content itself requires them.
+3. Obey Context constraints. Do not invent facts.
+4. Do not mention jobs, node ids, JSON reply schemas, or tooling.`;
+
+const TYPE_MODULES = {
+  plain: {
+    block:
+      'Plain text. Paragraphs separated by blank lines. No markdown headings required.',
+    rule5: '5. The body must be valid plain text content.'
+  },
+  markdown: {
+    block:
+      'Markdown. Preserve heading levels the section already uses. Do not wrap the entire answer in a single fence.',
+    rule5: '5. The body must be valid markdown content.'
+  },
+  json: {
+    block:
+      'JSON object/array only. No trailing commentary. Pretty-print with 2-space indent.',
+    rule5:
+      '5. Output the JSON document itself — not wrapped in another object such as {"content":"..."} .'
+  },
+  yaml: {
+    block:
+      'YAML only. No --- document markers unless already present. 2-space indent.',
+    rule5: '5. Output raw YAML only — not wrapped in JSON.'
+  }
+};
 
 /**
  * Download name: package-<project>-<node>.txt
@@ -105,16 +142,38 @@ function resolveOwningHead(project, nodeId) {
   const owners = owningHeads(project, nodeId);
   if (owners.length === 0) return { head: null, ambiguous: false };
   if (owners.length === 1) return { head: owners[0], ambiguous: false };
-  // Decisions §5.4: when more than one Head can reach the unit, use the
-  // Active Head and toast. Only mark ambiguous when that tie-break applies —
-  // a non-owning Active Head must not be claimed as the goal.
+  // When more than one Head can reach the unit, use the Active Head for
+  // document type. Only mark ambiguous when that tie-break applies.
   const active = owners.find(h => h.id === project.activeHeadId);
   if (active) return { head: active, ambiguous: true };
   return { head: owners[0], ambiguous: false };
 }
 
+/**
+ * Owning Head for Package document type (orphan → none).
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
+ */
+export function packageOwningHead(project, nodeId) {
+  if (!project || !nodeId) return { head: null, ambiguous: false };
+  const node = getNode(project, nodeId);
+  if (!node) return { head: null, ambiguous: false };
+  return resolveOwningHead(project, nodeId);
+}
+
+/**
+ * Document type for extract / the type module. Orphan → plain.
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
+ */
+export function packageDocumentType(project, nodeId) {
+  const { head } = packageOwningHead(project, nodeId);
+  return normalizeDocumentType(head?.documentType);
+}
+
 function planTitle(plan) {
-  return (plan.title || '').trim() || plan.id;
+  // Never fall back to node id — outbound must not include ids.
+  return (plan.title || '').trim() || 'untitled';
 }
 
 function sortPlans(plans) {
@@ -127,13 +186,12 @@ function sortPlans(plans) {
 }
 
 /**
- * One Plan payload. Plan container = title/body then children in well order.
- * Collapsed Plan or Plan container → title only.
+ * Nested Plan-container children as body text (not independent list items).
  * @param {object} project
  * @param {object} plan
  * @returns {string}
  */
-function formatPlanPayload(project, plan) {
+function formatPlanInner(project, plan) {
   if (!plan) return '';
   const title = planTitle(plan);
   if (plan.collapsed) return title;
@@ -144,7 +202,7 @@ function formatPlanPayload(project, plan) {
     for (const cid of getChildIds(project, plan.id)) {
       const child = getNode(project, cid);
       if (!child || !isContextLayerNode(child)) continue;
-      const chunk = formatPlanPayload(project, child);
+      const chunk = formatPlanInner(project, child);
       if (chunk) {
         parts.push('');
         parts.push(chunk);
@@ -152,6 +210,31 @@ function formatPlanPayload(project, plan) {
     }
   }
   return parts.join('\n');
+}
+
+/**
+ * One Context list item: `- <title>: <body>`. Collapse → title only.
+ * @param {object} project
+ * @param {object} plan
+ * @returns {string}
+ */
+function formatPlanItem(project, plan) {
+  const title = planTitle(plan);
+  if (plan.collapsed) return `- ${title}`;
+  const body = plan.content == null ? '' : String(plan.content);
+  const parts = [];
+  if (body) parts.push(body);
+  if (isPlanContainer(plan)) {
+    for (const cid of getChildIds(project, plan.id)) {
+      const child = getNode(project, cid);
+      if (!child || !isContextLayerNode(child)) continue;
+      const chunk = formatPlanInner(project, child);
+      if (chunk) parts.push(chunk);
+    }
+  }
+  const payload = parts.join('\n\n');
+  if (!payload) return `- ${title}`;
+  return `- ${title}: ${payload}`;
 }
 
 /**
@@ -195,27 +278,9 @@ function ancestorGroupIds(project, node) {
   return ids;
 }
 
-function formatHeadGoal(head) {
-  if (!head) return NO_HEAD_GOAL;
-  const title = (head.title || '').trim();
-  const content = head.content == null ? '' : String(head.content).trim();
-  if (title && content) return `${title}\n\n${content}`;
-  if (title) return title;
-  if (content) return content;
-  return NO_HEAD_GOAL;
-}
-
-function formatGoal(head, project, goalPlans) {
-  const headText = formatHeadGoal(head);
-  if (!goalPlans.length) return headText;
-  const payloads = goalPlans.map(p => formatPlanPayload(project, p)).filter(Boolean);
-  if (!payloads.length) return headText;
-  return [headText, ...payloads].join('\n\n');
-}
-
-function formatPlanSection(project, plans, emptyLine) {
-  if (!plans.length) return emptyLine;
-  return plans.map(p => formatPlanPayload(project, p)).join('\n\n');
+function formatPlanList(project, plans) {
+  if (!plans.length) return 'None.';
+  return plans.map(p => formatPlanItem(project, p)).join('\n');
 }
 
 function linkedPlansFrom(project, shippedIds) {
@@ -237,11 +302,188 @@ function linkedPlansFrom(project, shippedIds) {
   return sortPlans(linked);
 }
 
+/** Whole-reply (or whole-answer fence) envelope unwrap only — never a `{`…`}` slice. */
+function bodyFromPreviousOutput(text) {
+  const raw = text == null ? '' : String(text);
+  const trimmed = raw.trim();
+  if (!trimmed) return raw;
+  const candidates = [trimmed];
+  const fence = trimmed.match(
+    /^```(?:[a-zA-Z0-9_+-]*)\s*\r?\n([\s\S]*?)\r?\n```\s*$/
+  );
+  if (fence) candidates.push(fence[1].trim());
+  for (const candidate of candidates) {
+    try {
+      const data = JSON.parse(candidate);
+      if (
+        data &&
+        typeof data === 'object' &&
+        !Array.isArray(data) &&
+        typeof data.content === 'string' &&
+        Object.keys(data).every(
+          k =>
+            k === 'content' ||
+            k === 'nodeId' ||
+            k === 'title' ||
+            k === 'notes' ||
+            k === 'version'
+        )
+      ) {
+        return data.content;
+      }
+    } catch {
+      /* try next candidate */
+    }
+  }
+  return raw;
+}
+
+function documentTypeModule(head) {
+  const kind = normalizeDocumentType(head?.documentType);
+  if (kind === 'code') {
+    const label = codeLanguageLabel(readCodeLanguage(head));
+    return {
+      block: `${label} module/source code only. No markdown fences. No prose.`,
+      rule5: '5. Output source only — no prose, no fences.'
+    };
+  }
+  return TYPE_MODULES[kind] || TYPE_MODULES.plain;
+}
+
+function collectAttachedPlans(project, node, head) {
+  const shipped = new Set();
+  const attachedPlans = [];
+
+  const addFrom = docIds => {
+    for (const [id, plan] of plansAttachedTo(project, docIds)) {
+      if (shipped.has(id)) continue;
+      shipped.add(id);
+      attachedPlans.push(plan);
+    }
+  };
+
+  // Head-attached Plans are Plans, not Head settings — they ship in Attached.
+  if (head) addFrom(new Set([head.id]));
+
+  const attachTargets = new Set();
+  if (!node.isHead) attachTargets.add(node.id);
+  if (isLeafDocument(node)) {
+    for (const gid of ancestorGroupIds(project, node)) {
+      attachTargets.add(gid);
+    }
+  }
+  addFrom(attachTargets);
+  sortPlans(attachedPlans);
+  return { attachedPlans, shipped };
+}
+
+/**
+ * Task / previous output / tweak for this attempt.
+ * Pending review freezes Task; otherwise the live steering note is Task.
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
+ * @param {{ steeringNote?: unknown, resend?: boolean, task?: unknown, previousOutput?: unknown, tweak?: unknown }} [extras]
+ */
+export function resolvePackageAttempt(project, nodeId, extras = {}) {
+  const node = nodeId ? getNode(project, nodeId) : null;
+  const steering =
+    extras.steeringNote != null ? String(extras.steeringNote) : '';
+  const storedTask =
+    node && typeof node.lastPackageTask === 'string' ? node.lastPackageTask : null;
+  const lastReply =
+    node && typeof node.lastReply === 'string' ? node.lastReply : '';
+  const asResend =
+    extras.resend === true || !!(node && node.pendingReview === true);
+
+  if (extras.task != null && extras.previousOutput == null && extras.tweak == null && !asResend) {
+    return { task: String(extras.task) };
+  }
+
+  if (asResend) {
+    const task =
+      extras.task != null
+        ? String(extras.task)
+        : storedTask != null
+          ? storedTask
+          : '';
+    const previousOutput =
+      extras.previousOutput != null ? String(extras.previousOutput) : lastReply;
+    const tweak = extras.tweak != null ? String(extras.tweak) : steering;
+    return { task, previousOutput, tweak };
+  }
+
+  // Until a Job is awaiting review, live Task wins so Copy/Send match this attempt.
+  const task = extras.task != null ? String(extras.task) : steering;
+  return { task };
+}
+
+/**
+ * Task vs Tweak field for Package View. Task is always available for Copy;
+ * Tweak is only for a live Resend. Frozen Task is read-only until Accept/Reject.
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
+ * @param {{ liveConfigured?: boolean, task?: unknown, tweak?: unknown }} [extras]
+ */
+export function packageSteeringState(project, nodeId, extras = {}) {
+  const node = nodeId ? getNode(project, nodeId) : null;
+  if (!node || !isDocumentLayerNode(node)) {
+    return {
+      visible: false,
+      role: 'task',
+      value: '',
+      readOnly: false,
+      placeholder: 'Task for this send'
+    };
+  }
+  const pending = node.pendingReview === true;
+  const live = extras.liveConfigured === true;
+  if (pending) {
+    return {
+      visible: live,
+      role: 'tweak',
+      value: extras.tweak != null ? String(extras.tweak) : '',
+      readOnly: false,
+      placeholder: 'Tweak for this attempt'
+    };
+  }
+  return {
+    visible: true,
+    role: 'task',
+    value: extras.task != null ? String(extras.task) : '',
+    readOnly: false,
+    placeholder: 'Task for this send'
+  };
+}
+
+/**
+ * Persist last package text. Freeze original Task only when a Job is awaiting
+ * review (or freezeTask is set). Copy does not freeze.
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
+ * @param {string} text
+ * @param {unknown} [task]
+ * @param {{ freezeTask?: boolean }} [opts]
+ */
+export function rememberPackageSnapshot(project, nodeId, text, task, opts = {}) {
+  const node = getNode(project, nodeId);
+  if (!node || !isDocumentLayerNode(node)) return false;
+  node.lastPackage = String(text ?? '');
+  const taskText = String(task ?? '');
+  const freeze =
+    opts.freezeTask === true ||
+    (opts.freezeTask !== false && node.pendingReview === true && taskText !== '');
+  if (freeze && typeof node.lastPackageTask !== 'string') {
+    node.lastPackageTask = taskText;
+  }
+  return true;
+}
+
 /**
  * Build a package for one document node.
  *
  * @param {object} project
  * @param {string|null|undefined} nodeId
+ * @param {{ task?: unknown, previousOutput?: unknown, tweak?: unknown }} [options]
  * @returns {{
  *   ok: boolean,
  *   reason?: string,
@@ -250,7 +492,7 @@ function linkedPlansFrom(project, shippedIds) {
  *   ambiguousOwner?: boolean
  * }}
  */
-export function buildPackage(project, nodeId) {
+export function buildPackage(project, nodeId, options = {}) {
   if (!project || !nodeId) {
     return { ok: false, reason: 'no-selection' };
   }
@@ -261,74 +503,75 @@ export function buildPackage(project, nodeId) {
 
   const unit = packageUnitIds(project, node);
   const { head, ambiguous } = resolveOwningHead(project, node.id);
-  const body = unit.size === 0 ? '' : assemble(project, {
-    reachable: unit,
-    headId: head?.id
-  });
+  const body =
+    unit.size === 0
+      ? ''
+      : assemble(project, {
+          reachable: unit,
+          headId: head?.id
+        });
 
-  const goalPlanMap = head
-    ? plansAttachedTo(project, new Set([head.id]))
-    : new Map();
-  const shipped = new Set(goalPlanMap.keys());
-  const goalPlans = sortPlans([...goalPlanMap.values()]);
-
-  const attachTargets = new Set();
-  if (!node.isHead) attachTargets.add(node.id);
-  if (isLeafDocument(node)) {
-    for (const gid of ancestorGroupIds(project, node)) {
-      attachTargets.add(gid);
-    }
-  }
-  const attachedPlans = [];
-  for (const [id, plan] of plansAttachedTo(project, attachTargets)) {
-    if (shipped.has(id)) continue;
-    shipped.add(id);
-    attachedPlans.push(plan);
-  }
-  sortPlans(attachedPlans);
-
+  const { attachedPlans, shipped } = collectAttachedPlans(project, node, head);
   const linkedPlans = linkedPlansFrom(project, shipped);
+  const typeMod = documentTypeModule(head);
+  const title = (node.title || '').trim();
+  const task = options.task != null ? String(options.task) : '';
 
-  const text = [
-    INSTRUCTION,
+  const parts = [
+    `${RESPONSE_SKILL}\n${typeMod.rule5}`,
     '',
-    '## Goal / purpose',
-    formatGoal(head, project, goalPlans),
+    '## Document type',
+    typeMod.block,
     '',
-    '## Document',
+    '## Context',
+    'Attached plans:',
+    formatPlanList(project, attachedPlans),
+    '',
+    'Linked plans:',
+    formatPlanList(project, linkedPlans),
+    '',
+    '## Section',
+    `Title: ${title}`,
+    'Body:',
     body,
     '',
-    '## Attached Plans',
-    formatPlanSection(project, attachedPlans, EMPTY_ATTACHED),
+    '## Task',
+    task,
     '',
-    '## Linked Plans (secondary)',
-    formatPlanSection(project, linkedPlans, ''),
-    ''
-  ].join('\n');
+    '## Closing',
+    CLOSING_LINE
+  ];
+
+  if (options.previousOutput != null || options.tweak != null) {
+    parts.push(
+      '',
+      PREVIOUS_OUTPUT_HEADING,
+      options.previousOutput != null
+        ? bodyFromPreviousOutput(options.previousOutput)
+        : '',
+      '',
+      TWEAK_HEADING,
+      options.tweak != null ? String(options.tweak) : ''
+    );
+  }
 
   return {
     ok: true,
-    text,
+    text: parts.join('\n'),
     fileName: packageFileName(project, node),
     ambiguousOwner: ambiguous
   };
 }
 
 /**
- * Package View preview: the same string Copy/Download emit, or empty-state
+ * Package View preview: the same string Copy/Download/Send emit, or empty-state
  * copy when the selection is not a document node (no invented dump).
  * @param {object} project
  * @param {string|null|undefined} nodeId
- * @returns {{
- *   ok: boolean,
- *   reason?: string,
- *   text: string,
- *   fileName?: string,
- *   ambiguousOwner?: boolean
- * }}
+ * @param {{ steeringNote?: unknown, resend?: boolean, task?: unknown }} [extras]
  */
-export function previewPackage(project, nodeId) {
-  const built = buildPackage(project, nodeId);
+export function previewPackage(project, nodeId, extras = {}) {
+  const built = buildPackage(project, nodeId, resolvePackageAttempt(project, nodeId, extras));
   if (!built.ok) {
     return {
       ok: false,
@@ -343,14 +586,19 @@ export function previewPackage(project, nodeId) {
  * Copy package text for a selection node.
  * @param {object} project
  * @param {string|null|undefined} nodeId
+ * @param {{ steeringNote?: unknown, resend?: boolean, task?: unknown }} [extras]
  */
-export async function copyPackage(project, nodeId) {
-  const built = buildPackage(project, nodeId);
+export async function copyPackage(project, nodeId, extras = {}) {
+  const opts = resolvePackageAttempt(project, nodeId, extras);
+  const built = buildPackage(project, nodeId, opts);
   if (!built.ok) return { ok: false, reason: built.reason || 'no-selection' };
   const copied = await copyTextToClipboard(built.text);
   if (!copied.ok) {
     return { ok: false, reason: copied.reason || 'copy-failed', fileName: built.fileName };
   }
+  rememberPackageSnapshot(project, nodeId, built.text, opts.task, {
+    freezeTask: false
+  });
   return {
     ok: true,
     action: 'copy',
@@ -364,14 +612,19 @@ export async function copyPackage(project, nodeId) {
  * Download package text for a selection node.
  * @param {object} project
  * @param {string|null|undefined} nodeId
+ * @param {{ steeringNote?: unknown, resend?: boolean, task?: unknown }} [extras]
  */
-export async function downloadPackage(project, nodeId) {
-  const built = buildPackage(project, nodeId);
+export async function downloadPackage(project, nodeId, extras = {}) {
+  const opts = resolvePackageAttempt(project, nodeId, extras);
+  const built = buildPackage(project, nodeId, opts);
   if (!built.ok) return { ok: false, reason: built.reason || 'no-selection' };
   const saved = await exportTextToDisk({
     text: built.text,
     fileName: built.fileName,
     mimeType: 'text/plain'
+  });
+  rememberPackageSnapshot(project, nodeId, built.text, opts.task, {
+    freezeTask: false
   });
   return {
     ok: true,

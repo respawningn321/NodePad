@@ -1,8 +1,105 @@
-# NodePad 0.2 release notes
+# NodePad 0.3-test release notes
+
+**Date:** 2026-09-09  
+**Audience:** friends / testers — **not** a public 0.3 launch
+
+This file stamps what master actually ships in the 0.3-test friends drop. User-facing how-to lives in the root [README](README.md). The **0.2 stamp** from 2026-08-17 is preserved at the bottom of this file and is not rewritten.
+
+License: [MIT](LICENSE).
+
+---
+
+## What 0.3-test is
+
+A visual structuring tool. The graph is the plan; the Active Head assembles into a normal document (Plain Text, JSON, YAML, Markdown, or **Code**). Launch on **port 5513**. Zero-dep daily path.
+
+Shipped for friends / testers and a **mail-room** loop (structure + Plans + Package View send/review):
+
+- One-step launch on **5513**, disk save status, Undo/Redo chrome, accurate toasts, shortcuts list
+- **Heads** + document types including **Code** (JavaScript / HTML / CSS / Python)
+- **Document View** with slot editing, **Export document**, and **Copy document**
+- **Plan Nodes** on a hidden-by-default Context layer (**never** in Document View / Export / Copy document)
+- Attach Plans to document nodes; link Plans to each other; Plan containers
+- **Packages** + **Package View**: preview, Copy/Download, **Paste reply**, **Accept / Reject / Resend**
+- **Optional live Send** (Ollama-compatible or Frontier) on the same Package text; copy/paste always works
+- Sidebar **Tidy** (document nodes only; Plans stay put)
+- **Flow ports** on Group containers (dual-axis document path)
+- **PCB routing** (app setting, default **off**)
+- Container wells (Group / File); File path stays sealed
+- Projects as `.nodepad` (Open still accepts `.json`); Save As; recents; secrets stay in app settings
+
+Empty-state onboarding is enough. A tracked sample `.nodepad` is **not** in this drop.
+
+---
+
+## What 0.3-test is not
+
+These are **out of this friends drop**. They are not forgotten work.
+
+| Deferred / parked | Destination | Owner |
+|-------------------|-------------|--------|
+| Tracked sample `.nodepad` | this drop skipped | Tyler |
+| Public launch / marketing | post-0.3-test | product |
+| MCP | later | product |
+| Codebase → graph | later | product |
+| Branches + CSV / table view | later | product |
+| Folder node | parked (0.1.5 #04) | product |
+| Plan-container polish beyond what shipped | later | product |
+| Whole-Head, whole-project, or active-path packages | later | product |
+| V2 Job package outbound | future Job direction only; master format stays | product |
+| Auto-stop launch server when the tab closes | 0.1.5 #01 (deferred) | human |
+| Full 0.3 stamp vs Decisions §15 | `.scratch/0.3.0-harden-release/` | maintainer |
+
+**Live Send is optional and shipped.** Copy-paste is the default. There is still **no MCP**. API keys never go in the project file.
+
+---
+
+## Project format (schema notes)
+
+On-disk `version` is **3**. Code keeps `PROJECT_VERSION = 3` (do not revert to 2). v2 files load as 3 with safe defaults. Unknown keys round-trip.
+
+| Field | Default when missing | Meaning |
+|-------|----------------------|---------|
+| `project.contextLayerVisible` | `false` | Show plans, persisted per project |
+| `node.layer` | `"document"` | `"context"` = Plan Node |
+| `edge.layer` | `"document"` | `"context"` for attach/link |
+| `edge.role` | `"path"` | `"attach"` (Plan → document) or `"link"` (Plan ↔ Plan) |
+| Head `documentType: "code"` + language | javascript | Code Head |
+| `sidePanel` | hidden (migrates `codeViewOpen`) | Document View / Package View |
+| Per-node last package / last reply / pending review | absent | mail-room memory |
+| Project transport kind / model / base URL | none | **no API keys** |
+
+**Compatibility**
+
+- v2 project files open; Plans stay hidden until the user shows them or creates a Plan.
+- Pre-v0.1 files (`headId`, missing version) still migrate (`activeHeadId` + `isHead`) and land on version 3.
+- Browser autosave is separate from disk Save and uses the same load path.
+- App settings (Frontier API key, PCB, always-show Flow ports, recents) are **not** in the project file.
+
+Implementation: `src/model/project.js` (`PROJECT_VERSION = 3`).
+
+---
+
+## 0.3-test may be called when
+
+| Criterion | This drop |
+|-----------|-----------|
+| Friends can clone, run starters on 5513, and trust the README | Docs aligned in this freeze |
+| Docs say 0.3-test + schema 3; package section matches live headings including Linked Plans (secondary) | README |
+| MIT LICENSE exists; README points at it | [LICENSE](LICENSE) |
+| Tag `v0.3-test` on the freeze commit | human (after live smoke) |
+| Plan never appears in Document View / Export / Copy document | shipped invariant; smoke still due |
+| No new features and no V2 package format in the freeze | docs + LICENSE + version strings only |
+
+This is **not** the public 0.3 launch and **not** the Decisions §15 stamp.
+
+---
+
+# NodePad 0.2 release notes (historical stamp)
 
 **Date:** 2026-08-17
 
-This file is the recorded 0.2 stamp: what shipped, what did not, how the on-disk project format changed, and how the release-level success criteria were reviewed.
+This section is the recorded **0.2** stamp. It is preserved as written so 0.2 history is not falsified. Current truth for friends is the **0.3-test** section above (optional live Send **does** exist now; on-disk version is **3**).
 
 User-facing how-to lives in the root [README](README.md).
 

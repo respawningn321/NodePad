@@ -2,7 +2,7 @@
  * Package mail session — Paste / Send / Accept / Reject / Resend and
  * pending-review tabs, framed with undo + autosave.
  *
- * Package text, reply parse/apply, and the live transport adapter stay in
+ * Package text, body extract/apply, and the live transport adapter stay in
  * model modules. This module is session framing (selection, undo, autosave,
  * review-tab dismiss). `fetch` stays injected on Send / Resend.
  */
@@ -50,27 +50,42 @@ export function setProjectTransport(patch) {
 /**
  * Persist last package text for a node (Copy path). No undo.
  * @param {string|null|undefined} nodeId
+ * @param {{ steeringNote?: unknown, resend?: boolean, task?: unknown }} [extras]
  */
-export function rememberLastPackage(nodeId) {
+export function rememberLastPackage(nodeId, extras = {}) {
   const project = getProject();
-  const ok = snapshotLastPackage(project, nodeId);
+  const ok = snapshotLastPackage(project, nodeId, extras);
   if (ok) scheduleAutosave();
   return ok;
 }
 
 /**
  * Paste a reply onto a document node. Stores last package + last reply; does not apply.
+ * Freezes the live Task (not Tweak) when the Job becomes pending.
  * @param {string|null|undefined} nodeId
  * @param {unknown} text
+ * @param {{ task?: unknown, steeringNote?: unknown }} [extras]
  */
-export function pastePackageReply(nodeId, text) {
+export function pastePackageReply(nodeId, text, extras = {}) {
   const project = getProject();
   if (!nodeId || !project.nodes.some(n => n.id === nodeId)) {
     return { ok: false, reason: 'no-selection', applied: false };
   }
   pushUndo();
+  const liveTask =
+    extras.task != null
+      ? String(extras.task)
+      : extras.steeringNote != null
+        ? String(extras.steeringNote)
+        : '';
   const result = receivePackageReply(project, nodeId, text);
-  if (result.ok) snapshotLastPackage(project, nodeId);
+  const node = project.nodes.find(n => n.id === nodeId);
+  if (node && node.pendingReview === true) {
+    snapshotLastPackage(project, nodeId, {
+      task: liveTask,
+      freezeTask: true
+    });
+  }
   scheduleAutosave();
   return result;
 }
@@ -107,7 +122,7 @@ export async function resendSelectedPackage(nodeId, deps = {}) {
 }
 
 /**
- * Accept a pending reply onto the node. Undo restores pre-Accept title/content.
+ * Accept a pending reply onto the node. Undo restores pre-Accept content.
  * @param {string|null|undefined} nodeId
  * @param {{ title?: string, content?: string }} [draft]
  */

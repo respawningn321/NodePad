@@ -1,34 +1,52 @@
 /**
- * Package reply contract — parse, persist last package/reply, no silent apply.
+ * Package reply — tolerant body extract, persist last package/reply, no silent apply.
  *
- * Reply schema is version 1 (independent of project version 3).
- * Paste / Send store lastReply on the node; Accept writes title/content.
+ * Primary success is the raw section body. Mail Room addressing is the tab node.
+ * Accept writes content only.
  */
 
 import { getNode } from './hierarchy.js';
 import { isDocumentLayerNode } from './layers.js';
-import { buildPackage, previewPackage, EMPTY_PACKAGE_PREVIEW } from './packageText.js';
+import { normalizeDocumentType } from './documentStructure.js';
+import { validateJson, validateYamlLite } from './validateOutput.js';
+import {
+  buildPackage,
+  previewPackage,
+  EMPTY_PACKAGE_PREVIEW,
+  packageDocumentType,
+  resolvePackageAttempt,
+  rememberPackageSnapshot,
+  PREVIOUS_OUTPUT_HEADING,
+  TWEAK_HEADING
+} from './packageText.js';
 
+export { PREVIOUS_OUTPUT_HEADING, TWEAK_HEADING };
 export const PACKAGE_REPLY_VERSION = 1;
-export const STEERING_HEADING = '## Steering note';
-export const PREVIOUS_ATTEMPT_HEADING = '## Previous attempt';
+export const STEERING_HEADING = TWEAK_HEADING;
+export const PREVIOUS_ATTEMPT_HEADING = PREVIOUS_OUTPUT_HEADING;
 export const BLEED_REPROMPT =
-  'Your previous reply was not valid JSON of the form { "version": 1, "nodeId", "title", "content", "notes" }. Reply with that object only.';
+  'Your previous reply was not a replacement section body. Reply with the new section body only — no preamble, no JSON envelope, no fences around the whole answer.';
+
+const ENVELOPE_KEYS = new Set(['content', 'nodeId', 'title', 'notes', 'version']);
 
 /**
- * @param {string} packageText
- * @param {unknown} steeringNote
+ * Last extracted section body for reprompt, or empty when extract failed.
+ * Raw lastReply stays in the Last reply panel only.
+ * @param {object} project
+ * @param {string|null|undefined} nodeId
  * @returns {string}
  */
-export function appendSteeringNote(packageText, steeringNote) {
-  const base = String(packageText || '');
-  const note = String(steeringNote || '').trim();
-  if (!note) return base;
-  return `${base}\n\n${STEERING_HEADING}\n${note}`;
+export function extractedPreviousOutput(project, nodeId) {
+  const node = getNode(project, nodeId);
+  if (!node || typeof node.lastReply !== 'string' || !node.lastReply) return '';
+  const parsed = parsePackageReply(node.lastReply, {
+    documentType: packageDocumentType(project, nodeId)
+  });
+  return parsed.ok ? parsed.reply.content : '';
 }
 
 /**
- * Resend payload: last package + previous attempt + new steering note.
+ * Resend payload: rebuild 1–6 from the graph + stored Task, plus previous body + tweak.
  * @param {object} project
  * @param {string|null|undefined} nodeId
  * @param {unknown} steeringNote
@@ -36,15 +54,14 @@ export function appendSteeringNote(packageText, steeringNote) {
  * @returns {string}
  */
 export function buildResendPayload(project, nodeId, steeringNote, fallbackPackage = '') {
-  const node = nodeId ? getNode(project, nodeId) : null;
-  const pkg =
-    (node && typeof node.lastPackage === 'string' && node.lastPackage) ||
-    fallbackPackage ||
-    '';
-  const prev = node && typeof node.lastReply === 'string' ? node.lastReply : '';
-  let text = pkg;
-  if (prev) text += `\n\n${PREVIOUS_ATTEMPT_HEADING}\n${prev}`;
-  return appendSteeringNote(text, steeringNote);
+  const opts = resolvePackageAttempt(project, nodeId, {
+    resend: true,
+    steeringNote,
+    previousOutput: extractedPreviousOutput(project, nodeId)
+  });
+  const built = buildPackage(project, nodeId, opts);
+  if (built.ok) return built.text;
+  return fallbackPackage || '';
 }
 
 /**
@@ -55,72 +72,146 @@ export function appendBleedReprompt(packageText) {
   return `${String(packageText || '')}\n\n${BLEED_REPROMPT}`;
 }
 
-/**
- * Pull a JSON object out of model output (plain or fenced).
- * @param {string} raw
- * @returns {string|null}
- */
-function extractJsonObject(raw) {
+function parseJsonValue(text) {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, value: null };
+  }
+}
+
+/** Old reply envelope or `{"content":"..."}` wrap — not a JSON document body. */
+function isEnvelopeOrContentWrap(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (typeof value.content !== 'string') return false;
+  return Object.keys(value).every(k => ENVELOPE_KEYS.has(k));
+}
+
+function isWholeAnswerFence(text) {
+  return /^```(?:[a-zA-Z0-9_+-]*)\s*\r?\n[\s\S]*\r?\n```\s*$/.test(text);
+}
+
+function wholeAnswerFenceBody(text) {
+  const m = String(text || '').match(
+    /^```(?:[a-zA-Z0-9_+-]*)\s*\r?\n([\s\S]*?)\r?\n```\s*$/
+  );
+  return m ? m[1].trim() : null;
+}
+
+/** Parse the entire reply (or a whole-answer fence) as JSON — never a substring slice. */
+function parseWholeReplyJson(trimmed) {
+  const direct = parseJsonValue(trimmed);
+  if (direct.ok) return direct;
+  const fenced = wholeAnswerFenceBody(trimmed);
+  if (fenced) return parseJsonValue(fenced);
+  return { ok: false, value: null };
+}
+
+function looksLikeEnvelopeJson(trimmed) {
+  const parsed = parseWholeReplyJson(trimmed);
+  return parsed.ok && isEnvelopeOrContentWrap(parsed.value);
+}
+
+function tryRawBody(trimmed, documentType) {
+  if (!trimmed) return null;
+  // Wrappers are later extract steps, not a clean raw body.
+  if (isWholeAnswerFence(trimmed)) return null;
+  if (looksLikeEnvelopeJson(trimmed)) return null;
+  if (tryTitleLine(trimmed)) return null;
+  if (stripOnePreamble(trimmed)) return null;
+
+  if (documentType === 'json') {
+    if (!validateJson(trimmed).ok) return null;
+    return { content: trimmed, notes: '' };
+  }
+  if (documentType === 'yaml') {
+    if (!validateYamlLite(trimmed).ok) return null;
+    return { content: trimmed, notes: '' };
+  }
+  return { content: trimmed, notes: '' };
+}
+
+function tryContentWrap(trimmed) {
+  const parsed = parseWholeReplyJson(trimmed);
+  if (!parsed.ok || !isEnvelopeOrContentWrap(parsed.value)) return null;
+  const notes =
+    typeof parsed.value.notes === 'string' ? parsed.value.notes : '';
+  return { content: parsed.value.content, notes };
+}
+
+function tryTitleLine(trimmed) {
+  const m = trimmed.match(
+    /^Title:\s*(.*)\r?\n(?:Body:\s*\r?\n)?([\s\S]*)$/i
+  );
+  if (!m) return null;
+  const body = m[2].replace(/^\s+/, '').replace(/\s+$/, '');
+  if (!body) return null;
+  return { content: body, notes: '' };
+}
+
+function stripOnePreamble(text) {
+  const think = text.match(/^<think\b[^>]*>[\s\S]*?<\/think>\s*/i);
+  if (think) return text.slice(think[0].length).trim();
+
+  const fence = text.match(
+    /^```(?:[a-zA-Z0-9_+-]*)\s*\r?\n([\s\S]*?)\r?\n```\s*$/
+  );
+  if (fence) return fence[1].trim();
+
+  const pre = text.match(
+    /^(?:here(?:'s| is| you go)|sure|of course|okay|ok|certainly|absolutely)[^\n]{0,180}\r?\n(?:\s*\r?\n)*([\s\S]+)$/i
+  );
+  if (pre) return pre[1].trim();
+
+  return null;
+}
+
+function extractBody(raw, documentType, stripped = false) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return null;
-  const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const body = fence ? fence[1].trim() : trimmed;
-  const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  return body.slice(start, end + 1);
+
+  const rawHit = tryRawBody(trimmed, documentType);
+  if (rawHit && String(rawHit.content || '').trim()) return rawHit;
+
+  const wrap = tryContentWrap(trimmed);
+  if (wrap && String(wrap.content || '').trim()) return wrap;
+
+  const titled = tryTitleLine(trimmed);
+  if (titled && String(titled.content || '').trim()) return titled;
+
+  if (!stripped) {
+    const next = stripOnePreamble(trimmed);
+    if (next && next !== trimmed) {
+      return extractBody(next, documentType, true);
+    }
+  }
+  return null;
 }
 
 /**
- * Parse a model reply into the locked schema.
+ * Parse a model reply into a section body. First clean hit wins.
  * @param {unknown} text
+ * @param {{ documentType?: unknown }} [opts]
  * @returns {{
  *   ok: boolean,
  *   reason?: string,
  *   raw: string,
- *   reply?: {
- *     version: number,
- *     nodeId: string,
- *     title: string,
- *     content: string,
- *     notes: string
- *   }
+ *   reply?: { content: string, notes: string }
  * }}
  */
-export function parsePackageReply(text) {
+export function parsePackageReply(text, opts = {}) {
   const raw = text == null ? '' : String(text);
-  const jsonText = extractJsonObject(raw);
-  if (!jsonText) {
+  const documentType = normalizeDocumentType(opts.documentType);
+  const extracted = extractBody(raw, documentType);
+  if (!extracted || !String(extracted.content || '').trim()) {
     return { ok: false, reason: 'parse-failed', raw };
   }
-  let data;
-  try {
-    data = JSON.parse(jsonText);
-  } catch {
-    return { ok: false, reason: 'parse-failed', raw };
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return { ok: false, reason: 'parse-failed', raw };
-  }
-  if (Number(data.version) !== PACKAGE_REPLY_VERSION) {
-    return { ok: false, reason: 'parse-failed', raw };
-  }
-  if (typeof data.nodeId !== 'string' || !data.nodeId) {
-    return { ok: false, reason: 'parse-failed', raw };
-  }
-  if (typeof data.title !== 'string' || typeof data.content !== 'string') {
-    return { ok: false, reason: 'parse-failed', raw };
-  }
-  const notes = typeof data.notes === 'string' ? data.notes : '';
   return {
     ok: true,
     raw,
     reply: {
-      version: PACKAGE_REPLY_VERSION,
-      nodeId: data.nodeId,
-      title: data.title,
-      content: data.content,
-      notes
+      content: extracted.content,
+      notes: extracted.notes || ''
     }
   };
 }
@@ -130,39 +221,53 @@ export function parsePackageReply(text) {
  * @param {object} project
  * @param {string|null|undefined} nodeId
  * @param {string} text
+ * @param {unknown} [task]
  * @returns {boolean}
  */
-export function recordLastPackage(project, nodeId, text) {
-  const node = getNode(project, nodeId);
-  if (!node || !isDocumentLayerNode(node)) return false;
-  node.lastPackage = String(text ?? '');
-  return true;
+export function recordLastPackage(project, nodeId, text, task) {
+  return rememberPackageSnapshot(project, nodeId, text, task);
 }
 
 /**
  * Snapshot the current computed Package as last package text.
  * @param {object} project
  * @param {string|null|undefined} nodeId
+ * @param {{ steeringNote?: unknown, resend?: boolean, task?: unknown, freezeTask?: boolean }} [extras]
  * @returns {boolean}
  */
-export function snapshotLastPackage(project, nodeId) {
-  const built = buildPackage(project, nodeId);
+export function snapshotLastPackage(project, nodeId, extras = {}) {
+  const opts = resolvePackageAttempt(project, nodeId, extras);
+  const built = buildPackage(project, nodeId, opts);
   if (!built.ok) return false;
-  return recordLastPackage(project, nodeId, built.text);
+  const freezeOpts =
+    extras.freezeTask === undefined ? {} : { freezeTask: extras.freezeTask };
+  return rememberPackageSnapshot(
+    project,
+    nodeId,
+    built.text,
+    extras.task != null ? String(extras.task) : opts.task,
+    freezeOpts
+  );
+}
+
+function parseForNode(project, nodeId, text) {
+  return parsePackageReply(text, {
+    documentType: packageDocumentType(project, nodeId)
+  });
+}
+
+function clearPackageTask(node) {
+  if (node && typeof node.lastPackageTask === 'string') {
+    delete node.lastPackageTask;
+  }
 }
 
 /**
  * Paste / receive a reply onto a document node. Never writes title/content.
+ * Addressing is this node — model nodeId is ignored.
  * @param {object} project
  * @param {string|null|undefined} nodeId
  * @param {unknown} text
- * @returns {{
- *   ok: boolean,
- *   reason?: string,
- *   applied: boolean,
- *   raw?: string,
- *   reply?: object
- * }}
  */
 export function receivePackageReply(project, nodeId, text) {
   if (!project || !nodeId) {
@@ -172,23 +277,16 @@ export function receivePackageReply(project, nodeId, text) {
   if (!node || !isDocumentLayerNode(node)) {
     return { ok: false, reason: 'no-selection', applied: false };
   }
-  const parsed = parsePackageReply(text);
+  const parsed = parseForNode(project, nodeId, text);
   node.lastReply = parsed.raw;
   if (!parsed.ok) {
+    // Keep the Job awaiting review so raw stays in the panel.
+    node.pendingReview = true;
     return {
       ok: false,
       reason: parsed.reason || 'parse-failed',
       applied: false,
       raw: node.lastReply
-    };
-  }
-  if (parsed.reply.nodeId !== nodeId) {
-    return {
-      ok: false,
-      reason: 'node-mismatch',
-      applied: false,
-      raw: node.lastReply,
-      reply: parsed.reply
     };
   }
   node.pendingReview = true;
@@ -201,7 +299,7 @@ export function receivePackageReply(project, nodeId, text) {
 }
 
 /**
- * Accept a pending reply onto the node. Writes title/content; does not lock.
+ * Accept a pending reply onto the node. Writes content only; does not lock.
  * @param {object} project
  * @param {string|null|undefined} nodeId
  * @param {{ title?: string, content?: string }} [draft]
@@ -217,7 +315,7 @@ export function applyPackageReply(project, nodeId, draft = {}) {
   if (node.pendingReview !== true) {
     return { ok: false, reason: 'no-pending', applied: false };
   }
-  const parsed = parsePackageReply(node.lastReply);
+  const parsed = parseForNode(project, nodeId, node.lastReply);
   if (!parsed.ok) {
     return {
       ok: false,
@@ -226,21 +324,20 @@ export function applyPackageReply(project, nodeId, draft = {}) {
       raw: node.lastReply
     };
   }
-  if (parsed.reply.nodeId !== nodeId) {
+  const content =
+    draft.content != null ? String(draft.content) : parsed.reply.content;
+  if (!String(content).trim()) {
     return {
       ok: false,
-      reason: 'node-mismatch',
+      reason: 'parse-failed',
       applied: false,
       raw: node.lastReply,
       reply: parsed.reply
     };
   }
-  const title = draft.title != null ? String(draft.title) : parsed.reply.title;
-  const content =
-    draft.content != null ? String(draft.content) : parsed.reply.content;
-  node.title = title;
   node.content = content;
   node.pendingReview = false;
+  clearPackageTask(node);
   return {
     ok: true,
     applied: true,
@@ -266,6 +363,7 @@ export function rejectPackageReply(project, nodeId) {
     return { ok: false, reason: 'no-pending' };
   }
   node.pendingReview = false;
+  clearPackageTask(node);
   return { ok: true, raw: node.lastReply };
 }
 
@@ -307,6 +405,7 @@ export function listPackageTabs(project, selectedId, dismissedIds = []) {
 
 /**
  * @param {object|null|undefined} node
+ * @param {object} [project]
  * @returns {{
  *   currentTitle: string,
  *   currentContent: string,
@@ -315,14 +414,16 @@ export function listPackageTabs(project, selectedId, dismissedIds = []) {
  *   notes: string
  * }|null}
  */
-export function readPendingReview(node) {
+export function readPendingReview(node, project = null) {
   if (!node || node.pendingReview !== true) return null;
-  const parsed = parsePackageReply(node.lastReply);
+  const parsed = parsePackageReply(node.lastReply, {
+    documentType: project ? packageDocumentType(project, node.id) : undefined
+  });
   if (!parsed.ok) return null;
   return {
     currentTitle: node.title || '',
     currentContent: node.content || '',
-    proposedTitle: parsed.reply.title,
+    proposedTitle: node.title || '',
     proposedContent: parsed.reply.content,
     notes: parsed.reply.notes
   };
@@ -332,21 +433,21 @@ export function readPendingReview(node) {
  * Package View body: computed preview plus last reply (raw fallback).
  * @param {object} project
  * @param {string|null|undefined} nodeId
- * @returns {{
- *   preview: string,
- *   lastReply: string,
- *   pendingReview: boolean,
- *   review: ReturnType<typeof readPendingReview>
- * }}
+ * @param {{ steeringNote?: unknown, resend?: boolean }} [extras]
  */
-export function packageViewBody(project, nodeId) {
-  const preview = previewPackage(project, nodeId);
+export function packageViewBody(project, nodeId, extras = {}) {
   const node = nodeId ? getNode(project, nodeId) : null;
   const pendingReview = !!(node && node.pendingReview === true);
+  const previewExtras = { ...extras };
+  if (pendingReview || extras.resend === true) {
+    previewExtras.resend = true;
+    previewExtras.previousOutput = extractedPreviousOutput(project, nodeId);
+  }
+  const preview = previewPackage(project, nodeId, previewExtras);
   return {
     preview: preview.text || EMPTY_PACKAGE_PREVIEW,
     lastReply: node && typeof node.lastReply === 'string' ? node.lastReply : '',
     pendingReview,
-    review: readPendingReview(node)
+    review: readPendingReview(node, project)
   };
 }

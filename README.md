@@ -2,29 +2,31 @@
 
 **A lightweight visual structuring tool that turns planning into clean, usable documents.**
 
-NodePad makes structure visible, editable, and shareable — without a heavy framework or a new visual programming language. The graph *is* the plan, and the plan produces real, readable files: Plain Text, JSON, YAML, or Markdown.
+NodePad makes structure visible, editable, and shareable — without a heavy framework or a new visual programming language. The graph *is* the plan, and the plan produces real, readable files: Plain Text, JSON, YAML, Markdown, or **Code**.
 
 > Give people a clean visual way to structure work so that both humans and smaller models can operate more reliably — while still producing normal, readable documents and files.
 
-**This is v0.2.** Release notes, project-format notes, the Decisions §7 sign-off, and the cut list are in [`RELEASE.md`](RELEASE.md).
+**This is v0.3-test**, a **friends / testers** drop — not a public launch. Empty-state onboarding is enough (no tracked sample project in this drop). How-to is this file; the shipped set and cut list are in [`RELEASE.md`](RELEASE.md).
 
 ---
 
-## What it is (v0.2)
+## What it is (v0.3-test)
 
 | You get | You do not get (by design) |
 |--------|----------------------------|
-| Free-form canvas of content nodes | A full IDE, debugger, or git client |
-| **Heads** = files with a document type | Microsoft Word / print layout |
-| Connections that define document order | n8n-style automation pipelines |
-| **Containers** for hierarchy and indentation | Hundreds of micro-operation nodes |
-| Live **Document View** assembly | Live agent, model, or MCP send |
-| **Export** / **Copy** of the assembled document | Branches, CSV/table view, Folder node |
-| **Plan Nodes** (notes on a hidden-by-default layer) | Plans leaking into Document View or export |
-| **Copy package** / **Download package** (plain text) | Whole-Head or whole-project packages |
-| Zero-dependency browser app | Build tools, npm install, frameworks |
+| Free-form canvas of content nodes | A public product launch or marketing site |
+| **Heads** = files with a document type, including **Code** (`js` / `html` / `css` / `python`) | A full IDE, debugger, git client, or syntax highlighter |
+| Connections that define document order, plus **Flow ports** on Group containers | n8n-style automation pipelines |
+| **Containers** (Group / File wells) for hierarchy and indentation | **Folder** node, branches, CSV / table view |
+| Live **Document View** assembly with slot editing | Microsoft Word / print layout |
+| **Export** / **Copy** of the assembled document | Whole-Head or whole-project packages |
+| **Plan Nodes** on a hidden-by-default layer | Plans leaking into Document View, Export, or Copy document |
+| **Package View** (mail room): preview, Copy/Download, Paste reply, Accept / Reject / Resend | MCP, an always-on agent, or on-node Send chrome |
+| **Send** optional (copy/paste always; Ollama-compatible or Frontier if you configure it) | API keys stored in the project file |
+| Sidebar **Tidy**; Settings **PCB routing** (default off) | A new build toolchain or `npm install` |
+| Zero-dependency browser app | |
 
-v0.2 is for **personal daily use** and a **mail-room** story: structure the work, attach Plans, export a real file, or copy a selection-scoped package and paste it into a chat yourself. There is no “send to agent” button.
+v0.3-test is the **mail-room** loop on one document node at a time: structure the work, attach Plans, export a real file, or send / paste a Package and review the reply in Package View. The human stays architectural authority. Copy-paste Send always works; live Send is opt-in.
 
 ---
 
@@ -34,7 +36,7 @@ v0.2 is for **personal daily use** and a **mail-room** story: structure the work
 - **One** of Node.js or Python 3 on the machine that *launches* the app (only needed to start a local static server)
 - No install of npm packages or frameworks for day-to-day use of NodePad itself
 
-**Save note:** In-place overwrite of project `.json` files uses the File System Access API (Chromium). Firefox can open/save via download fallback.
+**Save note:** In-place overwrite of project `.nodepad` files uses the File System Access API (Chromium). Firefox can open/save via download fallback. **Open** still accepts `.json`.
 
 ---
 
@@ -104,8 +106,9 @@ An empty project shows a **Start here** card (create a Head, add nodes, open Doc
 
 - Right-click empty canvas → **New Head / New File**
 - A **Head** is file config only: it never appears as text in Document View
-- On the Head, set **document type**: Plain Text, JSON, YAML, or Markdown
-- Use the Head gear (⚙) for **Head assembly settings** (spacing, indent, JSON layout, and similar)
+- On the Head, set **document type**: Plain Text, JSON, YAML, Markdown, or **Code**
+- For **Code**, pick the language on the Head: JavaScript, HTML, CSS, or Python (comment style and export extension follow the language)
+- Use the Head gear (⚙) for **Head assembly settings** (spacing, indent, JSON layout, Code language, and similar)
 
 Only one Head is **active** at a time. Right-click a Head → **Set as active**, or switch via Document View tabs.
 
@@ -124,6 +127,8 @@ Document order follows **top → bottom** edges from the Active Head:
 - Drag a handle, hold **Shift**, release on empty canvas → create a node and connect it
 - Hover an edge → scissor icon → click to disconnect
 
+**Group containers** also have left/right **Flow ports** for horizontal document path (deep purple lines). Files stay sealed: no path in or out of the File itself. Nested Groups inside a File may Flow-chain. Settings → **Always show flow connection points** (default off); ports still appear while dragging or when connected.
+
 Only nodes **reachable** from the Active Head on the document path appear in Document View (Active path).
 
 ### 4. Containers & hierarchy
@@ -137,49 +142,59 @@ Only nodes **reachable** from the Active Head on the document path appear in Doc
 
 - Top bar **Document View** or **Ctrl/Cmd+E**
 - Live assembled output for the Active Head’s type
+- **Slot editing:** click a title or body in the panel to edit that node; canvas fields stay in sync. Structural chrome (comment wrappers, JSON `{}` / `[]`, Markdown heading marks) is not editable.
 - Browser-style **tabs** when you have multiple Heads open
 - Validation indicators for structured types (JSON / YAML) when output is invalid
+- Opening Document View closes **Package View** (they share one side panel)
 
 ### 6. Save & open projects
 
-- Sidebar **⚙ Settings** → **New / Open / Save**, or **Ctrl/Cmd+S** / **Ctrl/Cmd+O**
-- Projects are `.json` graph files (not the assembled document)
+- Sidebar **⚙ Settings** → **New / Open / Save / Save As**, or **Ctrl/Cmd+S** / **Ctrl/Cmd+O**
+- Projects are `.nodepad` graph files (not the assembled document). Open still accepts `.json`
 - On first save/open, pick a folder (the repo’s `projects/` directory is a good default)
 - Chromium can overwrite the same file in place; see `projects/README.md`
+- Recents live in Settings (app-level, not inside the project file)
 - Double-click the project name in the top bar to rename
-- The top-bar status is **disk** save state. Browser autosave is separate and does not replace Save.
+- The top-bar status is **disk** save state. Browser autosave is separate and does not replace Save
 
-### 7. Settings, shortcuts, and framing
+### 7. Settings, shortcuts, Tidy, PCB
 
-- Sidebar **⚙** opens Settings: New / Open / Save, keyboard shortcuts, **Show plans**, and **Show plans on new projects**
+- Sidebar **⚙** opens Settings: New / Open / Save / Save As, recents, keyboard shortcuts, **Show plans**, **Show plans on new projects**, **Always show flow connection points**, **Show assembly order**, **PCB routing**, and **Send transport**
+- **PCB routing** (default **off**) draws orthogonal fewest-turn connections; off keeps the usual curves. This is an app setting, not a project field
 - **Ctrl/Cmd+/** opens the shortcuts list
 - Sidebar **Frame** fits the selection, or the Active path, or visible nodes
-- Sidebar **Tidy** auto-organizes document nodes (selection, or the Active path): align stacks and Group container rows, even spacing. Plans stay put.
+- Sidebar **Tidy** auto-organizes document nodes (selection, or the Active path): align stacks and Group container rows, even spacing. **Plans stay put.** Edges are not rewritten
 
 ---
 
 ## Export the assembled document
 
-**Export document** writes the **currently assembled Document View** for the Active Head as a real file. It is not Save project (the graph `.json`).
+**Export document** writes the **currently assembled Document View** for the Active Head as a real file. It is not Save project (the graph `.nodepad`).
 
 1. Set the Active Head and open **Document View**.
 2. Click **Export document** in the Document View header.
-3. The file body matches what Document View shows. The extension follows the Head’s document type (`.txt`, `.json`, `.yaml`, `.md`).
+3. The file body matches what Document View shows. The extension follows the Head’s document type (`.txt`, `.json`, `.yaml`, `.md`, or for Code `.js` / `.html` / `.css` / `.py`).
 4. Chromium can pick a save location; other browsers download the file.
 
 **Copy document** (same header) copies that full assembled text to the clipboard. Selecting text inside the panel still copies the selection.
 
-Plans never appear in Document View, so they never appear in export or copy.
+**Plans never appear in Document View, Export document, or Copy document.**
 
 ---
 
 ## Plans
 
-**Plan Nodes** are notes on the **Context layer**. They have a title and body like document nodes, use an orange/yellow treatment, and **never** join Document View, export, or the Active path.
+**Plan Nodes** are notes on the **Context layer**. They have a title and body like document nodes, use an orange/yellow treatment, and **never** join Document View, Export document, Copy document, or the Active path.
+
+That invariant is the freeze gate for testers:
+
+1. Create a Plan (sidebar **P**, or right-click empty canvas → **New Plan**).
+2. Open **Document View** — the Plan is not in the assembled text.
+3. **Export document** and **Copy document** — same clean text; the Plan is not in the file or clipboard.
 
 - Plans are **hidden by default** on new projects. The canvas then behaves like a document editor.
 - **Show plans** in the top bar (also in Settings) shows or hides the whole layer. The choice is saved on the project.
-- Create a Plan from the sidebar **P** button or right-click empty canvas → **New Plan**. Creating a Plan turns Show plans on so the first Plan is never locked off.
+- Creating a Plan turns Show plans on so the first Plan is never locked off.
 - Edit, move, and delete Plans like other nodes. Deleting a Plan removes it and its attach/link lines.
 - Deleting a **document** node **detaches** its Plans (the Plans stay). Moving a document node keeps attachments.
 
@@ -187,31 +202,66 @@ Plans never appear in Document View, so they never appear in export or copy.
 
 - **Attach** is Plan → document (“this note is about that unit”). Many Plans can attach to one node; one Plan can attach to many nodes.
 - Drag the orange diamond **side** handles (not the cyan top/bottom path handles), or multi-select a Plan and a document node → right-click **Attach Plan**.
-- Attach lines look different from document path edges. Top/bottom handles stay path-only.
-- **Link** is Plan ↔ Plan, free-form. Drag between Plans, or multi-select Plans → **Link Plans**. Links never join Document View or packages.
+- Attach lines look different from document path edges. Top/bottom handles stay path-only. Attach ports are not Flow ports.
+- **Link** is Plan ↔ Plan, free-form. Drag between Plans, or multi-select Plans → **Link Plans**. Links never join Document View. In a **Package**, a Linked Plan is included only as **Linked Plans (secondary)** when it is one hop from an already-included Attached Plan (or a Head-attached Plan). Link-of-link is never walked.
 
 ---
 
-## Copy or download a package
+## Package View (mail room)
 
-A **package** is a selection-scoped plain-text hand-off you can paste into a chat as if you wrote the request. It is **not** Export document, **not** Save project, and it does **not** send anything to an agent.
+A **Package** is a selection-scoped plain-text hand-off for **one document node**. It is **not** Export document and **not** Save project. Preview, Copy, Download, Paste, Send, and review live in **Package View**, not on node chrome. A pending reply may show a small badge on that node.
 
-1. Select a **document** node or Container (not empty canvas).
-2. Right-click → **Copy package** or **Download package**.
-3. No selection → a toast asks you to select something. Nothing is dumped by default.
+**Open**
 
-What goes in the text:
+- Top bar **Package View**, or **Shift+Ctrl/Cmd+E**
+- Opening Package View closes Document View (one side panel)
+
+**Tabs**
+
+- The strip is the **current document-node selection** plus every **pending review**
+- Empty canvas: “Select a document node to package”
+- Closing a pending tab without Accept / Reject **does not discard** the reply; select that node again to bring it back
+- Accept or Reject closes the review tab. Send / Resend do not
+
+**Copy / Download**
+
+- In Package View: **Copy package**. Context menu on a document node: **Copy package** / **Download package** (same text as the preview)
+- No selection → a toast asks you to select something. Nothing is dumped by default
+- Download name: `package-<project>-<node>.txt` (sanitized)
+
+**Paste reply / Accept / Reject / Resend**
+
+- **Paste reply** stores a model reply on that node and marks **pending review** (it does not write the node yet)
+- While pending: **Accept** writes title/content (you can edit the proposed draft first; undoable), **Reject** writes nothing
+- **Resend** appears only when a live transport is configured
+
+**What goes in the text** (headings match the live Package):
 
 | Section | Contents |
 |---------|----------|
-| Instruction | A short “work on the following unit” line |
-| Goal / purpose | Owning Head title + content when the selection sits on a document path; otherwise an explicit “no file (Head)” |
-| Document | Assembled text for **that node**, or for a Container’s document subtree — same translators as Document View |
-| Notes / context | Plans with a **direct attach** to that unit (for a Container: the container or any descendant). If none: `No plan notes attached` |
+| Instruction | `Work on the following unit.` |
+| **Goal / purpose** | Owning Head title + content, plus Plans **Attached directly to that Head**. If there is no Head: `No file (Head)` |
+| **Document** | That **one** selected document node’s own contribution (not its children; a Head/File emits nothing here) |
+| **Attached Plans** | Plans attached to that unit (including covering Attach from an ancestor Group onto a leaf). If none: `No plans attached` |
+| **Linked Plans (secondary)** | Plans **linked** one hop from a Plan that already shipped above. Not a full graph dump |
 
-**Never included:** Plan↔Plan neighbors, other Heads, the rest of the Active path, or the whole project.
+Each Plan appears **once**: Head-attached wins (Goal / purpose) over Attached Plans over Linked Plans.
 
-Download name: `package-<project>-<node>.txt` (sanitized).
+**Never included:** link-of-link, other Heads, the rest of the Active path, Container children in the Document section, or the whole project.
+
+### Send transport
+
+Default path is **copy/paste** (Copy package → your chat → Paste reply). That always works.
+
+Optional live Send is configured in **Settings → Send transport**:
+
+| Choice | What it does |
+|--------|----------------|
+| Copy-paste only | No **Send to model** button |
+| Ollama-compatible | **Send to model** when a model name is set (empty base URL uses `http://127.0.0.1:11434`) |
+| Frontier API | **Send to model** when an endpoint is set; API key is a device setting |
+
+**API keys are never stored in the project file.** Project files may remember transport *kind*, model name, and base URL only. Keys live in app settings on this device.
 
 ---
 
@@ -231,9 +281,11 @@ Download name: `package-<project>-<node>.txt` (sanitized).
 | Save project | **Ctrl/Cmd+S** |
 | Open project | **Ctrl/Cmd+O** |
 | Toggle Document View | **Ctrl/Cmd+E** |
+| Toggle Package View | **Shift+Ctrl/Cmd+E** |
 | Show shortcuts | **Ctrl/Cmd+/** |
 | Unparent from container | **Shift+drag** selection outside container, release |
 | Frame useful work | Sidebar **Frame** |
+| Tidy document nodes | Sidebar **Tidy** |
 
 Shortcuts are ignored while typing in a title or body field.
 
@@ -241,13 +293,17 @@ Shortcuts are ignored while typing in a title or body field.
 
 ## Project files (format)
 
-Projects are human-readable JSON. The on-disk `version` field is **2** (same number as late v0.1). v0.2 added optional fields with safe defaults:
+Projects are human-readable JSON with on-disk `version` **3**, written as `.nodepad` (Open still accepts `.json`). v2 files open with safe defaults. Do not treat schema 3 as a wall: older graphs load; unknown keys round-trip.
+
+v0.2 additive fields still default the same way when missing:
 
 - `contextLayerVisible` (default `false`)
 - `node.layer` (`"document"` or `"context"`; missing → document)
 - `edge.layer` and `edge.role` (`path` / `attach` / `link`; missing → document path)
 
-Older v0.1 files open without a migration step. Pre-v0.1 files still migrate (`headId` → `activeHeadId`). Details: [`RELEASE.md`](RELEASE.md).
+v3 also carries Code Heads, Plan containers, dual-axis / Flow path, side-panel mode, last package / last reply / pending review, and transport kind / model / URL (**never API keys**). Details: [`RELEASE.md`](RELEASE.md).
+
+Browser autosave is separate from disk Save and uses the same load path.
 
 ---
 
@@ -256,8 +312,9 @@ Older v0.1 files open without a migration step. Pre-v0.1 files still migrate (`h
 ```
 index.html          # App shell + styles
 src/                # Plain ES modules (model, view, interaction)
-projects/           # Suggested folder for your .json saves
-RELEASE.md          # 0.2 notes, schema, cut list, §7 sign-off
+projects/           # Suggested folder for your .nodepad saves
+LICENSE             # MIT
+RELEASE.md          # 0.3-test notes + preserved 0.2 stamp
 README.md           # This file
 ```
 
@@ -274,27 +331,27 @@ Most visual tools either become a thicket of micro-nodes or drift apart from the
 3. **Stay lean** — no heavy UI frameworks; suitable next to local AI tools
 4. **Progressive disclosure** — overview (collapse) and detail in the same system; Plans stay off the document until you ask
 
-**Not goals for v0.2:** replacing your IDE, Word, or automation platforms; inventing a visual programming language; connecting to live agents. The product meets existing tools in the middle, emits ordinary files, and lets you carry a small package into a chat yourself.
+**Not goals for v0.3-test:** replacing your IDE or Word; a public launch; MCP; inventing a visual programming language. Optional live Send is a transport on the same Package text, not an always-on agent.
 
-Work intentionally cut from 0.2 (0.1.5+ polish, 0.3+ live send, structural power features) is listed in [`RELEASE.md`](RELEASE.md) so it is not mistaken for forgotten work.
+Work parked for later (sample project, Folder node, V2 Job package outbound, and similar) is listed in [`RELEASE.md`](RELEASE.md) so it is not mistaken for forgotten work.
 
 ---
 
 ## Reporting issues & testing
 
-This is a **v0.2** release for personal daily use.
+This is a **v0.3-test** drop for **friends / testers**.
 
 When filing a bug or feedback, please include:
 
 - Browser and OS
 - Steps to reproduce
-- Whether the issue is on the canvas, assembly (Document View), Plans/package, or save/load
-- A project `.json` if you can share one (strip anything private)
+- Whether the issue is on the canvas, assembly (Document View), Plans / Package View / Send, or save/load
+- A project `.nodepad` if you can share one (strip anything private; there are no keys in project files if you used Settings correctly)
 
-Feature ideas for live agents, import-from-codebase, and deep extensibility are post-v0.2 — still welcome as notes, but out of scope for this ship.
+Feature ideas for MCP, import-from-codebase, and deep extensibility are still welcome as notes, but out of scope for this drop.
 
 ---
 
 ## License
 
-License file not yet published with this repository. All rights reserved until a license is added by the maintainer. If you need terms for redistribution, open an issue or contact the repo owner.
+[MIT](LICENSE). See [`LICENSE`](LICENSE) in this repository.

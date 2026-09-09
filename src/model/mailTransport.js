@@ -5,13 +5,11 @@
  * the caller passes the app-settings key into send / test.
  */
 
-import { buildPackage } from './packageText.js';
+import { buildPackage, resolvePackageAttempt, rememberPackageSnapshot } from './packageText.js';
 import {
   receivePackageReply,
-  recordLastPackage,
-  appendSteeringNote,
-  buildResendPayload,
-  appendBleedReprompt
+  appendBleedReprompt,
+  extractedPreviousOutput
 } from './packageReply.js';
 
 export const TRANSPORT_NONE = 'none';
@@ -175,7 +173,8 @@ export async function sendPackage(opts) {
 
 /**
  * Build the node's Package, send it, persist last package + last reply.
- * Does not write title/content. First parse failure re-prompts once, then raw.
+ * Does not write title/content. First extract failure re-prompts once, then raw.
+ * Copy and Send use the same built string for the same attempt.
  * @param {object} project
  * @param {string|null|undefined} nodeId
  * @param {{ fetch?: Function, apiKey?: string, steeringNote?: string, resend?: boolean }} [deps]
@@ -185,17 +184,16 @@ export async function sendNodePackage(project, nodeId, deps = {}) {
   if (!isLiveTransportConfigured(transport)) {
     return { ok: false, reason: 'not-configured' };
   }
-  const built = buildPackage(project, nodeId);
+  const opts = resolvePackageAttempt(project, nodeId, {
+    steeringNote: deps.steeringNote,
+    resend: deps.resend === true,
+    previousOutput: extractedPreviousOutput(project, nodeId)
+  });
+  const built = buildPackage(project, nodeId, opts);
   if (!built.ok) {
     return { ok: false, reason: built.reason || 'no-selection' };
   }
-  const node = project.nodes.find(n => n.id === nodeId);
-  if (!deps.resend || !(node && node.lastPackage)) {
-    recordLastPackage(project, nodeId, built.text);
-  }
-  const packageText = deps.resend
-    ? buildResendPayload(project, nodeId, deps.steeringNote, built.text)
-    : appendSteeringNote(built.text, deps.steeringNote);
+  const packageText = built.text;
   const sent = await sendPackage({
     transport,
     packageText,
@@ -204,6 +202,9 @@ export async function sendNodePackage(project, nodeId, deps = {}) {
   });
   if (!sent.ok) return sent;
   let received = receivePackageReply(project, nodeId, sent.text);
+  rememberPackageSnapshot(project, nodeId, built.text, opts.task, {
+    freezeTask: true
+  });
   if (!received.ok && received.reason === 'parse-failed') {
     const again = await sendPackage({
       transport,
@@ -216,14 +217,14 @@ export async function sendNodePackage(project, nodeId, deps = {}) {
     }
     return {
       ok: true,
-      text: built.text,
+      text: packageText,
       received,
       bled: true
     };
   }
   return {
     ok: true,
-    text: built.text,
+    text: packageText,
     received
   };
 }

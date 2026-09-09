@@ -6,7 +6,12 @@
  */
 
 import { packageViewBody } from '../model/packageReply.js';
+import { packageSteeringState } from '../model/packageText.js';
 import { isLiveTransportConfigured, readProjectTransport } from '../model/mailTransport.js';
+import { setProjectReplaceHook } from '../session/store.js';
+
+/** Last project/opts so Task typing can refresh the preview without a full paint. */
+let paintCtx = { project: null, opts: {} };
 
 /** @type {HTMLElement|null} */
 let panelEl = null;
@@ -34,19 +39,69 @@ let steeringWrapEl = null;
 let steeringEl = null;
 /** @type {Record<string, HTMLElement>} */
 let mailButtonEls = {};
+/** @type {Map<string, string>} */
+const taskDrafts = new Map();
+/** @type {Map<string, string>} */
+const tweakDrafts = new Map();
+/** @type {string|null} */
+let steeringNodeId = null;
+let steeringWasPending = false;
+
+function persistCurrentSteering() {
+  if (!steeringNodeId || !steeringEl) return;
+  if (steeringWasPending) tweakDrafts.set(steeringNodeId, steeringEl.value);
+  else taskDrafts.set(steeringNodeId, steeringEl.value);
+}
+
+/**
+ * Clear Task/Tweak drafts so New / Open cannot reuse n# ids from the last project.
+ */
+export function resetPackageSteeringDrafts() {
+  taskDrafts.clear();
+  tweakDrafts.clear();
+  steeringNodeId = null;
+  steeringWasPending = false;
+  if (steeringEl) steeringEl.value = '';
+}
+
+/**
+ * @param {string} nodeId
+ * @param {boolean} pending
+ * @param {unknown} value
+ */
+export function rememberSteeringDraft(nodeId, pending, value) {
+  if (!nodeId) return;
+  if (pending) tweakDrafts.set(nodeId, String(value ?? ''));
+  else taskDrafts.set(nodeId, String(value ?? ''));
+}
+
+/**
+ * @param {string} nodeId
+ * @param {boolean} pending
+ * @returns {string}
+ */
+export function steeringDraftFor(nodeId, pending) {
+  if (!nodeId) return '';
+  if (pending) return tweakDrafts.has(nodeId) ? tweakDrafts.get(nodeId) : '';
+  return taskDrafts.has(nodeId) ? taskDrafts.get(nodeId) : '';
+}
+
+setProjectReplaceHook(resetPackageSteeringDrafts);
 
 /**
  * Package View header actions. Send/Resend only when a live transport is set.
  * Pending review swaps Send/Paste for Accept / Reject / Resend.
- * @param {{ liveConfigured?: boolean, pendingReview?: boolean }} [state]
+ * Empty extract hides Accept (Reject / Resend only).
+ * @param {{ liveConfigured?: boolean, pendingReview?: boolean, hasReview?: boolean }} [state]
  * @returns {{ id: string, label: string, short: string }[]}
  */
 export function getPackageViewMailActions(state = {}) {
   if (state.pendingReview) {
-    const actions = [
-      { id: 'accept-reply', label: 'Accept', short: 'Accept' },
-      { id: 'reject-reply', label: 'Reject', short: 'Reject' }
-    ];
+    const actions = [];
+    if (state.hasReview !== false) {
+      actions.push({ id: 'accept-reply', label: 'Accept', short: 'Accept' });
+    }
+    actions.push({ id: 'reject-reply', label: 'Reject', short: 'Reject' });
     if (state.liveConfigured) {
       actions.push({
         id: 'resend-package',
@@ -86,6 +141,11 @@ function makeReviewField(label, tag) {
 
 function readSteeringNote() {
   return steeringEl ? steeringEl.value : '';
+}
+
+/** Live Task / Tweak text from Package View (empty when the field is hidden). */
+export function readPackageSteeringNote() {
+  return readSteeringNote();
 }
 
 function readReviewDraft() {
@@ -153,7 +213,7 @@ export function mountPackageView(hosts, actions = {}) {
     '<span class="code-view-btn-full">Paste reply</span>' +
     '<span class="code-view-btn-short">Paste</span>';
   pasteReplyBtn.title =
-    'Paste a JSON reply for this node (version, nodeId, title, content, notes)';
+    'Paste the model\'s section body for this node';
   pasteReplyBtn.addEventListener('click', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -168,7 +228,7 @@ export function mountPackageView(hosts, actions = {}) {
   acceptBtn.innerHTML =
     '<span class="code-view-btn-full">Accept</span>' +
     '<span class="code-view-btn-short">Accept</span>';
-  acceptBtn.title = 'Write the proposed title and content onto this node';
+  acceptBtn.title = 'Write the proposed body onto this node';
   acceptBtn.addEventListener('click', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -199,7 +259,7 @@ export function mountPackageView(hosts, actions = {}) {
   resendBtn.innerHTML =
     '<span class="code-view-btn-full">Resend</span>' +
     '<span class="code-view-btn-short">Resend</span>';
-  resendBtn.title = 'Send again with the previous attempt and a steering note';
+  resendBtn.title = 'Send again with the original Task, previous body, and a Tweak';
   resendBtn.addEventListener('click', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -265,6 +325,7 @@ export function mountPackageView(hosts, actions = {}) {
   afterBlock.appendChild(afterLabel);
   const afterTitle = makeReviewField('Title', 'input');
   reviewAfterTitleEl = afterTitle.input;
+  reviewAfterTitleEl.readOnly = true;
   afterBlock.appendChild(afterTitle.wrap);
   const afterContent = makeReviewField('Content', 'textarea');
   reviewAfterContentEl = afterContent.input;
@@ -288,11 +349,19 @@ export function mountPackageView(hosts, actions = {}) {
   steeringWrapEl.hidden = true;
   const steeringLabel = document.createElement('span');
   steeringLabel.className = 'package-steering-label';
-  steeringLabel.textContent = 'Steering note';
+  steeringLabel.textContent = 'Task';
   steeringEl = document.createElement('textarea');
   steeringEl.className = 'package-steering-input';
   steeringEl.rows = 2;
-  steeringEl.placeholder = 'Optional note for Send / Resend';
+  steeringEl.placeholder = 'Task for this send';
+  steeringEl.addEventListener('input', () => {
+    persistCurrentSteering();
+    if (!previewEl || previewEl.hidden || !paintCtx.project) return;
+    const body = packageViewBody(paintCtx.project, paintCtx.opts.selectedId, {
+      steeringNote: readSteeringNote()
+    });
+    previewEl.textContent = body.preview;
+  });
   steeringWrapEl.appendChild(steeringLabel);
   steeringWrapEl.appendChild(steeringEl);
   body.appendChild(steeringWrapEl);
@@ -316,11 +385,49 @@ export function deactivatePackageView() {
 export function updatePackageView(project, opts = {}) {
   if (!previewEl) return;
 
-  const body = packageViewBody(project, opts.selectedId);
+  paintCtx = { project, opts };
+  const selectedId = opts.selectedId || null;
+  const selectedNode =
+    selectedId && project && Array.isArray(project.nodes)
+      ? project.nodes.find(n => n.id === selectedId)
+      : null;
   const live =
     opts.liveConfigured === true ||
     isLiveTransportConfigured(readProjectTransport(project));
-  const pending = body.pendingReview === true;
+  const pending = !!(selectedNode && selectedNode.pendingReview === true);
+
+  persistCurrentSteering();
+  if (selectedId && pending && !steeringWasPending && steeringNodeId === selectedId) {
+    tweakDrafts.set(selectedId, '');
+  }
+  if (selectedId && !pending && steeringWasPending && steeringNodeId === selectedId) {
+    taskDrafts.delete(selectedId);
+    tweakDrafts.delete(selectedId);
+  }
+  steeringNodeId = selectedId;
+  steeringWasPending = pending;
+
+  const steer = packageSteeringState(project, selectedId, {
+    liveConfigured: live,
+    task: selectedId ? steeringDraftFor(selectedId, false) : '',
+    tweak: selectedId ? steeringDraftFor(selectedId, true) : ''
+  });
+  if (steeringWrapEl) steeringWrapEl.hidden = !steer.visible;
+  const labelEl = steeringWrapEl
+    ? steeringWrapEl.querySelector('.package-steering-label')
+    : null;
+  if (labelEl) labelEl.textContent = steer.role === 'tweak' ? 'Tweak' : 'Task';
+  if (steeringEl) {
+    steeringEl.placeholder = steer.placeholder;
+    steeringEl.readOnly = steer.readOnly;
+    if (document.activeElement !== steeringEl) {
+      steeringEl.value = steer.value;
+    }
+  }
+
+  const body = packageViewBody(project, selectedId, {
+    steeringNote: readSteeringNote()
+  });
   if (panelEl) {
     panelEl.classList.toggle('code-view-panel--live', live);
     panelEl.classList.toggle('code-view-panel--review', pending);
@@ -328,7 +435,8 @@ export function updatePackageView(project, opts = {}) {
   const actionIds = new Set(
     getPackageViewMailActions({
       liveConfigured: live,
-      pendingReview: pending
+      pendingReview: pending,
+      hasReview: !!body.review
     }).map(a => a.id)
   );
   for (const [actionId, el] of Object.entries(mailButtonEls)) {
@@ -361,6 +469,8 @@ export function updatePackageView(project, opts = {}) {
     } else {
       previewEl.hidden = true;
       if (reviewWrapEl) reviewWrapEl.hidden = true;
+      if (reviewAfterContentEl) reviewAfterContentEl.value = '';
+      if (reviewAfterTitleEl) reviewAfterTitleEl.value = '';
       if (lastReplyWrapEl && lastReplyBodyEl) {
         lastReplyWrapEl.hidden = false;
         lastReplyBodyEl.textContent = body.lastReply || '';
@@ -371,11 +481,12 @@ export function updatePackageView(project, opts = {}) {
     previewEl.classList.remove('code-view-slots');
     previewEl.textContent = body.preview;
     if (reviewWrapEl) reviewWrapEl.hidden = true;
+    if (reviewAfterContentEl) reviewAfterContentEl.value = '';
+    if (reviewAfterTitleEl) reviewAfterTitleEl.value = '';
     if (lastReplyWrapEl && lastReplyBodyEl) {
       const raw = body.lastReply || '';
       lastReplyWrapEl.hidden = !raw;
       lastReplyBodyEl.textContent = raw;
     }
   }
-  if (steeringWrapEl) steeringWrapEl.hidden = !live;
 }
